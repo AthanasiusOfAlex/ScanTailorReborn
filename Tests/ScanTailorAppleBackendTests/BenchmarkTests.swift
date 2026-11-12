@@ -39,18 +39,14 @@ struct BenchmarkTests {
     }
 
     static let flannery = Book(name: "flannery.1993", relativePath: "flannery.1993/00-pdf-orig/flannery.1993.pdf", knownFailing: [:])
-    // Vermeersch (7.1.1c): specks are ignored and recto headers recognized automatically. Scan 2 has halftone gutter
-    // shadow fused into its text on both halves; no rule separates it safely, so those two boxes are set by hand
-    // (rects from the diagnostic images: text extent in inches from the page's top-left corner). The title page
-    // (scan 1, blank left half) is split like the rest of the book and its blank half dropped (7.1.1d); its box
-    // takes in the library stamp and the gutter shadow, so it is set by hand too.
+    // Vermeersch: a 1-bit scan whose gutter shadows are dither. Until 1-bit scans were descreened, scan 2's
+    // shadow was fused into its text on both halves and the title page's box took in the gutter shadow, so
+    // three checks failed automatically and those boxes were set by hand. The automatic run now passes every
+    // check; the adjustments (rects from the diagnostic images: text extent in inches from the page's top-left
+    // corner) are kept so that the adjusted route stays exercised.
     static let vermeersch = Book(
         name: "vermeersch.1934", relativePath: "vermeersch.1934/00-pdf-orig/vermeersch.1934.pdf",
-        knownFailing: [
-            "boxes-sane": "manual boxes for s1R, s2L and s2R (adjustments file)",
-            "canvas-hugs-text": "follows from the same three oversized boxes",
-            "no-odd-pages": "s2R's oversized box makes it a dimensional outlier until its manual box is set"
-        ],
+        knownFailing: [:],
         adjustments: """
         { "version": 1,
           "pages": {

@@ -8,12 +8,12 @@ It is an independent project inspired by Scan Tailor, not a fork of it. Its exec
 
 ## What it does
 
-- **Cleans each page**: removes desk, finger, scanner-bed and page-edge shadows; corrects camera perspective; deskews (±0.05°); flattens uneven lighting; binarizes adaptively (Wolf-Jolion or Sauvola); dewarps curved pages near the spine.
+- **Cleans each page**: removes desk, finger, scanner-bed and page-edge shadows; corrects camera perspective; deskews (±0.05°); flattens uneven lighting; binarizes adaptively (Wolf-Jolion or Sauvola); smooths the jagged contours of low-resolution and 1-bit scans without thickening the text; turns the dithered shadows of 1-bit scans back into clean paper; dewarps curved pages near the spine.
 - **Splits spreads**: finds the gutter in two-page spreads and cuts out the crease.
 - **Lays the whole book out consistently**: pages share one size, are centered, and keep their running headers on the same line (see [Layout rules](#layout-rules)).
 - **Handles odd pages**: drops repository cover sheets (JSTOR, Project MUSE, Google Books, Internet Archive), keeps covers, plates and foldouts on their own page size, and removes blank pages only at the start and end.
 - **Adds a searchable text layer**: Apple Vision, Tesseract, or both together (polytonic Greek, Latin and Fraktur supported).
-- **Writes compact PDFs**: 300 DPI, 1-bit, CCITT Group 4, with one shared font for the whole invisible text layer.
+- **Writes compact PDFs**: 1-bit, CCITT Group 4, at 300 DPI (or 600 with `--output-dpi 600`), with one shared font for the whole invisible text layer. Pages are thresholded, smoothed and recognized at 600 DPI and only then reduced.
 - **Is built for iteration**: a fast layout-only run, per-page reports, contact sheets, and an adjustments file for the cases automatic detection cannot settle. Repeat runs reuse a cache.
 
 ---
@@ -96,7 +96,7 @@ scantailor-reborn-cli --help
 
 | Option | Meaning |
 | :--- | :--- |
-| `-o`, `--output <path>` | Output PDF (300 DPI, 1-bit, searchable). Required unless `--stop-after` is used. |
+| `-o`, `--output <path>` | Output PDF (1-bit, searchable; 300 DPI unless `--output-dpi`). Required unless `--stop-after` is used. |
 | `--manifest <path.json>` | Write (or read) the JSON manifest of everything the run decided. |
 | `--diagnostics-dir <dir>` | Folder for the manifest and PNG overlays of low-confidence pages. |
 | `--all-diagnostics` | Overlays for every page, not just low-confidence ones. |
@@ -136,6 +136,10 @@ scantailor-reborn-cli --help
 | Option | Meaning |
 | :--- | :--- |
 | `--binarize <method>` | `wolf` (default) or `sauvola`. |
+| `--smoothing <mode>` | Contour smoothing: `both` (default), `savgol` (Savitzky-Golay smoothing of contours as the page is thresholded), `morph` (removal of one-pixel bumps and notches after it), `off`. Smoothing does not change the weight of the strokes. |
+| `--binarize-dpi <dpi>` | Resolution at which pages are smoothed and thresholded: `600` (default) or `1200`. `1200` places contours more finely on difficult pages, for 1 to 2 s and 0.4 GB more per page. For a single page, set `binarizeDPI` in the adjustments file. |
+| `--output-dpi <dpi>` | Resolution of the images in the PDF: `300` (default) or `600` (keeps the full detail of the smoothed page; larger files). |
+| `--no-descreen` | Keep dithered shading in 1-bit scans as it is. By default it is turned back into gray, so that gutter shadows disappear instead of becoming a dot pattern. |
 | `--no-dewarp` | Skip curvature dewarping (flatbed scans). |
 | `--no-perspective` | Skip document-quad detection and perspective correction (alias `--no-quad`). |
 | `--no-desk-mask` | Skip desk/background masking before binarization. |
@@ -148,6 +152,7 @@ scantailor-reborn-cli --help
 | `--no-ocr` | No text layer. |
 | `--ocr-engine <engine>` | `apple` (default), `tesseract` or `dual`. |
 | `--ocr-languages <langs>` | `"grc+lat"`, `"en-US,de-DE"`, `"frk"`. Aliases `--languages`, `--ocr-lang`. |
+| `--ocr-dpi <dpi>` | Resolution of the page given to OCR: `600` (default) or `300` (faster). |
 | `--tessdata-dir <path>` | Folder of `.traineddata` files. |
 
 **Performance**
@@ -235,8 +240,8 @@ Strict JSON. Keys starting with `_` and the key `note` are ignored, so you can a
 
 - **Page names.** `"45"` is output page 45 of the run you are looking at. `"s12"` is scan 12 of the source PDF, counted from the start of the PDF even with `--page-range`. `"s12L"` and `"s12R"` are the left and right halves of a split scan. Prefer scan names: they survive changes in splitting or pruning. More specific names win (`s12L` over `s12`).
 - **`book`**: any ordinary option, with the flag name as key (without `--`).
-- **`scans`**: `split` (`single`, `spread`, `auto`), `splitX` (`"52%"` or a length), `disableRectification`, `disableDeskMask`.
-- **`pages`**: `skew` (degrees), `disableDewarp`, `contentBox.rect` `[left, top, right, bottom]`, `contentBox.nudge` `{top, left, bottom, right}` (positive moves an edge right or down), `offset` `{x, y}`, `tier` (`fullBody`, `edgeAnchoredPartial`, `standaloneFloating`), `outlier` (true or false), `pageSize` (an outlier's own size, same aspect), `keep`, `drop`, `runningHeader` (`automatic`, `present`, `absent`), `verticalRegistration` (`automatic`, `anchor`, `boxTop`), `borderFallback` (`automatic`, `forced`, `disabled`).
+- **`scans`**: `split` (`single`, `spread`, `auto`), `splitX` (`"52%"` or a length), `disableRectification`, `disableDeskMask`, `disableDescreen` (keep a 1-bit scan's dithered shading, for example when it is a picture).
+- **`pages`**: `skew` (degrees), `disableDewarp`, `contentBox.rect` `[left, top, right, bottom]`, `contentBox.nudge` `{top, left, bottom, right}` (positive moves an edge right or down), `offset` `{x, y}`, `tier` (`fullBody`, `edgeAnchoredPartial`, `standaloneFloating`), `outlier` (true or false), `pageSize` (an outlier's own size, same aspect), `keep`, `drop`, `runningHeader` (`automatic`, `present`, `absent`), `verticalRegistration` (`automatic`, `anchor`, `boxTop`), `borderFallback` (`automatic`, `forced`, `disabled`), `binarizeDPI` (`600` or `1200`: threshold this page at 1200 DPI).
 - **Lengths** need a unit: `in`, `mm`, `cm`, `pt`, `px` (pixels of the 600 DPI processing raster).
 - Mistakes are reported all at once, with suggestions, before any scan is processed. The run prints which entries were applied and which were ignored (and why), and the manifest records the same.
 

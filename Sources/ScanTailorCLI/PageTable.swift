@@ -37,6 +37,8 @@ extension ScanTailorCLI {
         public var marginsInches: Margins?
         public var skewDegrees: Double
         public var dewarped: Bool
+        /// `true` when the page's scan was a 1-bit scan whose dithered shading was turned back into gray.
+        public var descreened: Bool
         public var confidence: Double
         public var flaggedLowConfidence: Bool
         /// Names of the manual overrides stored for the page.
@@ -52,6 +54,7 @@ extension ScanTailorCLI {
         var names: [String] = []
         if o.overrideSkewDegrees != nil { names.append("skew") }
         if o.disableDewarp != nil { names.append("disableDewarp") }
+        if o.binarizeDPI != nil { names.append("binarizeDPI") }
         if o.overrideContentBox != nil { names.append("contentBox") }
         if o.overrideDestinationOrigin != nil { names.append("origin") }
         if o.destinationOffset != nil { names.append("offset") }
@@ -68,6 +71,7 @@ extension ScanTailorCLI {
     /// The per-page table behind `inspect --pages`.
     public static func pageRows(_ manifest: BookProcessingManifest) -> [PageRow] {
         let dpi = manifest.processingDPI
+        let descreenedScans = Set(manifest.sourcePageGeometry.filter { $0.descreen != nil }.map(\.sourcePageIndex))
         return manifest.pages.map { record in
             let plan = record.layoutPlan
             var margins: PageRow.Margins? = nil
@@ -95,6 +99,7 @@ extension ScanTailorCLI {
                 marginsInches: margins,
                 skewDegrees: (record.skewAngleDegrees * 100).rounded() / 100,
                 dewarped: record.dewarpApplied,
+                descreened: descreenedScans.contains(record.sourcePageIndex),
                 confidence: (record.overallConfidence * 100).rounded() / 100,
                 flaggedLowConfidence: record.flaggedLowConfidence,
                 overrides: overrideNames(record.manualOverride)
@@ -118,6 +123,7 @@ extension ScanTailorCLI {
             else if row.ownCanvas { notes.append("outlier") }
             if row.flaggedLowConfidence { notes.append("LOW-CONF") }
             if row.dewarped { notes.append("dewarped") }
+            if row.descreened { notes.append("descreened") }
             if !row.overrides.isEmpty { notes.append("set:" + row.overrides.joined(separator: ",")) }
             let tier: String
             switch row.tier {

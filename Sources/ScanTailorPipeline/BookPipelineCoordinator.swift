@@ -33,6 +33,8 @@ public struct PageManualOverride: Sendable, Equatable, Codable {
     public var keep: Bool?
     /// Drop this page from the book (Substep 6.3.1).
     public var drop: Bool?
+    /// Resolution at which this page is smoothed and thresholded (600 or 1200; `nil` follows the book).
+    public var binarizeDPI: Int?
 
     /// Displacements of the four edges of a content box in pixels; positive moves an edge right or down.
     public struct ContentBoxNudge: Sendable, Equatable, Codable {
@@ -76,6 +78,7 @@ public struct PageManualOverride: Sendable, Equatable, Codable {
         r.pageSizeInches = pageSizeInches ?? r.pageSizeInches
         r.keep = keep ?? r.keep
         r.drop = drop ?? r.drop
+        r.binarizeDPI = binarizeDPI ?? r.binarizeDPI
         return r
     }
 
@@ -93,8 +96,10 @@ public struct PageManualOverride: Sendable, Equatable, Codable {
         forcedTier: MarginHarmonizer.PlacementTier? = nil,
         pageSizeInches: Size2D? = nil,
         keep: Bool? = nil,
-        drop: Bool? = nil
+        drop: Bool? = nil,
+        binarizeDPI: Int? = nil
     ) {
+        self.binarizeDPI = binarizeDPI
         self.contentBoxNudge = contentBoxNudge
         self.destinationOffset = destinationOffset
         self.forcedTier = forcedTier
@@ -293,6 +298,12 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// ``PageProcessingRecord/sourcePageIndex`` (empty for manifests written before Substep 6.3.1, where the
     /// scan number is `sourcePageIndex + 1`).
     public var sourceScanNumbers: [Int]
+    /// Contour smoothing the run thresholded with (`both`, `savgol`, `morph`, `off`; `nil` for manifests written
+    /// before smoothing existed).
+    public var smoothing: String?
+    /// Resolution at which the run's pages were smoothed and thresholded, before any per-page `binarizeDPI`
+    /// (`nil` for manifests written before the setting existed).
+    public var binarizeDPI: Int?
     /// How the run went: parallel jobs, cache reuse and timings (`nil` for manifests written before Substep 6.3.2).
     /// It changes from run to run, so leave it out when comparing results.
     public var run: PipelineRunReport?
@@ -383,6 +394,8 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case dimensionConsensus
         case adjustments
         case sourceScanNumbers
+        case smoothing
+        case binarizeDPI
         case run
     }
 
@@ -410,6 +423,8 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.adjustments = try container.decodeIfPresent(AdjustmentReport.self, forKey: .adjustments)
         self.sourceScanNumbers = try container.decodeIfPresent([Int].self, forKey: .sourceScanNumbers) ?? []
         self.run = try container.decodeIfPresent(PipelineRunReport.self, forKey: .run)
+        self.smoothing = try container.decodeIfPresent(String.self, forKey: .smoothing)
+        self.binarizeDPI = try container.decodeIfPresent(Int.self, forKey: .binarizeDPI)
     }
 }
 
@@ -529,6 +544,28 @@ public struct BookPipelineCoordinator: Sendable {
         /// Resampling of camera-photographed pages to the book's text-block size (Substep 7.1.1b-i); `nil` keeps
         /// every page at its photographed scale. Flatbed scans are never resampled.
         public var cameraTextBlockScaling: TextBlockScaleNormalizer.Configuration?
+        /// Resolution of the bitmap given to the OCR engine (`--ocr-dpi`). `nil` (the default) recognizes the
+        /// page at `processingDPI`, before it is reduced for the PDF; a value of at most half of `processingDPI`
+        /// recognizes the half-resolution bitmap instead.
+        public var ocrDPI: Int?
+        /// Whether dithered shading in bilevel scans is turned back into gray before thresholding (`--no-descreen`
+        /// turns it off).
+        public var enableDescreen: Bool
+
+        /// The binarizer of the scale probes. They measure glyphs to infer a scan's true resolution, so they
+        /// threshold the page as it is, without contour smoothing or supersampling.
+        var probeBinarizerConfiguration: AdaptiveBinarizer.Configuration {
+            var probe = binarizerConfiguration
+            probe.smoothing = .off
+            probe.supersampling = 1
+            return probe
+        }
+
+        /// Whether OCR runs on the half-resolution bitmap rather than on the page at `processingDPI`.
+        var recognizesAtHalfResolution: Bool {
+            guard let ocrDPI else { return false }
+            return ocrDPI * 2 <= processingDPI
+        }
 
         public init(
             processingDPI: Int = 600,
@@ -574,8 +611,12 @@ public struct BookPipelineCoordinator: Sendable {
             stopAfter: PipelineStop? = nil,
             jobs: Int = 1,
             cache: PipelineCacheOptions? = nil,
-            cameraTextBlockScaling: TextBlockScaleNormalizer.Configuration? = TextBlockScaleNormalizer.Configuration()
+            cameraTextBlockScaling: TextBlockScaleNormalizer.Configuration? = TextBlockScaleNormalizer.Configuration(),
+            ocrDPI: Int? = nil,
+            enableDescreen: Bool = true
         ) {
+            self.ocrDPI = ocrDPI.map { max(72, $0) }
+            self.enableDescreen = enableDescreen
             self.jobs = max(1, jobs)
             self.cache = cache
             self.cameraTextBlockScaling = cameraTextBlockScaling
@@ -773,7 +814,7 @@ public struct BookPipelineCoordinator: Sendable {
                     } else if let targetBox = effectiveContentBoxSize {
                         // Priority 3: Explicit `--content-box-size` probes oversized wrappers so detected content matches target box size.
                         if fontScaleAnalyzer.areDeclaredPagesOversized(declaredSizesInches) {
-                            let binarizer = AdaptiveBinarizer(configuration: configuration.binarizerConfiguration)
+                            let binarizer = AdaptiveBinarizer(configuration: configuration.probeBinarizerConfiguration)
                             let cleaner = BorderAndSpeckleCleaner(configuration: configuration.cleanerConfiguration)
                             let contentDetector = ContentBoxDetector(configuration: configuration.contentDetectorConfiguration)
                             let probeOffsets = Self.selectProbeIndices(from: activeSourceIndices.count, maxProbes: 3)
@@ -866,7 +907,7 @@ public struct BookPipelineCoordinator: Sendable {
                             var probedSourceCount = 0
 
                             if configuration.enableAutomaticFontScaleCalibration {
-                                let binarizer = AdaptiveBinarizer(configuration: configuration.binarizerConfiguration)
+                                let binarizer = AdaptiveBinarizer(configuration: configuration.probeBinarizerConfiguration)
                                 let probeOffsets = Self.selectProbeIndices(from: activeSourceIndices.count, maxProbes: 3)
 
                                 for offset in probeOffsets {
@@ -963,19 +1004,40 @@ public struct BookPipelineCoordinator: Sendable {
         let processingDPI = configuration.processingDPI
         let indices = activeSourceIndices
         let sourceFingerprint = configuration.cache?.sourceFingerprint
+        let targetSizes = rasterSizes
         let source = ScanSource(
             count: indices.count,
-            sizes: rasterSizes,
-            load: { (i: Int) async throws(PipelineError) -> GrayscaleBuffer in
+            sizes: targetSizes,
+            load: { (i: Int, descreen: Bool) async throws(PipelineError) -> LoadedScan in
+                // A bilevel scan is drawn from its own pixels, which keeps its strokes at their weight; where it
+                // has dithered shading, the dither is undone on that grid first.
+                if let native = try? await reader.nativeRaster(at: indices[i]) {
+                    let descreener = BilevelDescreener()
+                    let target = targetSizes[i]
+                    let reduction = max(
+                        Double(native.width) / Double(max(1, target.width)),
+                        Double(native.height) / Double(max(1, target.height))
+                    )
+                    if descreener.isBilevel(native), reduction <= BilevelPageRenderer.maximumReduction {
+                        let layers = descreen ? descreener.analyze(native) : nil
+                        return LoadedScan(
+                            buffer: BilevelPageRenderer.render(native, layers: layers, to: target, dpi: processingDPI),
+                            descreen: layers.map { DescreenRecord(ditherFraction: $0.ditherFraction, nativeDPI: native.dpi) }
+                        )
+                    }
+                }
                 let raw: GrayscaleBuffer
                 do throws(PDFReadError) {
                     raw = try await reader.rasterizePage(at: indices[i], targetDPI: renderDPI)
                 } catch {
                     throw .pdfReadFailed(error)
                 }
-                return raw.dpi == processingDPI
-                    ? raw
-                    : GrayscaleBuffer(width: raw.width, height: raw.height, dpi: processingDPI, pixels: raw.pixels)
+                return LoadedScan(
+                    buffer: raw.dpi == processingDPI
+                        ? raw
+                        : GrayscaleBuffer(width: raw.width, height: raw.height, dpi: processingDPI, pixels: raw.pixels),
+                    descreen: nil
+                )
             },
             identity: { i in sourceFingerprint.map { "pdf:\($0)#\(indices[i])@\(renderDPI)" } }
         )
@@ -1025,7 +1087,7 @@ public struct BookPipelineCoordinator: Sendable {
         let source = ScanSource(
             count: pages.count,
             sizes: pages.map { Size2I(width: $0.width, height: $0.height) },
-            load: { (i: Int) async throws(PipelineError) -> GrayscaleBuffer in pages[i] },
+            load: { (i: Int, _: Bool) async throws(PipelineError) -> LoadedScan in LoadedScan(buffer: pages[i], descreen: nil) },
             identity: { i in
                 guard hashPixels else { return nil }
                 var hasher = KeyHasher()
@@ -1058,7 +1120,7 @@ public struct BookPipelineCoordinator: Sendable {
         var effectiveHarmonizerConfig = configuration.harmonizerConfiguration
         effectiveHarmonizerConfig.targetPageSize = effectivePageSize
         effectiveHarmonizerConfig.targetContentBoxSize = effectiveContentBoxSize
-        let binarizer = AdaptiveBinarizer(configuration: configuration.binarizerConfiguration)
+        let binarizer = AdaptiveBinarizer(configuration: configuration.probeBinarizerConfiguration)
         let cleaner = BorderAndSpeckleCleaner(configuration: configuration.cleanerConfiguration)
         let contentDetector = ContentBoxDetector(configuration: configuration.contentDetectorConfiguration)
         let fontScaleAnalyzer = FontScaleAnalyzer(configuration: configuration.fontScaleConfiguration)
@@ -1391,7 +1453,8 @@ public struct BookPipelineCoordinator: Sendable {
         for srcIdx in 0..<source.count {
             let scanAdjustment = resolver.scanAdjustment(forScanAt: srcIdx)
             var priorGeometry = priorGeometryBySourceIndex[srcIdx]
-            if let scanAdjustment, scanAdjustment.disableRectification != nil || scanAdjustment.disableDeskMask != nil {
+            if let scanAdjustment,
+               scanAdjustment.disableRectification != nil || scanAdjustment.disableDeskMask != nil || scanAdjustment.disableDescreen != nil {
                 var record = priorGeometry ?? SourcePageGeometryRecord(
                     sourcePageIndex: srcIdx,
                     rasterSize: source.sizes[srcIdx],
@@ -1402,6 +1465,7 @@ public struct BookPipelineCoordinator: Sendable {
                 var geometryOverride = record.manualOverride ?? SourcePageGeometryOverride()
                 if let v = scanAdjustment.disableRectification { geometryOverride.disableRectification = v }
                 if let v = scanAdjustment.disableDeskMask { geometryOverride.disableDeskMask = v }
+                if let v = scanAdjustment.disableDescreen { geometryOverride.disableDescreen = v }
                 record.manualOverride = geometryOverride
                 priorGeometry = record
             }
@@ -1948,7 +2012,7 @@ public struct BookPipelineCoordinator: Sendable {
         let renderPlans = finalPlans
         let renderSources = pass1Pages.map(\.cleanedBitmap)
         let processingDPIValue = configuration.processingDPI
-        let outputDPIValue = configuration.outputDPI
+        let recognizesAtHalfResolution = configuration.recognizesAtHalfResolution
         let ocrLanguages = configuration.ocrLanguages
         let renderedPages = try await BoundedParallel.map(
             count: stopsAfterLayout ? 0 : pass1Pages.count,
@@ -1957,12 +2021,21 @@ public struct BookPipelineCoordinator: Sendable {
             var page = RenderedPage()
             let plan = renderPlans[idx]
             let framed = page.clock.measure("pass3.render") { harmonizer.renderPage(from: renderSources[idx], plan: plan) }
-            let output = page.clock.measure("pass3.render") { shouldDownsample2x ? accelerator.downsampleBinaryTo300DPI(framed) : framed }
+            let output = page.clock.measure("pass3.render") { shouldDownsample2x ? BinaryDownsampler.downsample2xPreservingWeight(framed) : framed }
             page.bitmap = output
             if let cachedOCR {
                 let start = ContinuousClock.now
                 do throws(OCRError) {
-                    (page.observations, page.ocrReused) = try await cachedOCR.recognize(output, dpi: outputDPIValue, languages: ocrLanguages)
+                    // The text is read from the page at the processing resolution unless the run asks for the
+                    // half-resolution bitmap; the boxes are relative to the page, so either fits the PDF.
+                    if !recognizesAtHalfResolution {
+                        (page.observations, page.ocrReused) = try await cachedOCR.recognize(framed, dpi: processingDPIValue, languages: ocrLanguages)
+                    } else if shouldDownsample2x {
+                        (page.observations, page.ocrReused) = try await cachedOCR.recognize(output, dpi: processingDPIValue / 2, languages: ocrLanguages)
+                    } else {
+                        let half = BinaryDownsampler.downsample2xPreservingWeight(framed)
+                        (page.observations, page.ocrReused) = try await cachedOCR.recognize(half, dpi: processingDPIValue / 2, languages: ocrLanguages)
+                    }
                 } catch {
                     throw .ocrFailed(error)
                 }
@@ -2169,6 +2242,9 @@ public struct BookPipelineCoordinator: Sendable {
             adjustments: adjustmentReport,
             sourceScanNumbers: scanNumbers
         )
+
+        manifest.smoothing = configuration.binarizerConfiguration.smoothing.rawValue
+        manifest.binarizeDPI = configuration.processingDPI * configuration.binarizerConfiguration.supersampling
 
         func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) * 1e-18 }
         var timings: [PipelineRunReport.StageTiming] = [

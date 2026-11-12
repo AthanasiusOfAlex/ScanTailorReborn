@@ -5,7 +5,7 @@ description: Turn scanned or photographed books (PDF) into clean, uniform, searc
 
 # ScanTailorReborn (`scantailor-reborn-cli`)
 
-Turns a raw book scan PDF into a 300 DPI, 1-bit, searchable PDF with uniform pages. You drive it as a loop: plan cheaply, look, correct only what is wrong, then render once.
+Turns a raw book scan PDF into a 1-bit, searchable PDF with uniform pages (300 DPI by default; pages are thresholded, smoothed and read by OCR at 600 DPI first). You drive it as a loop: plan cheaply, look, correct only what is wrong, then render once.
 
 ## 0. Check the tool first
 
@@ -58,8 +58,8 @@ Write `adjustments.json`, then rerun step 2 with `--apply-manifest adjustments.j
 
 - **Names**: `"45"` = output page 45 of the run you are looking at; `"s12"` = scan 12 of the source PDF (counted from the start of the PDF, even with `--page-range`); `"s12L"`/`"s12R"` = halves of a split scan. **Prefer scan names**: they survive changes in splitting and pruning. More specific names win.
 - **`book`**: any ordinary option, flag name without `--`. Flags on the command line win.
-- **`scans`**: `split` (`single`|`spread`|`auto`), `splitX` (`"52%"` or a length), `disableRectification`, `disableDeskMask`.
-- **`pages`**: `skew` (degrees), `disableDewarp`, `contentBox.rect` `[left, top, right, bottom]`, `contentBox.nudge` (positive moves an edge right/down), `offset` `{x,y}`, `tier` (`fullBody`|`edgeAnchoredPartial`|`standaloneFloating`), `outlier`, `pageSize`, `keep`, `drop`, `runningHeader` (`automatic`|`present`|`absent`), `verticalRegistration` (`automatic`|`anchor`|`boxTop`), `borderFallback` (`automatic`|`forced`|`disabled`).
+- **`scans`**: `split` (`single`|`spread`|`auto`), `splitX` (`"52%"` or a length), `disableRectification`, `disableDeskMask`, `disableDescreen`.
+- **`pages`**: `skew` (degrees), `disableDewarp`, `contentBox.rect` `[left, top, right, bottom]`, `contentBox.nudge` (positive moves an edge right/down), `offset` `{x,y}`, `tier` (`fullBody`|`edgeAnchoredPartial`|`standaloneFloating`), `outlier`, `pageSize`, `keep`, `drop`, `runningHeader` (`automatic`|`present`|`absent`), `verticalRegistration` (`automatic`|`anchor`|`boxTop`), `borderFallback` (`automatic`|`forced`|`disabled`), `binarizeDPI` (`600`|`1200`).
 - Lengths need a unit: `in`, `mm`, `cm`, `pt`, `px` (px of the 600 DPI raster). Keys starting with `_` and `note` are ignored: use them to explain each edit.
 
 Manual entries always beat automatic detection. An exact `--outlier-pages` list replaces automatic outlier detection completely.
@@ -71,7 +71,19 @@ Manual entries always beat automatic detection. An exact `--outlier-pages` list 
 - Covers, plates and foldouts get their own page size (outliers). Blank pages are dropped only before the first and after the last page with content.
 - JSTOR, Project MUSE, Google Books and Internet Archive cover sheets are dropped by default (`--cover-handling auto|strip|keep`).
 
-## 5. Render
+## 5. Image quality: smoothing, resolution, dither
+
+The defaults suit most books: contours are smoothed (`--smoothing both`), pages are thresholded and read by OCR at 600 DPI, and the PDF is written at 300 DPI. Smoothing never changes the weight of the strokes. Change a setting only when a look at the pages calls for it:
+
+- **Ragged or broken letters on a few hard pages** (small type, a poor photocopy): set `"binarizeDPI": 1200` on those pages in `pages`. It costs 1 to 2 s more per page. `--binarize-dpi 1200` does it for the whole book.
+- **Fine detail lost in the 300 DPI PDF** (small footnotes, music, Greek accents): `--output-dpi 600`. Files grow nearly threefold.
+- **Smoothing has damaged something** (fine engraving, deliberately rough type): `--smoothing morph` or `--smoothing off`; `savgol` alone keeps the stronger of the two steps.
+- **1-bit scans with shaded gutters or edges** are descreened automatically: `inspect --pages` marks their pages `descreened`, and the summary counts the scans. If a dithered picture came out washed away, set `"disableDescreen": true` on that scan in `scans` (`--no-descreen` for the whole book).
+- **OCR is too slow** on a long book: `--ocr-dpi 300`.
+
+Check the effect by rendering a few pages (`--page-range`) and looking at them at high zoom before running the whole book.
+
+## 6. Render
 
 When the layout looks right, run without `--stop-after`:
 

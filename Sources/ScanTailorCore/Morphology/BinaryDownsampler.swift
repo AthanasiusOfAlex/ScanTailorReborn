@@ -21,8 +21,29 @@ public enum BinaryDownsampler {
         _ bitmap: borrowing BinaryBitmap,
         minBlackSubpixels: Int = 2
     ) -> BinaryBitmap {
-        let threshold = max(1, min(4, minBlackSubpixels))
+        downsample(bitmap, rule: max(1, min(4, minBlackSubpixels)))
+    }
 
+    /// Halves a page without changing the weight of its strokes.
+    ///
+    /// A 2×2 block with three or four black pixels becomes black, one with none or one becomes white, and a
+    /// block that is exactly half black takes the colour of its top-left pixel. Counting such a block as black
+    /// every time (``downsample2x(_:minBlackSubpixels:)`` with the default of two) moves every edge that falls
+    /// on an odd pixel outwards and thickens text by about a tenth; deciding by one fixed pixel moves those
+    /// edges all the same way instead, so a stroke keeps its width.
+    ///
+    /// Lines and gaps one pixel thick, which that rule would drop half the time, are kept: a line of at least
+    /// eight pixels stays a line of one (output) pixel.
+    public static func downsample2xPreservingWeight(_ bitmap: borrowing BinaryBitmap) -> BinaryBitmap {
+        let reduced = downsample(bitmap, rule: balancedRule)
+        guard bitmap.width >= 2, bitmap.height >= 2 else { return reduced }
+        return ContourSmoother.restoringThinStructures(of: bitmap, in: reduced, halving: true)
+    }
+
+    /// Rule code for the balanced reduction (the others are the minimum count of black pixels, 1...4).
+    private static let balancedRule = 0
+
+    private static func downsample(_ bitmap: borrowing BinaryBitmap, rule threshold: Int) -> BinaryBitmap {
         if bitmap.width < 2 || bitmap.height < 2 {
             let outW = max(1, bitmap.width / 2)
             let outH = max(1, bitmap.height / 2)
@@ -89,6 +110,9 @@ public enum BinaryDownsampler {
 
         let raw: UInt64
         switch threshold {
+        case 0:
+            // Three or four black, or two black of which one is the top-left.
+            raw = (a & (b | c | d)) | (b & c & d)
         case 1:
             raw = a | b | c | d
         case 2:

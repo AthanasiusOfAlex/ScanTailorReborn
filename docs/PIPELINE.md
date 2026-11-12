@@ -109,6 +109,53 @@ A strip `--gutter-trim-width` wide (default 24 px) is then cut out along the sea
 
 **`AdaptiveBinarizer`**: Wolf-Jolion (the default) or Sauvola (`--binarize`). The window radius follows the same glyph scale, which avoids hollowing thick strokes.
 
+### Contour smoothing
+
+`--smoothing both|savgol|morph|off` (default `both`). A bilevel or low-resolution scan leaves combs and stair-steps along every stroke. Smoothing removes them without changing the weight of the strokes.
+
+- **Threshold margin.** The binarizer records how far each pixel is from its threshold, clamped to ±32 gray levels. In this image 1 is solid ink, 255 is clean paper, and a pixel is ink exactly when its margin is below 128. Smoothing works on the margin, not on the gray page. The margin is symmetric about the threshold, so averaging it moves a contour no further out than in. Smoothing the gray page instead thickened text by 9 %, because the adaptive threshold sits near the paper's tone and counts a widened edge ramp as ink.
+- **Savitzky-Golay** ([`SavitzkyGolaySmoother.swift`](../Sources/ScanTailorCore/Binarization/SavitzkyGolaySmoother.swift)): a separable least-squares polynomial fit. Window and degree follow the resolution: 5/3 up to 200 DPI, 7/4 up to 400, 11/4 up to 800, and 11/2 above. The smoothed margin is thresholded again at 128.
+- **Thin structures.** Lines and gaps one pixel thick and at least 8 px long are put back as they were. The filter would otherwise erase them.
+- **Bumps and notches** (`BinaryMorphology.smoothEdges`, [`EdgeSmoother.swift`](../Sources/ScanTailorCore/Morphology/EdgeSmoother.swift)): a run of 1 to 3 pixels standing one pixel proud of a straight edge is removed, and the same shape cut into an edge is filled, in all four orientations. A hairline, a serif tip or a dot is not a bump.
+- **Thresholding at 1200 DPI** (`--binarize-dpi 1200`, or `binarizeDPI: 1200` for one page):
+  - The margin is interpolated to twice the resolution, smoothed there with the 11/2 window, and reduced by averaging 2×2 blocks.
+  - The threshold surface is smooth, so the interpolated margin equals the margin of the page thresholded at 1200 DPI. No 1200 DPI integral images are needed.
+  - It costs 1 to 2 s and 0.4 GB more per page (a 5 × 7.5 in page to a letter-size one). It places contours more finely where the scan's gray levels allow, but it adds no detail the scan does not hold.
+- The scale probes (§1) threshold without smoothing, so the measured glyph scale does not depend on the mode.
+- The manifest records `smoothing` and `binarizeDPI`.
+
+Both steps are written from the published techniques. ScanTailor Advanced does the same two things, but none of its code is used.
+
+Ink on a 300 DPI 1-bit test page (6.89 sq in in the source):
+
+| Build | Ink (sq in) | Contours |
+| :--- | :--- | :--- |
+| ScanTailor Advanced, 600 DPI | 7.06 | smooth |
+| 1.0.1, 300 DPI | 8.24 | combs kept |
+| Now, 300 or 600 DPI, any smoothing mode | 7.08–7.18 | smooth unless `off` |
+
+### 1-bit scans
+
+A page that is one upright 1-bit image covering the page is not drawn by the PDF renderer. `PDFSourceReader.nativeRaster` reads it on the image's own pixel grid, and `BilevelPageRenderer` ([`BilevelDescreener.swift`](../Sources/ScanTailorCore/Binarization/BilevelDescreener.swift)) draws it at the working size. This happens when the scan is loaded, before rectification.
+
+- **Weight.** Interpolating a bilevel image turns each contour into a ramp one source pixel wide, and the adaptive threshold then counts most of the ramp as ink (+8 % on a 300 DPI scan). The renderer interpolates, then steepens the ramp fourfold about mid-gray. The contour stays where the interpolated scan crosses mid-gray, whatever threshold follows.
+- **Dither.** A scanner in a "text/photo" mode renders gutter and edge shadows by error diffusion. Thresholding keeps every dot, and the shadow becomes a dark band fused with the text beside it. `BilevelDescreener` undoes the dither on the scan's own grid:
+  - A pixel whose four neighbours all differ from it is *isolated*. Text has almost none, and dither is full of them at every gray level. The dither zone is where their smoothed density rises from 0.02 to 0.06. If the zone covers less than 0.1 % of the page, the scan is left alone.
+  - Text inside the zone is found by hysteresis. Weak structures are 2×2 blocks, plus runs of three pixels where the dither is light (density under 0.10); dense dither strings its dots into such runs by itself. Seeds are 3×3 blocks, plus weak structures of at least 8 px in light dither. Seeds grow through weak structures for 8 steps, and pieces under 10 px are dropped.
+  - The shade is the density of the remaining ink, averaged over the pixels that are not text (a normalized convolution). Glyphs therefore do not darken the shade around them, which is what a plain blur gets wrong.
+  - A zone fades out through dither too sparse to be recognised. Isolated dots within 16 px of the zone are removed with it; left in, they survive as specks and can pull the content box over them (Vermeersch 1934, p. 195: specks above the running header).
+  - The zone becomes sharp text over smooth shade, and `BackgroundNormalizer` flattens the shade like any shadow. Where the shade is darker than 0.6 to 0.7, clumps of dither cannot be told from text, and the plain average of all the ink is used.
+- **Telemetry.** The manifest records `descreen { ditherFraction, nativeDPI }` for each descreened scan, the summary counts them, and `inspect --pages` marks their pages `descreened`.
+- **Controls.** `--no-descreen` for the run, or `disableDescreen` for one scan. Both keep the weight-preserving drawing and turn off only the treatment of dither.
+
+On Vermeersch 1932 (200 DPI, 1-bit), the outer tenth of the worst page holds 0.33 ink without descreening and 0.15 with it, which is the text itself.
+
+**Limitations:**
+
+- A picture printed as dither in a 1-bit scan is flattened like a shadow. Set `disableDescreen` for that scan.
+- A 1-bit image that does not cover its page, shares it with other objects, or has more than twice the working resolution is rasterized by the PDF renderer as before, without either treatment.
+- Ordered (clustered-dot) halftones have few isolated pixels and are not detected.
+
 ## 7. Border cleaning
 
 `BorderAndSpeckleCleaner.removeScanBorders` erases components touching several edges, and edge bars up to twice the 14 % strip limit.
@@ -145,7 +192,7 @@ A strip `--gutter-trim-width` wide (default 24 px) is then cut out along the sea
 - **Strict margins** (`Configuration.strictMargins`, camera photos): drops line art and keeps only headers and folios close to the vertically merged text block.
 - **Content overflow:** a page whose only outlier kind is `contentOverflow` is trimmed to the book's text width (`canonicalWidthPrior`), and the consensus (§12) is run again.
 
-**Limitation:** a halftone gutter shadow fused with text (Vermeersch scan 2) still swells the box. Fix it with `contentBox.rect`.
+A dithered gutter shadow in a 1-bit scan no longer swells the box: it is removed before thresholding (§6, 1-bit scans).
 
 ## 9. Camera text-block scaling
 
@@ -237,6 +284,12 @@ With it, Simpson 1968 lays out all 16 pages at 0.50/0.50/0.25/0.25 in.
 - **Overrides.** Applied after automatic placement: `tier` (forced), `offset`, and `contentBox.rect` or `nudge`.
 
 **Known case:** Flannery 1993 p. 277 (an appendix opening with a drop folio) runs 0.25 in below the frame. Fix it with the adjustments file.
+
+**Output resolution.** The page is laid out, recognized by OCR at 600 DPI (`--ocr-dpi 300` uses the reduced page instead) and then reduced to 300 DPI for the PDF. `--output-dpi 600` writes the 600 DPI page as it is.
+
+- `BinaryDownsampler.downsample2xPreservingWeight` reduces by 2×2 blocks. Three or four black pixels give black, none or one give white, and a half-black block takes the colour of its top-left pixel.
+- Counting every half-black block as black, as 1.0.1 did, moves each edge that falls on an odd pixel outwards and thickens text by a tenth. Deciding by one fixed pixel moves all those edges the same way, so a stroke keeps its width.
+- Lines and gaps one pixel thick and at least 16 px long are kept: that rule alone would drop half of them.
 
 ## 14. Vertical registration
 

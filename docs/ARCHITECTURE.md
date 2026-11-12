@@ -26,10 +26,10 @@ How ScanTailorReborn is put together: the design rules, the package layers, the 
 
 ## Passes
 
-Pages are processed at **600 DPI** and written at **300 DPI**.
+Pages are processed and recognized at **600 DPI** and written at **300 DPI**. `--binarize-dpi 1200` thresholds at twice that, `--ocr-dpi 300` recognizes the reduced page, and `--output-dpi 600` writes the page unreduced.
 
 0. **Scale probe** (only for PDFs whose declared pages are billboard-sized): up to three interior pages are measured to infer the true optical DPI ([PIPELINE §1](PIPELINE.md#1-physical-scale)).
-1. **Pass 1, per scan** (parallel, cached), in [`ScanProcessing.swift`](../Sources/ScanTailorPipeline/ScanProcessing.swift). Each scan is rasterized, then goes through:
+1. **Pass 1, per scan** (parallel, cached), in [`ScanProcessing.swift`](../Sources/ScanTailorPipeline/ScanProcessing.swift). Each scan is rasterized; a 1-bit scan is instead drawn from its own pixels, with dithered shading turned back into gray ([PIPELINE §6](PIPELINE.md#1-bit-scans)). It then goes through:
    - perspective rectification;
    - desk masking;
    - for camera photos only: the paper outline and paper mask;
@@ -37,7 +37,7 @@ Pages are processed at **600 DPI** and written at **300 DPI**.
 
    Then each page goes through:
    - deskew;
-   - binarize;
+   - binarize, with contour smoothing;
    - clean;
    - dewarp, then binarize and clean again;
    - content box;
@@ -53,7 +53,7 @@ Pages are processed at **600 DPI** and written at **300 DPI**.
    - vertical registration.
 
    `--stop-after layout` stops here and writes the manifest and contact sheets.
-3. **Pass 3, per page** (parallel). Each page is rendered on its canvas at 300 DPI and recognized (the OCR is cached). The page and its text layer are then appended to the PDF.
+3. **Pass 3, per page** (parallel). Each page is rendered on its canvas at 600 DPI and recognized there (the OCR is cached). It is then reduced to 300 DPI without changing the weight of its strokes ([PIPELINE §13](PIPELINE.md#13-publication-layout)), and the page and its text layer are appended to the PDF.
 
 ## Files
 
@@ -99,7 +99,7 @@ Pages are processed at **600 DPI** and written at **300 DPI**.
   | Warm, `--stop-after layout` | 0.4 s | — |
 
   Cold, warm and serial runs give identical manifests (leaving out `run`) and identical PDF content.
-- **Cost:** a cold run is dominated by `BackgroundNormalizer` (about 0.9 s per page). A content-box or skew change on one page usually moves the book-wide frame, so most pages are rendered again and their OCR runs again. `PipelineOutput` keeps every cleaned 600 DPI bitmap in memory, about 4 MB per page.
+- **Cost:** a cold run is dominated by `BackgroundNormalizer` (about 0.9 s per page). Contour smoothing adds about 0.4 s per page, and thresholding at 1200 DPI 1 to 2 s and 0.4 GB more. A content-box or skew change on one page usually moves the book-wide frame, so most pages are rendered again and their OCR runs again. `PipelineOutput` keeps every cleaned 600 DPI bitmap in memory, about 4 MB per page.
 
 ## OCR and PDF output
 

@@ -110,6 +110,7 @@ struct AdjustmentResolver: Sendable {
         let dpi = processingDPI
         o.overrideSkewDegrees = a.skewDegrees
         o.disableDewarp = a.disableDewarp
+        o.binarizeDPI = a.binarizeDPI
         if let r = a.contentBoxRect {
             let left = r.left.pixels(atDPI: dpi), top = r.top.pixels(atDPI: dpi)
             let right = r.right.pixels(atDPI: dpi), bottom = r.bottom.pixels(atDPI: dpi)

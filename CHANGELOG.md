@@ -222,3 +222,21 @@ Phases 4–7 took the pipeline from flatbed scans to smartphone photographs of b
 - Documentation consolidated: the handoff notes, resume prompt and white paper are replaced by [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PIPELINE.md](docs/PIPELINE.md) and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The old files remain in git history (up to commit `e861d06`).
 - **Fixed: number columns were cut off contents pages.** The edge-noise check dropped any low-ink column behind a gap, so the page numbers and section numbers of a table of contents (Anscombe 1963, pp. iii–ix) fell outside the content box. A stack of at least three glyph-sized clusters within 0.5 in of the text is now kept as a column of numbers. The same test also takes back such a column when it lies in the outer edge strip of a tightly cut scan, where border noise is set aside (Anscombe 1963, p. ix).
 - **Fixed: a short dash between a header and the body hid the header.** The line profile now treats a band thinner than half the x-height and narrower than two x-heights as a speck (it was one x-height wide), so the header still stands apart and the page registers with its neighbours.
+
+## 8. Unreleased
+
+**Contour smoothing and 1-bit scans**
+
+- **New: contour smoothing** (`--smoothing both|savgol|morph|off`, default `both`). Savitzky-Golay smoothing as the page is thresholded, then removal of one-pixel bumps and notches. The combs and stair-steps that 1-bit and low-resolution scans leave along every stroke are gone. Smoothing works on the threshold margin, not on the gray page, so it does not change the weight of the strokes. Written from the published techniques; no ScanTailor Advanced code is used.
+- **New: descreening of 1-bit scans.** Gutter and edge shadows that a scanner rendered as error-diffusion dither are turned back into gray and removed as uneven lighting, where they used to become a dark band of dots fused with the text (Vermeersch 1932). The text inside the shadow stays sharp. `--no-descreen` and the per-scan `disableDescreen` turn it off. The manifest records each descreened scan, and `inspect --pages` marks its pages.
+- **New: resolution options.** `--binarize-dpi 1200` (and `binarizeDPI: 1200` for a single page in the adjustments file) thresholds at 1200 DPI for difficult pages, for 1 to 2 s and 0.4 GB more per page. `--output-dpi 600` writes the page unreduced. `--ocr-dpi 300` reads the reduced page.
+- **Changed: OCR reads the 600 DPI page** by default; it used to read the 300 DPI output.
+- **Changed: text is no longer thickened.** Three steps each moved contours outwards, and each is now neutral:
+  - A 1-bit scan is drawn from its own pixels with its edges kept at mid-gray, where interpolation followed by the adaptive threshold added 8 % ink.
+  - The reduction from 600 to 300 DPI sends a half-black 2×2 block to its top-left pixel, where counting it as black added a tenth. Hairlines are still kept.
+  - Smoothing and 1200 DPI thresholding work on the threshold margin.
+
+  On a 300 DPI 1-bit test page with 6.89 sq in of ink, 1.0.1 wrote 8.24 sq in and ScanTailor Advanced 7.06; this version writes 7.14. **Pages therefore look lighter than in 1.0.1**, at every setting.
+- Cached scans from earlier versions are not reused.
+- Skill: new section on smoothing, resolution and dither; `disableDescreen` and `binarizeDPI` added to the adjustments keys.
+

@@ -8,15 +8,24 @@ struct HeavyPageEdits: Sendable, Equatable, Codable {
     var skewDegrees: Double?
     var disableDewarp: Bool
     var borderFallback: BorderFallbackPolicy
+    /// Resolution at which the page is smoothed and thresholded (`nil` follows the book).
+    var binarizeDPI: Int?
 
     init(_ override: PageManualOverride?) {
         skewDegrees = override?.overrideSkewDegrees
         disableDewarp = override?.disableDewarp ?? false
         borderFallback = override?.borderFallback ?? .automatic
+        binarizeDPI = override?.binarizeDPI
     }
 
     var cacheDescription: String {
         "skew=\(skewDegrees.map { "\($0)" } ?? "auto");dewarp=\(!disableDewarp);fallback=\(borderFallback.rawValue)"
+            + ";binarize=\(binarizeDPI.map { "\($0)" } ?? "book")"
+    }
+
+    /// How many times finer than the processing raster the page is thresholded (`nil` follows the book).
+    func supersampling(processingDPI: Int) -> Int? {
+        binarizeDPI.map { $0 > processingDPI ? 2 : 1 }
     }
 }
 
@@ -26,10 +35,18 @@ struct ScanSource: Sendable {
     let count: Int
     /// Size of each raster in pixels, known without loading it (used for the landscape split veto).
     let sizes: [Size2I]
-    /// Loads one scan, stamped at the processing DPI.
-    let load: @Sendable (Int) async throws(BookPipelineCoordinator.PipelineError) -> GrayscaleBuffer
+    /// Loads one scan, stamped at the processing DPI. The flag says whether a dithered bilevel scan may be
+    /// descreened on the way.
+    let load: @Sendable (Int, Bool) async throws(BookPipelineCoordinator.PipelineError) -> LoadedScan
     /// What identifies the scan's pixels for the cache (`nil` disables caching of that scan).
     let identity: @Sendable (Int) -> String?
+}
+
+/// One scan as pass 1 receives it.
+struct LoadedScan: Sendable {
+    let buffer: GrayscaleBuffer
+    /// Set when the scan was a dithered bilevel image and its dither was turned back into gray.
+    let descreen: DescreenRecord?
 }
 
 /// What pass 1 is asked to do with one scan.
@@ -214,7 +231,7 @@ extension BookPipelineCoordinator {
             "rectify=\(c.enablePerspectiveRectification)",
             String(reflecting: c.quadDetectorConfiguration),
             String(reflecting: c.rectifierConfiguration),
-            "deskMask=\(c.enableDeskMasking)",
+            "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=1",
             String(reflecting: c.deskMaskerConfiguration),
             "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence)",
             "pageSize=\(String(reflecting: effectivePageSize))",
@@ -253,7 +270,9 @@ extension BookPipelineCoordinator {
         }
 
         let start = ContinuousClock.now
-        let unrectified = try await source.load(job.index)
+        let allowDescreen = configuration.enableDescreen && job.priorGeometry?.manualOverride?.disableDescreen != true
+        let loaded = try await source.load(job.index, allowDescreen)
+        let unrectified = loaded.buffer
         clock.add("pass1.rasterize", ContinuousClock.now - start)
 
         // 0a. Document quadrangle detection & perspective rectification (desk excision).
@@ -262,6 +281,7 @@ extension BookPipelineCoordinator {
         }
         // 0b. Residual desk/background masking.
         var (rawScan, geometry) = clock.measure("pass1.deskMask") { maskDeskOfSourcePage(rectified, record: rectificationRecord) }
+        geometry.descreen = loaded.descreen
         // 0b'. A camera photo: crop to the paper outline, traced on the photo before masking painted the desk over.
         let cameraOutline = geometry.looksLikeCameraPhoto
             ? clock.measure("pass1.cameraOutline") { CameraGutterLocator.Outline(photo: rectified) }
@@ -335,7 +355,10 @@ extension BookPipelineCoordinator {
         let deskewedGray = clock.measure("pass1.deskew") { SkewEstimator.deskew(buffer, by: appliedSkew, accelerator: accelerator) }
 
         // 1b. Binarize for text-line tracing and possible 3D cubic-sheet dewarping.
-        let initialBinary = clock.measure("pass1.binarize") { context.binarizer.binarize(deskewedGray, accelerator: accelerator) }
+        let supersampling = edits.supersampling(processingDPI: configuration.processingDPI)
+        let initialBinary = clock.measure("pass1.binarize") {
+            context.binarizer.binarize(deskewedGray, accelerator: accelerator, supersampling: supersampling)
+        }
         let fallbackContext = configuration.enableBorderFallback
             ? geometry.borderFallbackContext(
                 splitSide: side,
@@ -378,7 +401,7 @@ extension BookPipelineCoordinator {
                         ocrObservations: []
                     ).map { BackgroundNormalizer.GlyphScale(metrics: $0) }
                     let dewarpedBinary = clock.measure("pass1.binarize") {
-                        context.binarizer.binarize(dewarpedGray, accelerator: accelerator, glyphScale: glyphScale)
+                        context.binarizer.binarize(dewarpedGray, accelerator: accelerator, glyphScale: glyphScale, supersampling: supersampling)
                     }
                     let (dewarpedCleaned, dewarpedFallback) = clock.measure("pass1.clean") {
                         context.cleaner.clean(dewarpedBinary, fallback: fallbackContext)

@@ -189,6 +189,27 @@ struct PipelineCacheTests {
         Self.expectSame(first, second)
     }
 
+    @Test("Thresholding one page at double resolution re-processes only its scan")
+    func binarizeDPIPageEdit() async throws {
+        let dir = Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let plain = try await Self.run(Self.pipeline(jobs: 4, cache: dir))
+
+        let finer = try Self.adjustments(#"{ "pages": { "s3": { "binarizeDPI": 1200 } } }"#)
+        let first = try await Self.run(Self.pipeline(jobs: 4, cache: dir, adjustments: finer))
+        #expect(first.cache?.scansReused == 7)
+        #expect(first.output.manifest.pages[2].manualOverride?.binarizeDPI == 1200)
+        #expect(first.output.manifest.adjustments?.ignored.isEmpty == true, "\(first.output.manifest.adjustments?.ignored ?? [])")
+        for index in plain.output.cleanedBitmapsAtProcessingDPI.indices where index != 2 {
+            #expect(first.output.cleanedBitmapsAtProcessingDPI[index] == plain.output.cleanedBitmapsAtProcessingDPI[index])
+        }
+        #expect(first.output.cleanedBitmapsAtProcessingDPI[2].width == plain.output.cleanedBitmapsAtProcessingDPI[2].width)
+
+        let second = try await Self.run(Self.pipeline(jobs: 4, cache: dir, adjustments: finer))
+        #expect(second.cache?.scansReused == 8)
+        Self.expectSame(first, second)
+    }
+
     @Test("A new code version or a changed pass-1 option reuses nothing")
     func versionAndOptionsInvalidate() async throws {
         let dir = Self.temporaryDirectory()

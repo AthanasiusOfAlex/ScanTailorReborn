@@ -15,15 +15,23 @@ public struct SourcePageGeometryOverride: Sendable, Equatable, Codable {
     public var disableRectification: Bool?
     /// When `true`, the page is passed through without desk/background masking.
     public var disableDeskMask: Bool?
+    /// When `true`, dithered shading in a bilevel scan is kept as it is instead of being turned back into gray.
+    public var disableDescreen: Bool?
 
-    public init(overrideQuad: DocumentQuad? = nil, disableRectification: Bool? = nil, disableDeskMask: Bool? = nil) {
+    public init(
+        overrideQuad: DocumentQuad? = nil,
+        disableRectification: Bool? = nil,
+        disableDeskMask: Bool? = nil,
+        disableDescreen: Bool? = nil
+    ) {
         self.overrideQuad = overrideQuad
         self.disableRectification = disableRectification
         self.disableDeskMask = disableDeskMask
+        self.disableDescreen = disableDescreen
     }
 
     private enum CodingKeys: String, CodingKey {
-        case overrideQuad, disableRectification, disableDeskMask
+        case overrideQuad, disableRectification, disableDeskMask, disableDescreen
     }
 
     public init(from decoder: any Decoder) throws {
@@ -31,6 +39,20 @@ public struct SourcePageGeometryOverride: Sendable, Equatable, Codable {
         self.overrideQuad = try c.decodeIfPresent(DocumentQuad.self, forKey: .overrideQuad)
         self.disableRectification = try c.decodeIfPresent(Bool.self, forKey: .disableRectification)
         self.disableDeskMask = try c.decodeIfPresent(Bool.self, forKey: .disableDeskMask)
+        self.disableDescreen = try c.decodeIfPresent(Bool.self, forKey: .disableDescreen)
+    }
+}
+
+/// What descreening did to a bilevel scan whose shading the scanner had rendered as dither.
+public struct DescreenRecord: Sendable, Equatable, Codable {
+    /// Share of the scan that was dithered and has been turned back into gray (0...1).
+    public var ditherFraction: Double
+    /// Resolution of the scan's own pixel grid, on which the dither was removed.
+    public var nativeDPI: Int
+
+    public init(ditherFraction: Double, nativeDPI: Int) {
+        self.ditherFraction = ditherFraction
+        self.nativeDPI = nativeDPI
     }
 }
 
@@ -53,6 +75,8 @@ public struct SourcePageGeometryRecord: Sendable, Equatable, Codable {
     /// Crop of a camera photo to its paper outline (`nil` unless the page looks like a camera photo and the
     /// outline was trusted).
     public var cameraPaperMask: CameraPaperMaskResult?
+    /// Descreening of a dithered bilevel scan (`nil` when the scan was not dithered, or descreening was off).
+    public var descreen: DescreenRecord?
 
     public init(
         sourcePageIndex: Int,
@@ -76,6 +100,7 @@ public struct SourcePageGeometryRecord: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case sourcePageIndex, rasterSize, detection, rectified, plan, deskMask, manualOverride, cameraPaperMask
+        case descreen
     }
 
     public init(from decoder: any Decoder) throws {
@@ -88,6 +113,7 @@ public struct SourcePageGeometryRecord: Sendable, Equatable, Codable {
         self.deskMask = try c.decodeIfPresent(DeskMaskResult.self, forKey: .deskMask)
         self.manualOverride = try c.decodeIfPresent(SourcePageGeometryOverride.self, forKey: .manualOverride)
         self.cameraPaperMask = try c.decodeIfPresent(CameraPaperMaskResult.self, forKey: .cameraPaperMask)
+        self.descreen = try c.decodeIfPresent(DescreenRecord.self, forKey: .descreen)
     }
 }
 

@@ -154,12 +154,21 @@ public struct ScanAdjustment: Sendable, Equatable {
     public var splitX: AdjustmentLength?
     public var disableRectification: Bool?
     public var disableDeskMask: Bool?
+    /// Keeps a bilevel scan's dithered shading as it is (`true`), for a scan whose dither is a picture.
+    public var disableDescreen: Bool?
 
-    public init(split: PageSplitMode? = nil, splitX: AdjustmentLength? = nil, disableRectification: Bool? = nil, disableDeskMask: Bool? = nil) {
+    public init(
+        split: PageSplitMode? = nil,
+        splitX: AdjustmentLength? = nil,
+        disableRectification: Bool? = nil,
+        disableDeskMask: Bool? = nil,
+        disableDescreen: Bool? = nil
+    ) {
         self.split = split
         self.splitX = splitX
         self.disableRectification = disableRectification
         self.disableDeskMask = disableDeskMask
+        self.disableDescreen = disableDescreen
     }
 
     /// `self` overlaid with `later` (later values win).
@@ -168,7 +177,8 @@ public struct ScanAdjustment: Sendable, Equatable {
             split: later.split ?? split,
             splitX: later.splitX ?? splitX,
             disableRectification: later.disableRectification ?? disableRectification,
-            disableDeskMask: later.disableDeskMask ?? disableDeskMask
+            disableDeskMask: later.disableDeskMask ?? disableDeskMask,
+            disableDescreen: later.disableDescreen ?? disableDescreen
         )
     }
 
@@ -179,6 +189,7 @@ public struct ScanAdjustment: Sendable, Equatable {
         if splitX != nil { names.append("splitX") }
         if disableRectification != nil { names.append("disableRectification") }
         if disableDeskMask != nil { names.append("disableDeskMask") }
+        if disableDescreen != nil { names.append("disableDescreen") }
         return names
     }
 }
@@ -204,6 +215,8 @@ public struct PageAdjustment: Sendable, Equatable {
     public var runningHeader: RunningHeaderPolicy?
     public var verticalRegistration: VerticalRegistrationPolicy?
     public var borderFallback: BorderFallbackPolicy?
+    /// Resolution at which the page is smoothed and thresholded: 600 or 1200.
+    public var binarizeDPI: Int?
 
     public init() {}
 
@@ -231,6 +244,7 @@ public struct PageAdjustment: Sendable, Equatable {
         r.runningHeader = later.runningHeader ?? runningHeader
         r.verticalRegistration = later.verticalRegistration ?? verticalRegistration
         r.borderFallback = later.borderFallback ?? borderFallback
+        r.binarizeDPI = later.binarizeDPI ?? binarizeDPI
         return r
     }
 
@@ -250,6 +264,7 @@ public struct PageAdjustment: Sendable, Equatable {
         if runningHeader != nil { names.append("runningHeader") }
         if verticalRegistration != nil { names.append("verticalRegistration") }
         if borderFallback != nil { names.append("borderFallback") }
+        if binarizeDPI != nil { names.append("binarizeDPI") }
         return names
     }
 }
@@ -338,10 +353,10 @@ extension PageAdjustments {
     private static let reservedBookKeys: Set<String> = ["apply-manifest", "o", "output", "input", "stop-after", "help", "h"]
 
     private static let topLevelKeys = ["version", "book", "scans", "pages"]
-    private static let scanKeys = ["split", "splitX", "disableRectification", "disableDeskMask"]
+    private static let scanKeys = ["split", "splitX", "disableRectification", "disableDeskMask", "disableDescreen"]
     private static let pageKeys = [
         "skew", "disableDewarp", "contentBox", "offset", "tier", "outlier", "pageSize", "keep", "drop",
-        "runningHeader", "verticalRegistration", "borderFallback",
+        "runningHeader", "verticalRegistration", "borderFallback", "binarizeDPI",
     ]
     private static let contentBoxKeys = ["rect", "nudge"]
     private static let edgeKeys = ["top", "left", "bottom", "right"]
@@ -569,6 +584,7 @@ extension PageAdjustments {
         }
         if let v = entry["disableRectification"] { adj.disableRectification = bool(v, path: "\(path).disableRectification", problems: &problems) }
         if let v = entry["disableDeskMask"] { adj.disableDeskMask = bool(v, path: "\(path).disableDeskMask", problems: &problems) }
+        if let v = entry["disableDescreen"] { adj.disableDescreen = bool(v, path: "\(path).disableDescreen", problems: &problems) }
         if adj.split == .singlePage && adj.splitX != nil {
             problems.append("\(path): split \"single\" and splitX contradict each other")
         }
@@ -584,6 +600,13 @@ extension PageAdjustments {
             if abs(d) > 20 { problems.append("\(path).skew: \(d) degrees is too large (limit 20)") } else { adj.skewDegrees = d }
         }
         if let v = entry["disableDewarp"] { adj.disableDewarp = bool(v, path: "\(path).disableDewarp", problems: &problems) }
+        if let v = entry["binarizeDPI"] {
+            if let d = numeric(v), d == 600 || d == 1200 {
+                adj.binarizeDPI = Int(d)
+            } else {
+                problems.append("\(path).binarizeDPI: must be 600 or 1200")
+            }
+        }
         if let v = entry["keep"] { adj.keep = bool(v, path: "\(path).keep", problems: &problems) }
         if let v = entry["drop"] { adj.drop = bool(v, path: "\(path).drop", problems: &problems) }
         if let v = entry["outlier"] { adj.outlier = bool(v, path: "\(path).outlier", problems: &problems) }

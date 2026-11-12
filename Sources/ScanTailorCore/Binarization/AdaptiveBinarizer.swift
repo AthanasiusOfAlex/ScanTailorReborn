@@ -50,6 +50,14 @@ public struct AdaptiveBinarizer: Sendable {
         /// Optional background illumination normalization applied prior to local thresholding.
         public var backgroundNormalization: BackgroundNormalizer.Configuration?
 
+        /// Contour smoothing around thresholding (default: `.both`).
+        public var smoothing: EdgeSmoothing
+
+        /// How many times finer than the page's own raster it is smoothed and thresholded: `1` (default) or `2`.
+        /// At `2` a 600 DPI page is thresholded at 1200 DPI and reduced back to 600, which places contours with
+        /// sub-pixel accuracy at four times the memory of that step.
+        public var supersampling: Int
+
         /// Creates an adaptive binarization configuration.
         public init(
             method: Method = .wolfJolion,
@@ -58,7 +66,9 @@ public struct AdaptiveBinarizer: Sendable {
             sauvolaDynamicRange: Double = 128.0,
             minimumContrastDelta: Double = 6.0,
             whiteCeiling: UInt8 = 250,
-            backgroundNormalization: BackgroundNormalizer.Configuration? = nil
+            backgroundNormalization: BackgroundNormalizer.Configuration? = nil,
+            smoothing: EdgeSmoothing = .both,
+            supersampling: Int = 1
         ) {
             self.method = method
             self.referenceWindowRadiusAt300DPI = max(2, referenceWindowRadiusAt300DPI)
@@ -67,6 +77,8 @@ public struct AdaptiveBinarizer: Sendable {
             self.minimumContrastDelta = max(0.0, minimumContrastDelta)
             self.whiteCeiling = whiteCeiling
             self.backgroundNormalization = backgroundNormalization
+            self.smoothing = smoothing
+            self.supersampling = min(2, max(1, supersampling))
         }
     }
 
@@ -121,16 +133,23 @@ public struct AdaptiveBinarizer: Sendable {
     }
 
     /// Binarizes `source` into a packed 1-bit `BinaryBitmap` (`1 = black ink`, `0 = white paper`).
+    ///
+    /// The steps are: illumination normalization, optional 2× upsampling, local thresholding, Savitzky-Golay
+    /// smoothing of the contours (with the reduction back to the size of `source`), and removal of one-pixel
+    /// bumps and notches.
     /// - Parameters:
     ///   - source: Input grayscale image.
     ///   - accelerator: Compute accelerator used for integral buffer construction and optional background smoothing.
     ///   - glyphScale: Optional pre-measured glyph scale in `source` pixel coordinates.
+    ///   - supersampling: Overrides the configuration's ``Configuration/supersampling`` for this page.
     /// - Returns: A `BinaryBitmap` of the same width and height as `source`.
     public func binarize(
         _ source: borrowing GrayscaleBuffer,
         accelerator: any ComputeAccelerator,
-        glyphScale: BackgroundNormalizer.GlyphScale? = nil
+        glyphScale: BackgroundNormalizer.GlyphScale? = nil,
+        supersampling: Int? = nil
     ) -> BinaryBitmap {
+        let factor = min(2, max(1, supersampling ?? configuration.supersampling))
         if let bgConfig = configuration.backgroundNormalization {
             let normalizer = BackgroundNormalizer(configuration: bgConfig)
             let normResult = normalizer.normalizeWithTelemetry(
@@ -138,16 +157,113 @@ public struct AdaptiveBinarizer: Sendable {
                 accelerator: accelerator,
                 glyphScale: glyphScale
             )
-            let integral = accelerator.integralImage(of: normResult.buffer)
-            return binarize(
+            return smoothAndThreshold(
                 normResult.buffer,
-                integralBuffer: integral,
-                glyphScale: normResult.parameters.resolvedGlyphScale ?? glyphScale
+                accelerator: accelerator,
+                glyphScale: normResult.parameters.resolvedGlyphScale ?? glyphScale,
+                supersampling: factor
             )
         } else {
-            let integral = accelerator.integralImage(of: source)
-            return binarize(source, integralBuffer: integral, glyphScale: glyphScale)
+            return smoothAndThreshold(source, accelerator: accelerator, glyphScale: glyphScale, supersampling: factor)
         }
+    }
+
+    /// Thresholds an illumination-flattened page and smooths its contours, on a raster `supersampling` times
+    /// finer than the page's own.
+    ///
+    /// Smoothing and supersampling work on the page's *threshold margin* (see ``marginValue(threshold:pixel:)``),
+    /// not on its gray levels: the margin is symmetric about the threshold, so interpolating or averaging it
+    /// moves a contour no further out than in, and the weight of the strokes stays what the threshold made it.
+    private func smoothAndThreshold(
+        _ gray: borrowing GrayscaleBuffer,
+        accelerator: any ComputeAccelerator,
+        glyphScale: BackgroundNormalizer.GlyphScale?,
+        supersampling: Int
+    ) -> BinaryBitmap {
+        let smoothing = configuration.smoothing
+        guard smoothing.smoothsGray || supersampling > 1 else {
+            let binary = binarize(gray, integralBuffer: accelerator.integralImage(of: gray), glyphScale: glyphScale)
+            return smoothing.smoothsBinary ? BinaryMorphology.smoothEdges(binary) : binary
+        }
+
+        let margin = thresholdMargin(gray, integralBuffer: accelerator.integralImage(of: gray), glyphScale: glyphScale)
+        let binary: BinaryBitmap
+        if supersampling > 1 {
+            // The threshold surface is smooth, so the margin interpolated to the finer raster is the margin of
+            // the page thresholded there, without that raster's integral images.
+            binary = ContourSmoother.smoothed(margin: Self.upsampled2x(margin), filtering: smoothing.smoothsGray, halving: true)
+        } else {
+            binary = ContourSmoother.smoothed(margin: margin, filtering: true, halving: false)
+        }
+        return smoothing.smoothsBinary ? BinaryMorphology.smoothEdges(binary) : binary
+    }
+
+    /// Gray levels on either side of the threshold over which the margin runs from "certainly ink" to
+    /// "certainly paper".
+    static let marginRange = 32.0
+
+    /// How far a pixel is from its threshold, as a gray value: 1 for a pixel at least ``marginRange`` levels
+    /// darker than the threshold, 127 for one exactly on it, 128 for one just above, 255 for one at least
+    /// ``marginRange`` levels lighter. A pixel is ink exactly when its margin is below 128.
+    ///
+    /// Clamping matters: between a solid ink pixel and a clean paper pixel the interpolated margin crosses 128
+    /// halfway, wherever the threshold itself lies between black and white. Only pixels close to the threshold
+    /// move the crossing, which is the sub-pixel information the gray levels really hold.
+    @inline(__always)
+    static func marginValue(threshold: Double, pixel: Double) -> UInt8 {
+        let scaled = (threshold - pixel) * (127.0 / marginRange)
+        if scaled >= 0 {
+            return UInt8(127 - min(126, Int(scaled)))
+        }
+        return UInt8(128 + min(127, Int(-scaled)))
+    }
+
+    /// Doubles a page's resolution by bilinear interpolation with aligned pixel centres: each source pixel
+    /// becomes four, each three quarters of itself and one quarter of its neighbour on that side. Border pixels
+    /// are repeated, so no white frame appears at the page edge.
+    static func upsampled2x(_ source: borrowing GrayscaleBuffer) -> GrayscaleBuffer {
+        let width = source.width
+        let height = source.height
+        var output = GrayscaleBuffer(width: width * 2, height: height * 2, dpi: source.dpi * 2, initialValue: 255)
+        var above = [UInt16](repeating: 0, count: width * 2)
+        var below = [UInt16](repeating: 0, count: width * 2)
+
+        source.withUnsafeBytes { srcRaw in
+            let src = srcRaw.bindMemory(to: UInt8.self)
+            output.withUnsafeMutableBytes { dstRaw in
+                let dst = dstRaw.bindMemory(to: UInt8.self)
+                above.withUnsafeMutableBufferPointer { upper in
+                    below.withUnsafeMutableBufferPointer { lower in
+                        // A source row stretched to double width, in quarters (0...1020).
+                        func stretch(_ y: Int, into row: UnsafeMutableBufferPointer<UInt16>) {
+                            let base = y * width
+                            for x in 0..<width {
+                                let centre = UInt16(src[base + x])
+                                let left = UInt16(src[base + max(0, x - 1)])
+                                let right = UInt16(src[base + min(width - 1, x + 1)])
+                                row[2 * x] = 3 * centre + left
+                                row[2 * x + 1] = 3 * centre + right
+                            }
+                        }
+                        for y in 0..<height {
+                            stretch(y, into: lower)
+                            // Output row 2y leans on the source row above, row 2y+1 on the one below.
+                            stretch(max(0, y - 1), into: upper)
+                            let top = (2 * y) * (width * 2)
+                            for x in 0..<(width * 2) {
+                                dst[top + x] = UInt8((3 * lower[x] + upper[x] + 8) >> 4)
+                            }
+                            stretch(min(height - 1, y + 1), into: upper)
+                            let bottom = (2 * y + 1) * (width * 2)
+                            for x in 0..<(width * 2) {
+                                dst[bottom + x] = UInt8((3 * lower[x] + upper[x] + 8) >> 4)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return output
     }
 
     /// Binarizes `source` using a precomputed `IntegralBuffer`.
@@ -160,6 +276,17 @@ public struct AdaptiveBinarizer: Sendable {
         _ source: borrowing GrayscaleBuffer,
         integralBuffer: borrowing IntegralBuffer,
         glyphScale: BackgroundNormalizer.GlyphScale? = nil
+    ) -> BinaryBitmap {
+        threshold(source, integralBuffer: integralBuffer, glyphScale: glyphScale, margin: nil)
+    }
+
+    /// Thresholds `source`; with `margin`, also records every pixel's threshold margin there (`width * height`
+    /// bytes, preset to 255).
+    private func threshold(
+        _ source: borrowing GrayscaleBuffer,
+        integralBuffer: borrowing IntegralBuffer,
+        glyphScale: BackgroundNormalizer.GlyphScale?,
+        margin: UnsafeMutablePointer<UInt8>?
     ) -> BinaryBitmap {
         precondition(
             source.width == integralBuffer.width && source.height == integralBuffer.height,
@@ -177,7 +304,8 @@ public struct AdaptiveBinarizer: Sendable {
                 k: configuration.k,
                 dynamicRange: configuration.sauvolaDynamicRange,
                 minDelta: configuration.minimumContrastDelta,
-                whiteCeiling: configuration.whiteCeiling
+                whiteCeiling: configuration.whiteCeiling,
+                margin: margin
             )
         case .wolfJolion:
             return Self.binarizeWolfJolion(
@@ -186,9 +314,29 @@ public struct AdaptiveBinarizer: Sendable {
                 radius: radius,
                 k: configuration.k,
                 minDelta: configuration.minimumContrastDelta,
-                whiteCeiling: configuration.whiteCeiling
+                whiteCeiling: configuration.whiteCeiling,
+                margin: margin
             )
         }
+    }
+
+    /// The threshold margin of every pixel of `source` (see ``marginValue(threshold:pixel:)``).
+    private func thresholdMargin(
+        _ source: borrowing GrayscaleBuffer,
+        integralBuffer: borrowing IntegralBuffer,
+        glyphScale: BackgroundNormalizer.GlyphScale?
+    ) -> GrayscaleBuffer {
+        let count = source.width * source.height
+        let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: count)
+        defer { pixels.deallocate() }
+        pixels.initialize(repeating: 255, count: count)
+        _ = threshold(source, integralBuffer: integralBuffer, glyphScale: glyphScale, margin: pixels)
+        return GrayscaleBuffer(
+            width: source.width,
+            height: source.height,
+            dpi: source.dpi,
+            pixels: ContiguousArray(UnsafeBufferPointer(start: pixels, count: count))
+        )
     }
 
     // MARK: - Core Implementations
@@ -209,7 +357,8 @@ public struct AdaptiveBinarizer: Sendable {
             k: k,
             dynamicRange: dynamicRange,
             minDelta: minDelta,
-            whiteCeiling: whiteCeiling
+            whiteCeiling: whiteCeiling,
+            margin: nil
         )
     }
 
@@ -220,7 +369,8 @@ public struct AdaptiveBinarizer: Sendable {
         k: Double,
         dynamicRange: Double,
         minDelta: Double,
-        whiteCeiling: UInt8
+        whiteCeiling: UInt8,
+        margin: UnsafeMutablePointer<UInt8>?
     ) -> BinaryBitmap {
         let width = source.width
         let height = source.height
@@ -274,6 +424,9 @@ public struct AdaptiveBinarizer: Sendable {
                                     let stdDev = variance.squareRoot()
 
                                     let threshold = mean * (1.0 + k * (stdDev * invR - 1.0))
+                                    if let margin {
+                                        margin[srcRow + x] = marginValue(threshold: threshold, pixel: p)
+                                    }
                                     if p <= threshold {
                                         packedWord |= (UInt64(1) << (63 - bit))
                                     }
@@ -296,7 +449,8 @@ public struct AdaptiveBinarizer: Sendable {
         radius: Int,
         k: Double,
         minDelta: Double,
-        whiteCeiling: UInt8
+        whiteCeiling: UInt8,
+        margin: UnsafeMutablePointer<UInt8>?
     ) -> BinaryBitmap {
         let width = source.width
         let height = source.height
@@ -342,6 +496,9 @@ public struct AdaptiveBinarizer: Sendable {
         // If the entire image has near-zero variance (uniform sheet), fall back to simple dark check.
         guard maxStdDev > 1e-4 else {
             let isAllDark = minGray < 128 && minGray < whiteCeiling
+            if let margin, isAllDark {
+                for i in 0..<(width * height) { margin[i] = 1 }
+            }
             return BinaryBitmap(width: width, height: height, initialBlack: isAllDark)
         }
 
@@ -393,6 +550,9 @@ public struct AdaptiveBinarizer: Sendable {
 
                                     // Wolf-Jolion formula: T = m - k * (1 - s / R) * max(0, m - M)
                                     let threshold = mean - k * (1.0 - stdDev * invMaxStd) * max(0.0, mean - minIntensity)
+                                    if let margin {
+                                        margin[srcRow + x] = marginValue(threshold: threshold, pixel: p)
+                                    }
                                     if p <= threshold {
                                         packedWord |= (UInt64(1) << (63 - bit))
                                     }

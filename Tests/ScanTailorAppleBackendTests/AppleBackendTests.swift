@@ -233,6 +233,58 @@ struct AppleBackendTests {
         #expect(!matches.isEmpty)
     }
 
+    // MARK: - 4. Native raster of 1-bit scans
+
+    @Test("A page that is one 1-bit image is read on the image's own pixel grid; a drawn page is not")
+    func testNativeRasterOfBilevelScan() async throws {
+        let scanURL = FileManager.default.temporaryDirectory.appendingPathComponent("bilevel-scan-\(UUID().uuidString).pdf")
+        let drawnURL = FileManager.default.temporaryDirectory.appendingPathComponent("drawn-page-\(UUID().uuidString).pdf")
+        defer {
+            try? FileManager.default.removeItem(at: scanURL)
+            try? FileManager.default.removeItem(at: drawnURL)
+        }
+
+        // A 200 DPI scan: solid shapes plus a checkerboard, the pattern any resampling would blur.
+        let width = 500
+        let height = 700
+        var bitmap = BinaryBitmap(width: width, height: height, initialBlack: false)
+        for y in 60..<120 { for x in 50..<450 { bitmap[x, y] = true } }
+        for y in 200..<400 { for x in 100..<300 where (x + y) % 2 == 0 { bitmap[x, y] = true } }
+        for i in 0..<300 { bitmap[100 + i, 420 + i / 2] = true }
+        bitmap[0, 0] = true
+        bitmap[width - 1, height - 1] = true
+
+        var writer = try ApplePDFDocumentWriter(destinationURL: scanURL, title: "Scan", author: "Test")
+        try writer.appendPage(
+            bitmap: bitmap,
+            dpi: 200,
+            pageBoxPoints: Rect2D(x: 0, y: 0, width: Double(width) * 72 / 200, height: Double(height) * 72 / 200),
+            ocrLayer: []
+        )
+        try writer.finalize()
+
+        let reader = try ApplePDFSourceReader(url: scanURL)
+        let native = try #require(try await reader.nativeRaster(at: 0))
+        #expect(native.width == width && native.height == height)
+        #expect(native.dpi == 200)
+        var mismatches = 0
+        var intermediate = 0
+        for y in 0..<height {
+            for x in 0..<width {
+                let value = native.pixels[y * width + x]
+                if value != 0 && value != 255 { intermediate += 1 }
+                if (value < 128) != bitmap[x, y] { mismatches += 1 }
+            }
+        }
+        #expect(intermediate == 0, "the native raster must hold the scan's own pixels, not interpolated ones")
+        #expect(mismatches == 0)
+
+        try Self.generateSyntheticPDF(at: drawnURL, pageBox: CGRect(x: 0, y: 0, width: 288, height: 432), pageStrings: ["Drawn text"])
+        let drawn = try ApplePDFSourceReader(url: drawnURL)
+        #expect(try await drawn.nativeRaster(at: 0) == nil)
+        #expect(try await drawn.nativeRaster(at: 7) == nil)
+    }
+
     // MARK: - Test Helper
 
     private static func generateSyntheticPDF(

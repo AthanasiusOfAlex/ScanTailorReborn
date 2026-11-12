@@ -98,6 +98,16 @@ public struct ScanTailorCLI {
         public var ocrLanguages: [String] = ["en-US"]
         public var tessdataDir: String? = nil
         public var binarizationMethod: AdaptiveBinarizer.Method = .wolfJolion
+        /// Contour smoothing around thresholding (`--smoothing`).
+        public var smoothing: EdgeSmoothing = .both
+        /// Resolution at which pages are smoothed and thresholded (`--binarize-dpi`): 600 or 1200.
+        public var binarizeDPI: Int = 600
+        /// Resolution of the bitmap given to the OCR engine (`--ocr-dpi`): 600 or 300.
+        public var ocrDPI: Int = 600
+        /// Resolution of the images in the PDF (`--output-dpi`): 300 or 600.
+        public var outputDPI: Int = 300
+        /// Turn dithered shading in bilevel scans back into gray before thresholding (`--no-descreen` turns it off).
+        public var enableDescreen: Bool = true
         public var usePortableBackend: Bool = false
         public var renderAllDiagnostics: Bool = false
         public var verticalRegistrationMode: VerticalRegistrationMode = .automatic
@@ -181,6 +191,11 @@ public struct ScanTailorCLI {
         var ocrLanguages: [String] = ["en-US"]
         var tessdataDir: String? = nil
         var binarizeMethod: AdaptiveBinarizer.Method = .wolfJolion
+        var smoothing: EdgeSmoothing = .both
+        var binarizeDPI = 600
+        var ocrDPI = 600
+        var outputDPI = 300
+        var enableDescreen = true
         var usePortable = false
         var allDiagnostics = false
         var verticalMode: VerticalRegistrationMode = .automatic
@@ -342,6 +357,34 @@ public struct ScanTailorCLI {
                     throw .invalidOptionValue(flag: arg, value: args[i + 1])
                 }
                 i += 2
+            case "--smoothing":
+                guard i + 1 < args.count else { throw .missingValue(flag: arg) }
+                switch args[i + 1].lowercased() {
+                case "both", "on": smoothing = .both
+                case "savgol", "savitzky-golay", "savitzkygolay": smoothing = .savitzkyGolay
+                case "morph", "morphological": smoothing = .morphological
+                case "off", "none": smoothing = .off
+                default: throw .invalidOptionValue(flag: arg, value: args[i + 1])
+                }
+                i += 2
+            case "--binarize-dpi":
+                guard i + 1 < args.count else { throw .missingValue(flag: arg) }
+                guard let dpi = Int(args[i + 1]), dpi == 600 || dpi == 1200 else { throw .invalidOptionValue(flag: arg, value: args[i + 1]) }
+                binarizeDPI = dpi
+                i += 2
+            case "--ocr-dpi":
+                guard i + 1 < args.count else { throw .missingValue(flag: arg) }
+                guard let dpi = Int(args[i + 1]), dpi == 600 || dpi == 300 else { throw .invalidOptionValue(flag: arg, value: args[i + 1]) }
+                ocrDPI = dpi
+                i += 2
+            case "--output-dpi":
+                guard i + 1 < args.count else { throw .missingValue(flag: arg) }
+                guard let dpi = Int(args[i + 1]), dpi == 300 || dpi == 600 else { throw .invalidOptionValue(flag: arg, value: args[i + 1]) }
+                outputDPI = dpi
+                i += 2
+            case "--no-descreen":
+                enableDescreen = false
+                i += 1
             case "--no-dewarp":
                 enableDewarp = false
                 i += 1
@@ -506,6 +549,11 @@ public struct ScanTailorCLI {
         opts.ocrLanguages = ocrLanguages
         opts.tessdataDir = tessdataDir
         opts.binarizationMethod = binarizeMethod
+        opts.smoothing = smoothing
+        opts.binarizeDPI = binarizeDPI
+        opts.ocrDPI = ocrDPI
+        opts.outputDPI = outputDPI
+        opts.enableDescreen = enableDescreen
         opts.usePortableBackend = usePortable
         opts.renderAllDiagnostics = allDiagnostics
         opts.verticalRegistrationMode = verticalMode
@@ -593,7 +641,9 @@ public struct ScanTailorCLI {
 
         let binConfig = AdaptiveBinarizer.Configuration(
             method: options.binarizationMethod,
-            backgroundNormalization: BackgroundNormalizer.Configuration()
+            backgroundNormalization: BackgroundNormalizer.Configuration(),
+            smoothing: options.smoothing,
+            supersampling: options.binarizeDPI > 600 ? 2 : 1
         )
         let harmConfig = MarginHarmonizer.Configuration(
             margins: options.margins,
@@ -602,7 +652,7 @@ public struct ScanTailorCLI {
         )
         let pipeConfig = BookPipelineCoordinator.Configuration(
             processingDPI: 600,
-            outputDPI: 300,
+            outputDPI: options.outputDPI,
             inputDPI: options.inputDPI,
             splitMode: options.splitMode,
             gutterTrimWidth: options.gutterTrimWidth,
@@ -636,7 +686,9 @@ public struct ScanTailorCLI {
                     codeVersion: buildIdentity(),
                     sourceFingerprint: PipelineCacheOptions.fingerprint(ofFileAt: inputURL)
                 )
-                : nil
+                : nil,
+            ocrDPI: options.ocrDPI,
+            enableDescreen: options.enableDescreen
         )
 
         let coordinator = BookPipelineCoordinator(configuration: pipeConfig)
@@ -945,6 +997,17 @@ public struct ScanTailorCLI {
                 : 0
             lines.append("Desk Masking: \(masked) masked (mean \(String(format: "%.1f", meanMaskedPercent))%) | \(skipped) skipped | \(capped) capped")
         }
+        let descreened = manifest.sourcePageGeometry.compactMap(\.descreen)
+        if !descreened.isEmpty {
+            let meanPercent = descreened.map(\.ditherFraction).reduce(0, +) / Double(descreened.count) * 100
+            lines.append("Descreening: \(descreened.count) scan(s) with dithered shading (mean \(String(format: "%.1f", meanPercent))% of the page)")
+        }
+        if let smoothing = manifest.smoothing {
+            let finer = manifest.pages.filter { $0.manualOverride?.binarizeDPI != nil }.count
+            var line = "Thresholding: smoothing \(smoothing) at \(manifest.binarizeDPI ?? manifest.processingDPI) DPI"
+            if finer > 0 { line += " | \(finer) page(s) with their own binarizeDPI" }
+            lines.append(line)
+        }
         let fallbackRecords = manifest.pages.compactMap(\.borderFallback)
         if !fallbackRecords.isEmpty {
             let excised = fallbackRecords.filter(\.didExcise).count
@@ -1112,7 +1175,8 @@ public struct ScanTailorCLI {
       scantailor-reborn-cli inspect <manifest.json> [--pages] [--json]
 
     PROCESS OPTIONS:
-      -o, --output <path>          Output PDF path (300 DPI, 1-bit, searchable) (required unless --stop-after)
+      -o, --output <path>          Output PDF path (1-bit, searchable; 300 DPI unless --output-dpi) (required unless
+                                   --stop-after)
       --apply-manifest <file>      Apply an adjustments file (JSON) of per-scan and per-page edits; its "book" section
                                    holds ordinary options (flags on the command line win). A complete manifest from an
                                    earlier run is also accepted. See "ADJUSTMENTS FILE" below.
@@ -1134,6 +1198,17 @@ public struct ScanTailorCLI {
       --exclude-pages <list>       Comma-separated 1-based source scan indices to skip (e.g. 1,2,5)
       --first-page-side <side>     Initial logical book side: recto (default) or verso
       --binarize <method>          Adaptive thresholding: wolf (default) or sauvola
+      --smoothing <mode>           Contour smoothing: both (default), savgol (Savitzky-Golay smoothing of contours as
+                                   the page is thresholded), morph (removal of one-pixel bumps and notches after
+                                   it), off. Smoothing does not change the weight of the strokes
+      --binarize-dpi <dpi>         Resolution at which pages are smoothed and thresholded: 600 (default) or 1200.
+                                   1200 places contours more finely on difficult pages, for 1 to 2 s and 0.4 GB
+                                   more per page. A single page: "binarizeDPI" in the adjustments file's "pages"
+      --ocr-dpi <dpi>              Resolution of the page given to OCR: 600 (default) or 300 (faster)
+      --output-dpi <dpi>           Resolution of the images in the PDF: 300 (default) or 600 (keeps the full detail
+                                   of the smoothed page; larger files)
+      --no-descreen                Keep dithered shading in 1-bit scans as it is (by default it is turned back into
+                                   gray, so that gutter shadows disappear instead of becoming a dot pattern)
       --no-auto-prune              Keep blank pages at the start and end too (blank pages between pages are always kept)
       --cover-handling <mode>      auto (default): drop JSTOR/Project MUSE/Google Books/Internet Archive cover sheets;
                                    strip: also drop an odd-sized printed cover; keep: drop none
@@ -1186,12 +1261,13 @@ public struct ScanTailorCLI {
       Page names: "45" is output page 45 of the run you are looking at; "s12" is scan 12 of the source PDF (counted
       from the start of the PDF, even with --page-range); "s12L" / "s12R" are the left / right half of a split scan.
       Prefer scan names: they survive changes in splitting or pruning. More specific names win ("s12L" over "s12").
-      scans: split ("single"|"spread"|"auto"), splitX ("52%" or a length), disableRectification, disableDeskMask.
+      scans: split ("single"|"spread"|"auto"), splitX ("52%" or a length), disableRectification, disableDeskMask,
+             disableDescreen (keep a 1-bit scan's dithered shading, e.g. for a dithered picture).
       pages: skew (degrees), disableDewarp, contentBox.rect [left, top, right, bottom], contentBox.nudge {top,left,
              bottom,right} (positive moves an edge right/down), offset {x,y}, tier (fullBody|edgeAnchoredPartial|
              standaloneFloating), outlier (true|false), pageSize (outlier's own page size, same aspect), keep, drop,
              runningHeader (automatic|present|absent), verticalRegistration (automatic|anchor|boxTop),
-             borderFallback (automatic|forced|disabled).
+             borderFallback (automatic|forced|disabled), binarizeDPI (600|1200: threshold this page at 1200 DPI).
       Lengths need a unit: in, mm, cm, pt, px (px = pixels of the 600 DPI processing raster).
       Mistakes are reported all at once, with suggestions, before any scan is processed. The run prints which
       entries were applied and which were ignored (and why); the manifest records the same.

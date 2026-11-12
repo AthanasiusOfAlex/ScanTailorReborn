@@ -146,6 +146,35 @@ struct RealCorpusTests {
         #expect(summary.maxShiftPixels < 330, "\(summary)")
     }
 
+    /// A 200 DPI 1-bit scan whose gutter and edge shadows the scanner rendered as error-diffusion dither.
+    static let vermeersch1932 = Sample(name: "vermeersch.1932", relativePath: "vermeersch.1932/00-pdf-orig/vermeersch.1932.pdf", pages: 2...3)
+
+    /// Highest ink density among the two outer tenths of a page (its gutter side and its fore-edge side).
+    static func edgeStripInk(_ page: BinaryBitmap) -> Double {
+        let strip = max(1, page.width / 10)
+        let left = page.cropped(to: Rect2I(x: 0, y: 0, width: strip, height: page.height)).countBlackPixels()
+        let right = page.cropped(to: Rect2I(x: page.width - strip, y: 0, width: strip, height: page.height)).countBlackPixels()
+        return Double(max(left, right)) / Double(strip * page.height)
+    }
+
+    @Test("Vermeersch 1932 (scans 2-3): dithered gutter shadows are removed instead of becoming a band of dots")
+    func vermeersch1932Descreen() async throws {
+        let run = try await Self.run(Self.vermeersch1932)
+        let records = run.manifest.sourcePageGeometry.compactMap(\.descreen)
+        #expect(records.count == 2, "both scans carry dither: \(records)")
+        #expect(records.allSatisfy { $0.nativeDPI == 200 && $0.ditherFraction > 0.05 }, "\(records)")
+        #expect(run.manifest.pages.count == 4)
+
+        let kept = try await Self.run(Self.vermeersch1932) { $0.enableDescreen = false }
+        #expect(kept.manifest.sourcePageGeometry.allSatisfy { $0.descreen == nil })
+
+        let clean = run.output.cleanedBitmapsAtProcessingDPI.map(Self.edgeStripInk)
+        let dotted = kept.output.cleanedBitmapsAtProcessingDPI.map(Self.edgeStripInk)
+        // Text that runs into the gutter is ink too (up to 0.15 here); the band of dots measures 0.30 and more.
+        #expect((clean.max() ?? 1) < 0.20, "\(clean)")
+        #expect((dotted.max() ?? 0) > 0.25, "without descreening the band must be there: \(dotted)")
+    }
+
     @Test("Long 2015 (folios 110-115): fore-edge texture is ignored, every page is a full-body page, headers line up")
     func long() async throws {
         let run = try await Self.run(Self.long)

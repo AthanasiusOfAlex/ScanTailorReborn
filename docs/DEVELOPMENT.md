@@ -27,7 +27,7 @@ Release builds run the image loops about 80 times faster than debug builds. Use 
 
 The unit tests make their own PDFs and bitmaps and need no files. Opt-in suites read real scans:
 
-- **`RealCorpusTests`** (`SCANTAILOR_CORPUS_DIR`): short excerpts from flannery.1993, gury.1866, vermeersch.1934, long.2015, SLE.2 and pilsner.2006.
+- **`RealCorpusTests`** (`SCANTAILOR_CORPUS_DIR`): short excerpts from flannery.1993, gury.1866, vermeersch.1934, vermeersch.1932, long.2015, SLE.2 and pilsner.2006.
 - **`CameraGutterCorpusTests`** (`SCANTAILOR_CORPUS_DIR`): the Simpson 1968 phone photos.
 - **`BenchmarkTests`** (`SCANTAILOR_BENCHMARK=1` plus `SCANTAILOR_CORPUS_DIR`): end-to-end runs of Flannery 1993, Vermeersch 1934 and Simpson 1968, scored against the layout checks. `SCANTAILOR_BENCHMARK_OUT` names the folder for the JSON scorecards. Vermeersch is also scored with its small adjustments file.
 
@@ -49,6 +49,7 @@ A reference PDF can itself be wrong. SLE.2's lectio openings hang from the top t
 | :--- | :--- |
 | flannery.1993 | Clean journal scan: JSTOR cover, tracking footers, blank pages. |
 | vermeersch.1934 | Photocopied spreads: dark crease, binding warp, title page beside a blank half. |
+| vermeersch.1932 | 200 DPI 1-bit spreads whose gutter and edge shadows are error-diffusion dither. |
 | simpson.1968 | Hand-held phone photos at 72 DPI: perspective, curl, desk, uneven light. |
 | long.2015 | Fore-edge page stacks, running headers. |
 | SLE.2 | Landscape table scan, narrow lectio openings. |

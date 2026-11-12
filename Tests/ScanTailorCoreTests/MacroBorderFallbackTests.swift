@@ -202,13 +202,15 @@ struct MacroBorderFallbackTests {
     static func blockPage() -> GrayscaleBuffer {
         var gray = GrayscaleBuffer(width: 1200, height: 1500, dpi: 300, initialValue: 235)
         // A large dark block on the left edge: 33% deep, 40% of the height.
-        // Textured like wood: dark grain bands plus per-pixel noise.
+        // Textured like wood: dark grain bands plus per-pixel noise. The grain runs at a slant, as it does on
+        // a desk that is not square to the camera: contour smoothing removes the per-pixel noise, and bands
+        // that followed the pixel rows exactly would then leave blank rows, like the gaps between text lines.
         var state: UInt64 = 12345
         for y in 375..<975 {
             for x in 0..<400 {
                 state = state &* 6364136223846793005 &+ 1442695040888963407
                 let noise = Int(state >> 59) - 16 // -16...15
-                let grain = ((y / 6) % 3) * 12 // horizontal grain bands
+                let grain = (((y + x / 4) / 6) % 3) * 12 // slanted grain bands
                 gray.pixels[y * gray.width + x] = UInt8(max(0, min(255, 40 + grain + noise)))
             }
         }
