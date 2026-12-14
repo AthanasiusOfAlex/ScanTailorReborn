@@ -641,6 +641,28 @@ public struct ContentBoxDetector: Sendable {
         let centerBandHalfW = max(width / 6, mainBodyBox.width / 2)
 
         let strictVertGap = max(2 * brickH, Int((Double(mainBodyBox.height) * configuration.strictMarginGapFraction).rounded()))
+        let bodyBox = mainBodyBox
+        // The header test of a camera page (strict margins): whether the cluster passes, and whether it is sparse
+        // line art. The page may sit anywhere in a camera slice, so "centered" means under the body, not the slice.
+        let strictHeaderTest: (Cluster) -> (passes: Bool, lineArt: Bool) = { cluster in
+            let box = cluster.exactBounds
+            let centerX = box.minX + box.width / 2
+            let withinBodyColumns = box.minX >= (bodyBox.minX - horizTol) && box.maxX <= (bodyBox.maxX + horizTol)
+            let vDist = max(0, max(bodyBox.minY - box.maxY, box.minY - bodyBox.maxY))
+            let area = max(1, box.width * box.height)
+            let isLineArt = cluster.foregroundPixels * 100 < area * 8 && (box.width >= 4 * brickW || box.height >= 4 * brickH)
+            let underBody = centerX >= bodyBox.minX && centerX <= bodyBox.maxX
+            // Headers, footers and page numbers are horizontal type; a tall sliver is a crease or an edge.
+            let passes = !isLineArt
+                && box.height <= 2 * box.width
+                && (withinBodyColumns || underBody)
+                && vDist <= strictVertGap
+                && cluster.foregroundPixels >= max(4, minClusterPx / 4)
+            return (passes, isLineArt)
+        }
+        // Clusters rejected below as merely misplaced, for the header and folio rules that follow.
+        let misplaced: Set<RejectionReason> = [.outerEdge, .loneGlyph, .notHeaderOrFooter, .deskResidue]
+        var setAside: [(cluster: Cluster, reason: RejectionReason)] = []
         for cluster in marginCandidates {
             let box = cluster.exactBounds
             let isBorderLine = borderLines.contains(cluster)
@@ -652,6 +674,7 @@ public struct ContentBoxDetector: Sendable {
                     : isBorderLine ? .borderLine
                     : (span < minSpeckSpan ? .speck : (!strict && span <= maxGlyphSpan ? .loneGlyph : .outerEdge))
                 rejected.append(RejectedCluster(box: box, reason: reason))
+                if misplaced.contains(reason) { setAside.append((cluster, reason)) }
                 continue
             }
 
@@ -671,17 +694,9 @@ public struct ContentBoxDetector: Sendable {
             let plausibleHeaderOrPageNumber: Bool
             var sparseLineArt = false
             if strict {
-                // The page may sit anywhere in a camera slice, so "centered" means under the body, not the slice.
-                let area = max(1, box.width * box.height)
-                let isLineArt = cluster.foregroundPixels * 100 < area * 8 && (box.width >= 4 * brickW || box.height >= 4 * brickH)
-                sparseLineArt = isLineArt
-                let underBody = centerX >= mainBodyBox.minX && centerX <= mainBodyBox.maxX
-                // Headers, footers and page numbers are horizontal type; a tall sliver is a crease or an edge.
-                plausibleHeaderOrPageNumber = !isLineArt
-                    && box.height <= 2 * box.width
-                    && (withinBodyColumns || underBody)
-                    && vDist <= strictVertGap
-                    && cluster.foregroundPixels >= max(4, minClusterPx / 4)
+                let test = strictHeaderTest(cluster)
+                sparseLineArt = test.lineArt
+                plausibleHeaderOrPageNumber = test.passes
             } else {
                 plausibleHeaderOrPageNumber = (withinBodyColumns || nearPageCenterHorizontally)
                     && vDist <= maxVertGap
@@ -695,6 +710,78 @@ public struct ContentBoxDetector: Sendable {
                     : (sparseLineArt ? .lineArt : (strict ? .deskResidue
                         : (max(box.width, box.height) <= maxGlyphSpan ? .loneGlyph : .notHeaderOrFooter)))
                 rejected.append(RejectedCluster(box: box, reason: reason))
+                if misplaced.contains(reason) { setAside.append((cluster, reason)) }
+            }
+        }
+
+        // Headers, folios and the rule of a header that step 3 set aside (finding A1). A book scanned tight at the
+        // head has its running headers and folios in the outer edge strip, where they do not reach the interior; a
+        // folio at the outer end of a header line can lie past the body's columns. Run until nothing changes, over
+        // the clusters rejected above as merely misplaced. Never one that touches the border of the bitmap (within
+        // 3 px) or lies wholly inside the strip at the cut.
+        let minTextHeight = max(2, Int((24.0 * scale).rounded()))
+        let maxTextHeight = max(minTextHeight, Int((180.0 * scale).rounded()))
+        let hasTextHeight: (Rect2I) -> Bool = { box in
+            box.height >= minTextHeight && box.height <= maxTextHeight && box.height <= 3 * box.width
+        }
+        let touchesBitmapBorder: (Rect2I) -> Bool = { box in
+            box.minX <= 3 || box.minY <= 3 || box.maxX >= width - 3 || box.maxY >= height - 3
+        }
+        let outsideBodyRows: (Rect2I) -> Bool = { box in box.maxY <= mainBodyBox.minY || box.minY >= mainBodyBox.maxY }
+        let maxEdgeStripGap = Int((210.0 * scale).rounded())
+        let maxFootWidth = Int((450.0 * scale).rounded())
+        let minRuleWidth = Int((300.0 * scale).rounded())
+        let maxRuleGap = Int((72.0 * scale).rounded())
+        var pendingEdge = setAside.filter { !touchesBitmapBorder($0.cluster.exactBounds) && !inSplitStrip($0.cluster.exactBounds) }
+        var takenBack: [(cluster: Cluster, reason: RejectionReason)] = []
+        var changed = true
+        while changed && !pendingEdge.isEmpty {
+            changed = false
+            // Headers and footers kept so far: retained, not body, wholly above or below the body.
+            let headerLines = retainedAll.filter { !retainedBody.contains($0) && outsideBodyRows($0.exactBounds) }
+            let columns = retainedAll.dropFirst().reduce(retainedAll[0].exactBounds) { $0.union($1.exactBounds) }
+            for (index, item) in pendingEdge.enumerated().reversed() {
+                let cluster = item.cluster
+                let box = cluster.exactBounds
+                // A: a header, a folio or a catchword wholly in the top or bottom edge strip, close to the body. At
+                // the foot at most 0.75 in wide: a wide line there is far more often a download stamp.
+                let inTopStrip = box.maxY <= interiorRect.minY
+                let inBottomStrip = box.minY >= interiorRect.maxY
+                let vDist = max(0, max(mainBodyBox.minY - box.maxY, box.minY - mainBodyBox.maxY))
+                let ruleA = interiorRect.intersection(box) == nil && (inTopStrip || inBottomStrip)
+                    && hasTextHeight(box)
+                    && box.minX >= mainBodyBox.minX - horizTol && box.maxX <= mainBodyBox.maxX + horizTol
+                    && vDist <= maxEdgeStripGap
+                    && cluster.foregroundPixels >= max(4, minClusterPx / 4)
+                    && (!strict || strictHeaderTest(cluster).passes)
+                    && (!inBottomStrip || box.width <= maxFootWidth)
+                // B: on the line of a header or footer kept so far, inside the columns of what is kept. In the
+                // bottom strip it too is at most 0.75 in wide: a download stamp level with a folio stays out.
+                let ruleB = hasTextHeight(box) && outsideBodyRows(box)
+                    && (!inBottomStrip || box.width <= maxFootWidth)
+                    && headerLines.contains { line in
+                        let l = line.exactBounds
+                        let rows = min(l.maxY, box.maxY) - max(l.minY, box.minY)
+                        return l.height <= maxTextHeight && 2 * rows >= min(l.height, box.height)
+                    }
+                    && box.minX >= columns.minX - horizTol && box.maxX <= columns.maxX + horizTol
+                // C: the rule under or over a header or footer kept so far.
+                let ruleC = box.height < minTextHeight && box.width >= minRuleWidth
+                    && headerLines.contains { line in
+                        let l = line.exactBounds
+                        return max(l.minY - box.maxY, box.minY - l.maxY) <= maxRuleGap && l.minX < box.maxX && box.minX < l.maxX
+                    }
+                if ruleA || ruleB || ruleC {
+                    retainedAll.append(cluster)
+                    takenBack.append(item)
+                    pendingEdge.remove(at: index)
+                    changed = true
+                }
+            }
+        }
+        for item in takenBack {
+            if let index = rejected.firstIndex(where: { $0.box == item.cluster.exactBounds && $0.reason == item.reason }) {
+                rejected.remove(at: index)
             }
         }
 
@@ -736,6 +823,20 @@ public struct ContentBoxDetector: Sendable {
                 let dropped = retainedAll.filter { !kept.contains($0) }
                 kept += Self.marginalGlyphColumn(dropped.filter { $0.exactBounds.maxX <= keepRange.lowerBound }, besideX: keepRange.lowerBound, scale: scale)
                 kept += Self.marginalGlyphColumn(dropped.filter { $0.exactBounds.minX >= keepRange.upperBound }, besideX: keepRange.upperBound, scale: scale)
+                // A header or a folio behind the gap is not a texture: of text height, wholly above or below the kept
+                // body rows, inside the kept clusters' columns (a folio at the head corner of a narrow block).
+                let keptBodyRows = retainedBody.filter { kept.contains($0) }.map(\.exactBounds)
+                if let firstRow = keptBodyRows.first, let firstKept = kept.first {
+                    let rows = keptBodyRows.dropFirst().reduce(firstRow) { $0.union($1) }
+                    let columns = kept.dropFirst().reduce(firstKept.exactBounds) { $0.union($1.exactBounds) }
+                    let exempt = retainedAll.filter { cluster in
+                        let box = cluster.exactBounds
+                        return !kept.contains(cluster) && hasTextHeight(box) && !touchesBitmapBorder(box) && !inSplitStrip(box)
+                            && (box.maxY <= rows.minY || box.minY >= rows.maxY)
+                            && box.minX >= columns.minX - horizTol && box.maxX <= columns.maxX + horizTol
+                    }
+                    kept += exempt
+                }
                 if !kept.isEmpty && kept.count < retainedAll.count {
                     for cluster in retainedAll where !kept.contains(cluster) {
                         rejected.append(RejectedCluster(box: cluster.exactBounds, reason: .isolatedColumn))

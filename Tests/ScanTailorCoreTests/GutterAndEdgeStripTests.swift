@@ -104,6 +104,135 @@ struct GutterAndEdgeStripTests {
         for blob in blobs { #expect(result.rejectedClusters.first { $0.box == blob }?.reason == .gutterStrip) }
     }
 
+    // MARK: - Headers and folios in the outer edge strip (finding A1)
+
+    /// A scan of 3400 × 5000 px: the outer edge strip is 175 px tall at the head and the foot, the tolerance on
+    /// the body's columns 136 px.
+    private let scanWidth = 3400
+    private let scanHeight = 5000
+
+    @Test("Rule A: a header and a folio wholly inside the top strip, 8 px above the body, are kept")
+    func headerAndFolioInTheTopStripAreKept() throws {
+        // flannery.2001: header 831 × 87 px and folio 37 × 57 px ending at y = 175, the strip's edge, 8 px above
+        // the body. The body's top is a short last line of a paragraph, away from the header.
+        var page = BinaryBitmap(width: scanWidth, height: scanHeight, initialBlack: false)
+        drawLine(&page, Rect2I(x: 400, y: 183, width: 594, height: 40))
+        for y in stride(from: 240, through: 4600, by: 56) { drawLine(&page, Rect2I(x: 400, y: y, width: 2594, height: 40)) }
+        let header = Rect2I(x: 1300, y: 88, width: 831, height: 87)
+        let folio = Rect2I(x: 2957, y: 118, width: 37, height: 57)
+        drawLine(&page, header)
+        fill(&page, folio)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        let box = try #require(result.contentBox)
+        #expect(box.minY == header.minY)
+        for part in [header, folio] {
+            #expect(result.retainedClusters.contains { $0.exactBounds == part })
+            #expect(!result.rejectedClusters.contains { $0.box == part })
+        }
+    }
+
+    @Test("Rule A at the foot: a short folio is kept, a wide line (a download stamp) is not")
+    func folioAtTheFootIsKeptButNotAStamp() throws {
+        var page = BinaryBitmap(width: scanWidth, height: scanHeight, initialBlack: false)
+        for y in stride(from: 600, through: 4660, by: 56) { drawLine(&page, Rect2I(x: 400, y: y, width: 2594, height: 40)) }
+        // The bottom strip starts at y = 4825; the body ends at 4672. "Digitized by Google": 1378 × 70 px, level
+        // with the folio, so it must not be taken as on the folio's line (rule B) either.
+        let stamp = Rect2I(x: 1000, y: 4830, width: 1378, height: 70)
+        let folio = Rect2I(x: 2900, y: 4830, width: 40, height: 57)
+        drawLine(&page, stamp)
+        fill(&page, folio)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        let box = try #require(result.contentBox)
+        #expect(box.maxY == folio.maxY)
+        #expect(result.retainedClusters.contains { $0.exactBounds == folio })
+        #expect(result.rejectedClusters.first { $0.box == stamp }?.reason == .outerEdge)
+    }
+
+    @Test("A line that touches the border of the scan is not taken for a header")
+    func lineTouchingTheBorderIsNotAHeader() throws {
+        var page = BinaryBitmap(width: scanWidth, height: scanHeight, initialBlack: false)
+        drawLine(&page, Rect2I(x: 400, y: 183, width: 594, height: 40))
+        for y in stride(from: 240, through: 4600, by: 56) { drawLine(&page, Rect2I(x: 400, y: y, width: 2594, height: 40)) }
+        let line = Rect2I(x: 1300, y: 1, width: 831, height: 59)
+        drawLine(&page, line)
+
+        let result = ContentBoxDetector(configuration: .init(cleanBordersFirst: false)).detect(in: page, dpi: 600)
+        #expect(try #require(result.contentBox).minY == 183)
+        #expect(result.rejectedClusters.first { $0.box == line }?.reason == .outerEdge)
+    }
+
+    @Test("Rule B: a folio in the top strip, level with a header that reaches the interior, is kept")
+    func folioLevelWithAHeaderIsKept() throws {
+        // The folio (150 × 76 px) stands wholly in the top strip, more than 0.35 in above the body; the header
+        // beside it reaches below the strip's edge (y = 175) and is kept as a header.
+        var page = BinaryBitmap(width: scanWidth, height: scanHeight, initialBlack: false)
+        for y in stride(from: 600, through: 4600, by: 56) { drawLine(&page, Rect2I(x: 400, y: y, width: 2594, height: 40)) }
+        let header = Rect2I(x: 1300, y: 100, width: 831, height: 87)
+        let folio = Rect2I(x: 2844, y: 99, width: 150, height: 76)
+        drawLine(&page, header)
+        fill(&page, folio)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        #expect(result.retainedClusters.contains { $0.exactBounds == header })
+        #expect(result.retainedClusters.contains { $0.exactBounds == folio })
+        #expect(try #require(result.contentBox).minY == folio.minY)
+    }
+
+    @Test("Rule C, then B: the rule under a header in the top strip, and the folio beside the header, are kept")
+    func ruleOfAHeaderAndItsFolioAreKept() throws {
+        // flannery.2001 scan 15: header 444 × 89, a rule 2528 × 20 px 18 px under it, a folio 111 × 57 px left of
+        // the body's columns. All three lie wholly in the top strip (175 px).
+        var page = BinaryBitmap(width: 3600, height: scanHeight, initialBlack: false)
+        for y in stride(from: 200, through: 4600, by: 56) { drawLine(&page, Rect2I(x: 600, y: y, width: 2400, height: 40)) }
+        let header = Rect2I(x: 1600, y: 40, width: 444, height: 89)
+        let rule = Rect2I(x: 440, y: 147, width: 2528, height: 20)
+        let folio = Rect2I(x: 340, y: 60, width: 111, height: 57)
+        drawLine(&page, header)
+        fill(&page, rule)
+        fill(&page, folio)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        for part in [header, rule, folio] {
+            #expect(result.retainedClusters.contains { $0.exactBounds == part })
+        }
+        let box = try #require(result.contentBox)
+        #expect(box.minY == header.minY && box.minX == folio.minX)
+    }
+
+    @Test("Step 4 keeps a folio at the head corner of a narrow block")
+    func folioAtTheCornerOfANarrowBlockIsKept() throws {
+        // A block 1000 px wide; the folio (114 × 57 px) stands above it at its right corner, past a gap of 20 px.
+        var page = BinaryBitmap(width: scanWidth, height: scanHeight, initialBlack: false)
+        for y in stride(from: 600, through: 4400, by: 56) { drawLine(&page, Rect2I(x: 1200, y: y, width: 1000, height: 40)) }
+        let folio = Rect2I(x: 2220, y: 400, width: 114, height: 57)
+        fill(&page, folio)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        #expect(result.retainedClusters.contains { $0.exactBounds == folio })
+        #expect(!result.rejectedClusters.contains { $0.box == folio })
+        #expect(try #require(result.contentBox).maxX == folio.maxX)
+    }
+
+    @Test("Rule B on a camera page: a folio level with a retained header is kept")
+    func folioLevelWithAHeaderOnACameraPage() throws {
+        // The body is 2000 px tall, so a header must lie within 80 px of it. The folio stands higher than the
+        // header (its top level with the header's top): 101 px from the body, it fails the header test alone.
+        var page = BinaryBitmap(width: scanWidth, height: scanHeight, initialBlack: false)
+        for y in stride(from: 560, through: 2520, by: 56) { drawLine(&page, Rect2I(x: 600, y: y, width: 2200, height: 40)) }
+        let header = Rect2I(x: 1200, y: 400, width: 800, height: 89)
+        let folio = Rect2I(x: 2684, y: 400, width: 116, height: 59)
+        drawLine(&page, header)
+        fill(&page, folio)
+
+        let strict = ContentBoxDetector(configuration: .init(strictMargins: true))
+        let result = strict.detect(in: page, dpi: 600)
+        #expect(result.retainedClusters.contains { $0.exactBounds == header })
+        #expect(result.retainedClusters.contains { $0.exactBounds == folio })
+        #expect(!result.rejectedClusters.contains { $0.box == folio })
+    }
+
     // MARK: - Helpers
 
     /// Lines of a split half from y = 300 to 3000, 1794 px long (100 glyphs), starting (recto) or ending (verso)

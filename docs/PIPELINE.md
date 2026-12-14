@@ -192,8 +192,8 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
 | `isolatedColumn` | A column group cut off from the text by an empty gap, with little ink: an edge texture, a stamp down the margin. The same rule drops side notes (finding A3, open) | yes |
 | `gutterStrip` | Larger than a speck, wholly inside the strip at the cut of a split scan (below) | no |
 | `speck` | Longer side under 0.06 in | no |
-| `outerEdge` | Larger than a speck, in the outer 3.5 % of the scan, not reaching the interior | yes, for now (`erasedInsideBox`) |
-| `notHeaderOrFooter` | Larger than a speck, outside the body, not placed like a header, footer or folio | yes, for now |
+| `outerEdge` | Larger than a speck, in the outer 3.5 % of the scan, not reaching the interior, and not kept as a header, folio or rule (below) | yes, for now (`erasedInsideBox`) |
+| `notHeaderOrFooter` | Larger than a speck, outside the body, not placed like a header, footer or folio (nor kept by the rules below) | yes, for now |
 | `loneGlyph` | Would be one of the two above, but its longer side is at most 0.15 in and the page is not a camera page: a folio at the corner of the block, a one-letter word at the start of a line | no |
 | `blankPage` | The page was laid out blank | nothing is drawn |
 
@@ -204,8 +204,15 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
   - Everything else in the strip stays. A glyph within the closing brick of a line fuses with it, as anywhere else on the page, and sets the box with it.
   - A cluster wholly inside the strip does not set the box: it is a `speck` by its size, or else `gutterStrip`. It is not taken for a column of numbers (the dots of a gutter shadow are glyph-sized and stacked) nor for a header or folio (below). A `gutterStrip` cluster is drawn where the box reaches over it: a short line or a guide word that stands wholly in the strip.
   - Up to v1.1.0 the whole strip was blanked before clustering, which cut straight the line ends that reach into it (finding C1, 29 pages of the test corpus).
+- **Headers and folios in the outer edge strip** (finding A1). A book scanned tight at the head has its running headers and folios in the outer 3.5 % of the scan, where they do not reach the interior; a folio at the outer end of a header line can lie past the body's columns. After the header test, the clusters it rejected as `outerEdge`, `loneGlyph`, `notHeaderOrFooter` or `deskResidue` are tried again, until nothing changes, by three rules. A cluster of *text height* is 0.04 to 0.3 in tall and at most three times as tall as wide. A cluster that touches the border of the scan (within 3 px) or lies wholly in the strip at the cut is never kept.
+  - **A, the edge strip:** wholly in the top or bottom edge strip; of text height; inside the body's columns (± 4 % of the width; being centred on the page is not enough); at most 0.35 in from the body; with at least a quarter of the ink of a cluster; on a camera page it also passes the header test of strict margins; at the foot at most 0.75 in wide (a folio, a signature mark, a catchword: a wide line in the bottom strip is far more often a download stamp such as "Digitized by Google").
+  - **B, the line of a header:** of text height and wholly above or below the body; level with a header or footer kept so far (a retained cluster outside the body, at most 0.3 in tall, wholly above or below it, that shares at least half the height of the smaller of the two); inside the columns of everything kept so far (± 4 %). In the bottom strip it too is at most 0.75 in wide, so a stamp level with a folio stays out.
+  - **C, the rule of a header:** a thin horizontal line (under 0.04 in tall, at least 0.5 in wide) within 0.12 in above or below a header or footer kept so far, overlapping it horizontally.
+
+  On flannery.2001 scan 15 A keeps the header, C the rule under it, and B the folio left of the body's columns.
 - **Edge noise:**
   - A column group cut off from the text by a gap of at least 1 % of the width, and holding less than 20 % of the ink, is dropped (page-edge textures, scanner noise).
+  - Except a header or folio: a cluster of text height wholly above or below the kept body rows and inside the kept clusters' columns (± 4 %), such as a folio at the head corner of a narrow block.
   - Except a column of numbers (`marginalGlyphColumn`): the page and section numbers of a table of contents, or marginal line numbers. It needs at least three clusters within 0.5 in of the text, each at most 0.3 in tall, 0.75 in wide and three times as tall as wide, stacked with blank space between them (filling at most 60 % of their height), in a column at most 0.75 in wide. The same test runs before this step on the clusters set aside so far (in the outer edge strip, or as margin smudges) that lie level with the body and are larger than specks, so a column of numbers on a tightly cut scan is kept too.
   - Columns inked over at least 70 % of the height are erased (rules, streaks).
 - **Page-edge stacks** (`edgeStackBands`): the edges of the following leaves, seen beside the outer margin. A band is erased before clustering when it meets all of these tests:
