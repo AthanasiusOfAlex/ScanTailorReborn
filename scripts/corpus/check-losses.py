@@ -1,7 +1,7 @@
 #!/opt/homebrew/bin/python3.14
 """check-losses.py: turn the confirmed losses of printed content of v1.1.0 into pass/fail on a run of the CLI.
 
-  check-losses.py build-targets [--run v110] -o Tests/Corpus/confirmed-losses.v110.json
+  check-losses.py build-targets [--run v110] [--boxes Tests/Corpus/claim-boxes.s3.json] -o Tests/Corpus/confirmed-losses.v110.json
   check-losses.py check <run-id> [--variant default] [--baseline <check result>] [--only-cause B1] [--samples a,b]
                        [--targets <list>] [--dir <variant dir> --sample <book> --cache <cache dir>] [-o <result>]
   check-losses.py page-ink <run-id> [--against v110] [--samples a,b]
@@ -10,6 +10,10 @@
 
 The corpus root is $SCANTAILOR_CORPUS (default ~/Claude/Projects/ScanTailorReborn-samples). Results of the run
 v110 are written under runs/fix/baseline-v110/, never under runs/v110/.
+
+Targets of a loss come from the claim boxes of the review (runs/v110/review/*/claims-*.json) or, where a record of
+the supplementary box file names the entry and page, from its boxes (cleaned px): a 'box' check up to 60 targets,
+a 'region' check above (a strip of line ends, a foot of the page), which passes on ink rather than on every target.
 """
 import argparse, glob, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter, defaultdict
@@ -26,11 +30,15 @@ import clipkit as ck  # noqa: E402
 RUNS = os.path.join(CORPUS, 'runs')
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_TARGETS = os.path.join(REPO, 'Tests', 'Corpus', 'confirmed-losses.v110.json')
+DEFAULT_BOXES = os.path.join(REPO, 'Tests', 'Corpus', 'claim-boxes.s3.json')
 JOBS = 4
 LOST = 0.30            # a component is lost when under 30 % of its pixels are black on the output
 MIN_TARGET_PX = 12    # smaller lost components (dust, dither crumbs) never become targets
 MAPPING_MIN = 0.97
 MAX_CLAIM_TARGETS = 60  # a claim box selecting more lost components than this is a region, not a check
+MAX_REGION_TARGETS = 1000  # a supplementary box may select a region (line ends, the foot of a page) up to this
+REGION_CAUSES = {'A1', 'A4', 'C1', 'C3'}  # causes whose loss is a region of print cut off by the box or the canvas
+REGION_INK, REGION_COUNT = 0.90, 0.80  # a region passes when the recovered targets hold 90 % of the ink and 80 % of the targets
 SIZE_BINS = [(0, 25), (25, 100), (100, 400), (400, None)]     # ink of the retained clusters that must be black on the output to trust a page's mapping
 CONTROL_SAMPLES = ['flannery.1993', 'timmermann.2015', 'EN', 'cajetan-ii-ii-64-7']
 STRUCT8 = np.ones((3, 3), bool)
@@ -265,6 +273,18 @@ class PageInk:
         b = self.box[i]
         return [int(b[0]), int(b[1]), int(b[2]), int(b[3]), int(self.px[i])]
 
+    def wholly_inside(self, ids, rects):
+        """The components of ids whose pixels all lie inside the union of rects (cleaned px)."""
+        H, W = self.cl.shape
+        m = np.zeros((H, W), bool)
+        for r in rects:
+            x0, y0 = max(0, int(math.floor(r[0]))), max(0, int(math.floor(r[1])))
+            x1, y1 = min(W, int(math.ceil(r[2]))), min(H, int(math.ceil(r[3])))
+            if x1 > x0 and y1 > y0:
+                m[y0:y1, x0:x1] = True
+        inm = np.bincount(self.lab[self.ys, self.xs], weights=m[self.ys, self.xs], minlength=self.n + 1)
+        return ids[inm[ids] >= self.px[ids]]
+
     def longer(self, ids):
         b = self.box[ids]
         return np.maximum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1])
@@ -304,10 +324,17 @@ def evaluate_target(t, cl, od, geo):
     return ('recovered' if f >= 0.5 else 'lost'), exp, f
 
 
-def check_passes(sel, n_rec, n_eval):
+def check_passes(sel, n_rec, n_eval, ink_rec=None, ink_eval=None):
+    """claim, box: all targets when there are up to 3, else 90 % of them. page (B1): 90 %. region: the recovered
+    targets hold 90 % of the evaluated ink and are 80 % of the evaluated targets (a region of line ends may hold a few
+    fragments of a gutter shadow or paper edge that a fix rightly leaves out; ink keeps a crumb from weighing like a
+    word)."""
     if n_eval == 0:
         return False
-    if sel == 'claim' and n_eval <= 3:
+    if sel == 'region':
+        return (ink_eval is not None and ink_eval > 0 and ink_rec >= REGION_INK * ink_eval
+                and n_rec >= math.ceil(REGION_COUNT * n_eval - 1e-9))
+    if sel in ('claim', 'box') and n_eval <= 3:
         return n_rec == n_eval
     return n_rec >= math.ceil(0.9 * n_eval - 1e-9)
 
@@ -413,7 +440,7 @@ def build_sample(job):
         return res
 
     checks = {}
-    for (idx, cause, n, claims) in items:
+    for (idx, cause, n, claims, supp) in items:
         rec = dict(page=n, scan=None, side=None)
         if n is None or cause == 'C6':
             rec.update(method='manual', why='pruned')
@@ -429,7 +456,24 @@ def build_sample(job):
             checks[(idx, n)] = rec; continue
         pi, geo = a['pi'], a['geo']
         lost = pi.lost(MIN_TARGET_PX)
-        if claims:
+        if supp is not None:
+            # a supplementary box replaces the claim boxes of this page
+            if claims:
+                rec['claims'] = [c['id'] for c in claims]
+            rec['boxes'] = supp['boxes']
+            if not supp['boxes']:
+                rec.update(method='manual', why=supp.get('why') or 'no box')
+                checks[(idx, n)] = rec; continue
+            if supp.get('frame') and list(supp['frame']) != [int(pi.cl.shape[1]), int(pi.cl.shape[0])]:
+                rec.update(method='manual', why='frame of the box differs')
+                checks[(idx, n)] = rec; continue
+            ids = [int(i) for i in pi.wholly_inside(lost, supp['boxes'])]
+            ids.sort(key=lambda i: (pi.box[i][1], pi.box[i][0]))
+            selection = 'box' if len(ids) <= MAX_CLAIM_TARGETS else 'region'
+            if selection == 'region' and (cause not in REGION_CAUSES or len(ids) > MAX_REGION_TARGETS):
+                rec.update(method='manual', why='box too wide (%d targets)' % len(ids), selection=selection)
+                checks[(idx, n)] = rec; continue
+        elif claims:
             sel = set()
             for c in claims:
                 r = claim_box_cleaned(c, geo, pi.cl.shape)
@@ -525,6 +569,17 @@ def cmd_build(a):
     problems = []
     entries = []
     per_sample = defaultdict(list)
+    supp = {}
+    if a.boxes and os.path.exists(a.boxes):
+        B = json.load(open(a.boxes))
+        if B.get('run', run) != run:
+            sys.exit('%s holds boxes of run %s, not %s' % (a.boxes, B.get('run'), run))
+        for r in B['records']:
+            k = (r['entry'], r['page'])
+            if k in supp:
+                problems.append('boxes: entry %d page %d given twice' % k)
+            supp[k] = r
+    used = set()
     for i, e in enumerate(cl['losses']):
         t = tri[i]
         if t['sample'] != e['sample'] or t['pages'] != e['pages'] or t.get('index', i) != i:
@@ -543,7 +598,14 @@ def cmd_build(a):
         entries.append(dict(index=i, cause=t['cause'], sample=e['sample'], pages=e['pages'], lost=e['lost'], flag=e['flag'],
                             kind=e['kind'], ids=ids, _claims=cs))
         for n in e['pages']:
-            per_sample[e['sample']].append((i, t['cause'], n, [c for c in cs if n in claim_pages(c)]))
+            sp = supp.get((i, n))
+            if sp is not None:
+                used.add((i, n))
+                if sp['sample'] != e['sample']:
+                    problems.append('boxes: entry %d is %s, not %s' % (i, e['sample'], sp['sample']))
+            per_sample[e['sample']].append((i, t['cause'], n, [c for c in cs if n in claim_pages(c)], sp))
+    for k in sorted(set(supp) - used):
+        problems.append('boxes: entry %d page %d matches no page of the list' % k)
     # claim/page consistency: the claim's scan label against the manifest page
     refuted = defaultdict(list)
     for cid, v in verdicts.items():
@@ -613,6 +675,8 @@ def cmd_build(a):
     print('pages that do not map (retained ink under %.0f %% black):' % (100 * MAPPING_MIN))
     for s, n, v in mp:
         print('  %s p%d: %s' % (s, n, v[0]))
+    if supp:
+        print('supplementary boxes: %d records from %s' % (len(supp), a.boxes))
     sel = Counter(c.get('selection') for e in out_entries for c in e['checks'] if c['method'] == 'ink')
     nt = sum(len(c['targets']) for e in out_entries for c in e['checks'] if c['method'] == 'ink')
     print('ink checks by selection: %s; %d targets' % (dict(sel), nt))
@@ -694,13 +758,17 @@ def check_sample(job):
         n_st = sum(1 for s in tst if s[0] == 'stale')
         n_rec = sum(1 for s in tst if s[0] == 'recovered')
         n_ev = len(tst) - n_st
+        ink_ev = sum(s[1] for s in tst if s[0] != 'stale')
+        ink_rec = sum(s[1] for s in tst if s[0] == 'recovered')
         r = dict(run_page=st['n'], targets=len(tst), recovered=n_rec, stale=n_st,
                  lost=[i for i, s in enumerate(tst) if s[0] == 'lost'][:50],
                  fractions=[round(s[2], 2) for s in tst][:200])
         if n_st > 0.5 * len(tst) or n_ev == 0:
             r['status'] = 'stale'
         else:
-            r['status'] = 'pass' if check_passes(rec.get('selection'), n_rec, n_ev) else 'fail'
+            r['status'] = 'pass' if check_passes(rec.get('selection'), n_rec, n_ev, ink_rec, ink_ev) else 'fail'
+            if rec.get('selection') == 'region':
+                r['ink'] = [int(ink_rec), int(ink_ev)]
         results[key] = r
     return dict(sample=sample, results=results, seconds=round(time.time() - t0, 1))
 
@@ -1139,6 +1207,7 @@ def main():
     b.add_argument('--run', default='v110')
     b.add_argument('-o', required=True)
     b.add_argument('--samples', help='only these samples (for trials; the list is then partial)')
+    b.add_argument('--boxes', default=DEFAULT_BOXES, help='supplementary boxes (cleaned px) that replace the claim boxes of a page')
     c = sub.add_parser('check')
     c.add_argument('run', nargs='?')
     c.add_argument('--variant', default='default')
