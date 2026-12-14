@@ -624,3 +624,38 @@ the controls as the target.
 4. Run ring 3 with the next run id and look at vasquez.1614 p14 against p9 (the detection term without its floor).
 5. `Agent` with `isolation: worktree` cut the worktree from `main`, not from the branch: say in the brief which
    commit to start from. Give incremental work as `git diff` against the index.
+
+### Session 3 (2026-12-14, in progress): fixes 3 and 4, A4, the width trim, the canvas
+
+**State when this note was written (23:55):** the design is done and three Opus 5.5 · high agents are at work; no
+ring has run yet. Preparatory commit `9b2f7d0` (`Cluster.largestComponentPixels`, declared and not yet filled).
+
+**The design, from the manifests of `fix-s2` and `fix-s1b`** (the arbiter's queries; no image was needed):
+
+- **Fix 3.** On the C1 pages the box's gutter edge abuts the strip (gap −1 to 0 px on all 27 pages of simpson.1968,
+  torrell.2015 and vermeersch.1932); on nearly every other split page the text ends 100 px or more before it. So
+  the strip is no longer blanked: in it only components taller than 0.3 in are erased (crease, shadow band), the
+  sliver rule stays, and the rest is clustered with the page, so a glyph within the closing brick of a line joins
+  it. A cluster wholly inside the strip stays rejected (`gutterStrip`, drawn when the box reaches over it) and is
+  kept out of the `marginalGlyphColumn` rescue (stacked halftone dots of a shadow, belmans.1979 p10, p15, p22).
+- **Fix 4**, three narrow rules after step 3, run to a fixed point, never for a cluster within 3 px of the bitmap's
+  border: **A** a cluster wholly in the top or bottom edge strip with text height (0.04 to 0.3 in, at most three
+  times as tall as wide), inside the body's columns, at most 0.35 in from the body, and at the foot at most
+  0.75 in wide (the "Digitized by Google" line of vasquez.1614, 1378 × 70 px, 0 to 16 px under the box on four
+  pages, would pass any header test; a folio, signature mark or catchword is short); **B** a text-height cluster
+  level with a retained header or footer cluster (the folio at the end of a header line: hofstadter.1970 p15,
+  keenan.1993 p13); **C** the thin rule within 0.12 in of a retained header (flannery.2001 p15). And in step 4 a
+  text-height cluster above or below the body rows, inside the kept columns, is not dropped as `isolatedColumn`
+  (the folio 254 of flannery.2001 p14).
+- **A1 pages these rules do not reach:** pilsner.2006 p15, p16 (the folio is a `marginOutlier` 2,000 px right of
+  the box: session 4), torrell.2015 p4 and pellegrino.1988 p30 (camera pages, header 130 to 150 px above the body,
+  over the strict gap of 4 % of the body height: session 6).
+- **A4.** Each fine component goes to the coarse component that holds its seed pixel (masks), and each cluster
+  records the ink of its largest component.
+- **The width trim.** It fired on 8 real pages of the corpus (SLE.2 p1, belmans.1979 p1, flannery.2001 p11,
+  gury.1866 p9, miranda.2014.01 p4, vermeersch.1932 p1, and probe pages), and every one is a loss. New rule: a
+  cluster outside the window is trimmed only when it is not text-like (a tall sliver, a thin line, one dominant
+  component larger than a glyph, or sparse line art); the rest stays and the page stays wide.
+- **The canvas.** A box larger than the book's canvas gets a canvas of its own in the axis that does not fit (box
+  plus margins), `ownCanvasReason` in the plan, and a line in "Pages to check". An explicit `--page-size` keeps
+  the shared canvas.
