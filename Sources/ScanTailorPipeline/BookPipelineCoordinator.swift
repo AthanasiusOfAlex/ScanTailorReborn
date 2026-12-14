@@ -117,6 +117,48 @@ public struct PageManualOverride: Sendable, Equatable, Codable {
     }
 }
 
+/// The three terms of a page's confidence, reported apart. The page's confidence is the lowest of them.
+///
+/// There are no floors: a term says what was measured. The skew term is the one exception to "what was measured":
+/// a weak peak at an angle of zero rotated nothing, so it cannot have harmed the page and does not count
+/// (two-column pages, index pages and early print give weak peaks however straight they stand).
+public struct PageConfidenceTerms: Sendable, Equatable, Codable {
+    /// Below this applied angle (degrees) a weak skew peak is not held against the page: over a 6 in line it
+    /// moves the ends by 0.005 in.
+    public static let zeroAngleBandDegrees = 0.05
+
+    /// Confidence of the spread split (1 for a scan that was not split).
+    public var split: Double
+    /// The skew term as it counts: ``measuredSkew``, or 1 on a page without content or with an angle of zero.
+    public var skew: Double
+    /// Confidence of the content-box detection: the share of the clustered ink that was retained.
+    public var detection: Double
+    /// The skew estimator's own confidence (the sharpness of the projection peak), whatever the angle.
+    public var measuredSkew: Double
+
+    /// The lowest of the three terms.
+    public var overall: Double { min(split, min(skew, detection)) }
+
+    /// The name of the lowest term: `split`, `skew` or `detection` (the first of them on a tie).
+    public var weakest: String {
+        if split <= skew && split <= detection { return "split" }
+        return skew <= detection ? "skew" : "detection"
+    }
+
+    public init(
+        splitConfidence: Double,
+        skewConfidence: Double,
+        skewAngleDegrees: Double,
+        detectionConfidence: Double,
+        hasContentBox: Bool
+    ) {
+        self.split = splitConfidence
+        self.measuredSkew = skewConfidence
+        self.detection = detectionConfidence
+        self.skew = (!hasContentBox || abs(skewAngleDegrees) < Self.zeroAngleBandDegrees) ? 1.0 : skewConfidence
+    }
+}
+
 /// Complete telemetry, geometry, and layout record for a single output page in the processed book.
 public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// Zero-based sequential output page index.
@@ -147,6 +189,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     public var overallConfidence: Double
     /// Whether this page fell below the confidence threshold and was flagged for diagnostic review.
     public var flaggedLowConfidence: Bool
+    /// The split, skew and detection terms behind ``overallConfidence`` (`nil` for manifests written before the
+    /// terms were reported apart).
+    public var confidenceTerms: PageConfidenceTerms?
     /// Optional user-editable manual overrides for incremental re-runs.
     public var manualOverride: PageManualOverride?
     /// Macro-cluster border fallback telemetry (`nil` when the fallback was not engaged).
@@ -179,6 +224,7 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         layoutPlan: MarginHarmonizer.PageLayoutPlan,
         overallConfidence: Double,
         flaggedLowConfidence: Bool,
+        confidenceTerms: PageConfidenceTerms? = nil,
         manualOverride: PageManualOverride? = nil,
         borderFallback: MacroBorderResult? = nil,
         topAnchor: PageTopAnchor? = nil,
@@ -205,6 +251,7 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         self.layoutPlan = layoutPlan
         self.overallConfidence = overallConfidence
         self.flaggedLowConfidence = flaggedLowConfidence
+        self.confidenceTerms = confidenceTerms
         self.manualOverride = manualOverride
     }
 }
@@ -2136,8 +2183,14 @@ public struct BookPipelineCoordinator: Sendable {
                 isolatedOutputPages.append(p1.outputPageIndex)
             }
 
-            let skewConf = p1.detection.contentBox == nil ? 1.0 : max(0.5, p1.skewConfidence)
-            let overallConfidence = min(p1.splitConfidence, min(skewConf, p1.detection.confidence))
+            let confidenceTerms = PageConfidenceTerms(
+                splitConfidence: p1.splitConfidence,
+                skewConfidence: p1.skewConfidence,
+                skewAngleDegrees: p1.skewAngleDegrees,
+                detectionConfidence: p1.detection.confidence,
+                hasContentBox: p1.detection.contentBox != nil
+            )
+            let overallConfidence = confidenceTerms.overall
             let flagged = overallConfidence < configuration.lowConfidenceThreshold
 
             records.append(
@@ -2156,6 +2209,7 @@ public struct BookPipelineCoordinator: Sendable {
                     layoutPlan: plan,
                     overallConfidence: overallConfidence,
                     flaggedLowConfidence: flagged,
+                    confidenceTerms: confidenceTerms,
                     manualOverride: p1.manualOverride,
                     borderFallback: p1.borderFallback,
                     topAnchor: topAnchors[idx],

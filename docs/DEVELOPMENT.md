@@ -68,6 +68,7 @@ The stress test of v1.1.0 ([testing/FINDINGS.md](testing/FINDINGS.md)) left a sa
 | `scripts/corpus/check-losses.py` | `check <run-id>`: every known loss as pass, fail, manual or stale on a run, and the controls (marks that v1.1.0 kept) that must still pass. `page-ink <run-id> --against v110`: for every page, how much of the cleaned page's ink inside the content box is drawn, the pages where that fraction dropped, and the components newly drawn (near a text line, or isolated: the dust to look at). `sheet`: a contact sheet of one entry's targets. `build-targets`: rebuilds the list from the baseline. |
 | `scripts/corpus/probe-diff.py` | Compares the verdicts of `tools/probe-truth.py` (kept, damaged, lost for every planted item) with the baseline's; no item may get worse. |
 | `scripts/corpus/flags-diff.py` | Page counts, low-confidence pages and "Pages to check" against the baseline; pages whose box, placement or page size changed. A control sample must not gain a flag. |
+| `scripts/corpus/warned.py` | `warned.py <run-id>`: crosses the list of confirmed losses with the flags of a run. For every page of the list whose loss is not shown to be fixed: is it flagged (low confidence, or listed in "Pages to check")? Prints the pages still silent, the pages that were flagged in the baseline and are silent now (exit 1), and the flags on the controls. `ring.sh` runs it after rings 2 and 3 and writes `warned.json`. |
 
 | Ring | Samples | When | Time |
 | :--- | :--- | :--- | :--- |

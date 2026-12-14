@@ -98,8 +98,8 @@ scantailor-reborn-cli --help
 | :--- | :--- |
 | `-o`, `--output <path>` | Output PDF (1-bit, searchable; 300 DPI unless `--output-dpi`). Required unless `--stop-after` is used. |
 | `--manifest <path.json>` | Write (or read) the JSON manifest of everything the run decided. |
-| `--diagnostics-dir <dir>` | Folder for the manifest and PNG overlays of low-confidence pages. |
-| `--all-diagnostics` | Overlays for every page, not just low-confidence ones. |
+| `--diagnostics-dir <dir>` | Folder for the manifest and PNG overlays of low-confidence pages and of pages listed in "Pages to check". |
+| `--all-diagnostics` | Overlays for every page, not just those two kinds. |
 | `--stop-after layout` | Plan the layout only: no rendering, OCR or PDF. Needs `--manifest` or `--diagnostics-dir`. Writes contact sheets. |
 | `--layout-sheets` | Also write layout contact sheets on a full run. |
 | `--timings` | Print elapsed time per pass and work time per stage. |
@@ -218,7 +218,31 @@ scantailor-reborn-cli process book.pdf --stop-after layout --diagnostics-dir d/ 
 scantailor-reborn-cli process book.pdf -o book-clean.pdf --apply-manifest adjustments.json
 ```
 
-Pages with low confidence also get PNG overlays in the diagnostics folder: green is the main text box, blue retained headers and side clusters, red the clusters that did not set the box, magenta traced text lines. A red cluster outside the box is not on the page. Inside the box a speck (a full stop, a quotation mark) and a cluster no larger than a glyph or two are drawn; a larger red cluster is not; the manifest gives the reason of each (`layoutPlan.rejectedClusters`).
+Pages with low confidence and pages listed in "Pages to check" get PNG overlays (`page-NNNN-diag.png`) in the diagnostics folder: green is the main text box, blue retained headers and side clusters, red the clusters that did not set the box, magenta traced text lines. A red cluster outside the box is not on the page. Inside the box a speck (a full stop, a quotation mark) and a cluster no larger than a glyph or two are drawn; a larger red cluster is not; the manifest gives the reason of each (`layoutPlan.rejectedClusters`).
+
+A page's confidence is the lowest of three terms: the split, the skew and the detection of the text block (the share of the clustered ink that the box retains). It is low below 0.75. `inspect --pages` marks such a page `LOW-CONF(split)`, `LOW-CONF(skew)` or `LOW-CONF(detection)`, after the weakest term. A weak skew peak at an applied angle under 0.05 degrees does not count. The manifest stores the terms per page (`confidenceTerms`).
+
+The end-of-run summary and `inspect --pages` end with "Pages to check": pages whose box or placement looks wrong, or that may have lost print. Each line gives the reasons and, where it can, an adjustments entry to start from. Look at the overlay before using it.
+
+| Message starts with | What it means | What to do |
+| :--- | :--- | :--- |
+| `box N in wide`, `box N in tall` (typical M) | The box is over 8 % larger than the book's typical one: a gutter shadow or scan-edge ink was taken in, or the page holds more (side notes, a table). | Look at the overlay; set `contentBox.rect` if the box is wrong. |
+| `box touches the top edge of the scan` | Scan-edge ink was probably taken in, or the print runs off the scan. | Same. |
+| `registration:` followed by `ambiguousTop`, `lowConfidence`, `shiftTooLarge` or `sinkage` | The page could not be lined up with its neighbours. `sinkage` is normal on a chapter opening. | Check the header and the first lines; set `contentBox` or `offset` if they are off. |
+| `header could not be moved into line (clamped)` | The aligned position would run off the page, so the block stopped at the edge. | Check that the header is where the book puts it. |
+| `the desk mask removed N %` | Print may have been masked with the desk. | Look at the overlay; try `disableDeskMask` for the scan, or set `contentBox.rect`. |
+| `the page is drawn blank, but N print-sized pieces of ink were found` | The page has no text block, yet print-sized ink was found on it. | Look at the scan; set `contentBox.rect` if it holds print. |
+| `ink left out of the box and not drawn` | Print-sized clusters lie outside the box (a header, a folio, a caption, side notes, line ends). | Use the suggested entry with the widened box, after checking it. |
+| `the box was trimmed to the book's text width` | The box was cut to the book's text width and took print with it (line ends, line starts, a column). | Same. |
+| `... erased inside the box` | A text-sized piece inside the box is not drawn (a lone glyph under the rectangle of an erased piece counts). | Look at the overlay; the current box is suggested. |
+| `the gutter cut removed N pieces of ink the height of a text line` | The cut of a split scan took ink from three or more places level with the box, at its left or right edge. | Look at the overlay; check the line ends or starts at the gutter. |
+| `box overflows the canvas` | The box runs past an edge of the page; what lies past it is cut off. | Reduce `contentBox.rect` or enlarge the page. |
+| `the text block touches ... edge of the page` | The block may have been pushed in to fit. | Check the margin. |
+| `... at a line end ... off the page` | A mark at a line end is drawn past the canvas. | Look at the overlay; widen the margin on that side. |
+
+A page with a manual content box gets no cluster messages (ink left out, trimmed, erased, gutter), but still the desk, overflow, edge contact and line-end ones.
+
+A rejected mark that stands at the same place (within 1 px) on at least four pages is taken for a stamp or a watermark and is not drawn. It does not put a page into "Pages to check"; one line says so: `Recurring marks not drawn (taken for stamps)`, with the number of marks, the pages and the largest mark. If one of them is print (a running header at the same place on every page of a born-digital PDF), set `contentBox` on those pages.
 
 ### Adjustments file
 

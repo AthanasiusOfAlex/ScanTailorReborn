@@ -397,9 +397,11 @@ struct AdjustmentsTests {
         #expect(text.contains("Pages to check (1)") && text.contains("page 4 (s4)"), "\(text)")
         #expect(ScanTailorCLI.formatPageTable(manifest).contains("page 4 (s4)"))
 
-        // Once a manual box is stored for the page, the box is no longer suspect.
+        // Once a manual box is stored for the page, the box is no longer suspect; that it overflows the canvas still is.
         manifest.pages[3].manualOverride = PageManualOverride(overrideContentBox: box)
-        #expect(ScanTailorCLI.reviewFindings(manifest).isEmpty)
+        let manual = ScanTailorCLI.reviewFindings(manifest)
+        #expect(manual.count == 1 && manual.first?.lossKinds == ["overflow"] && manual.first?.suggestion == nil, "\(manual)")
+        #expect(manual.first?.reasons.contains { $0.contains("wide") || $0.contains("top edge") } == false, "\(manual)")
     }
 
     @Test("inspect --pages: one row per page with sizes and margins in inches, and the margin spread of full-body pages")

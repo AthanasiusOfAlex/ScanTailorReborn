@@ -13,6 +13,11 @@ extension ScanTailorCLI {
         public var reasons: [String]
         /// An adjustments-file entry for `pages` that fixes the box; edit the numbers after looking at the page.
         public var suggestion: String?
+        /// What the page may have lost, in this order: `desk`, `blank`, `outside`, `trim`, `erased`, `gutter`,
+        /// `overflow`, `flush`, `hang` (empty when the loss guard found nothing).
+        public var lossKinds: [String] = []
+
+        enum CodingKeys: String, CodingKey { case page, scan, reasons, suggestion, lossKinds }
     }
 
     /// Smallest ratio to the book's typical text block that makes a block suspicious.
@@ -20,10 +25,55 @@ extension ScanTailorCLI {
     /// A box this close to the top of the scan (inches) swallowed the scan's edge.
     static let reviewScanEdgeInches = 0.05
 
-    /// Pages that most likely need a person's (or an agent's) eye: boxes far larger than the book's typical text
-    /// block (gutter shadow, scan-edge ink), boxes that overflow the canvas or touch the scan's top edge, and headers
-    /// registration could not use. Pages that already have a manual content box are
-    /// not flagged for their box.
+    /// Thresholds of the loss guard, tuned on the sample corpus. Heights and widths are in units of the body's
+    /// core height (the height of a lower-case letter).
+    enum LossGuard {
+        /// A rejected box seen within ``repeatTolerance`` px on all four edges on this many other pages is a stamp.
+        static let repeatPages = 3
+        static let repeatTolerance = 1
+        /// A rejected cluster is the size of print from this height...
+        static let minHeight = 0.6
+        /// ...to this height...
+        static let maxHeight = 6.0
+        /// ...and from this width.
+        static let minWidth = 0.4
+        /// A taller cluster is a block of print from this width.
+        static let blockMinWidth = 2.5
+        /// A gutter fragment is the height of a text line from this height to the next.
+        static let gutterMinHeight = 0.5
+        static let gutterMaxHeight = 2.5
+        /// This many gutter fragments level with the box mean the cut went through the text.
+        static let gutterCount = 3
+        /// A box past the canvas by more than this (inches) overflows it.
+        static let overflowInches = 0.01
+        /// A margin of at most this many pixels is flush with the page edge.
+        static let flushPixels = 2
+        /// The desk mask removed at least this fraction of the scan.
+        static let deskFraction = 0.55
+        /// Reasons that never mark a cluster as print.
+        static let neverPrint: Set<ContentBoxDetector.RejectionReason> = [.speck, .blankPage, .creaseSliver, .borderLine, .edgeStack, .unspecified]
+    }
+
+    /// Pages that most likely need a person's (or an agent's) eye.
+    ///
+    /// The box reasons: boxes far larger than the book's typical text block (gutter shadow, scan-edge ink) and boxes
+    /// that touch the scan's top edge. Headers registration could not use are listed too.
+    ///
+    /// The loss guard lists pages that may have lost print, in ``PageReviewFinding/lossKinds``:
+    /// - `desk`: the desk mask removed at least 55 % of the scan;
+    /// - `blank`: the page is drawn blank (it has no box), but a print-sized cluster was found on it;
+    /// - `outside`: a print-sized cluster left out of the box, and so not drawn;
+    /// - `trim`: the same, cut off when the box was trimmed to the book's text width;
+    /// - `erased`: a print-sized cluster erased inside the box and not under a retained cluster (a lone glyph
+    ///   counts when the rectangle of an erased cluster crosses it);
+    /// - `gutter`: the gutter cut took ink of text-line height from at least three places level with the box;
+    /// - `overflow`: the box runs past an edge of the canvas;
+    /// - `flush`: the box touches an edge of the canvas;
+    /// - `hang`: a mark at a line end is drawn past the canvas.
+    ///
+    /// A cluster counts as print-sized by the body's core height; a box that recurs on three other pages (a download
+    /// stamp) does not count, and ``recurringMarks(_:)`` sums those up instead. Manifests without rejection reasons get no cluster kinds. A page with a manual content
+    /// box is not flagged for its box nor for its clusters, but still for overflow, flush, hang and desk.
     ///
     /// Automatic detection only has to handle most pages; this list is the hand-off for the rest.
     public static func reviewFindings(_ manifest: BookProcessingManifest) -> [PageReviewFinding] {
@@ -35,6 +85,9 @@ extension ScanTailorCLI {
         }
         func inches(_ px: Int) -> Double { Double(px) / dpi }
         func f(_ v: Double) -> String { String(format: "%.2f", v) }
+        func rectText(_ box: Rect2I) -> String {
+            "\"\(f(inches(box.minX)))in\", \"\(f(inches(box.minY)))in\", \"\(f(inches(box.maxX)))in\", \"\(f(inches(box.maxY)))in\""
+        }
 
         let ordinary = manifest.pages.filter {
             $0.dimension?.pdfPageSizePoints == nil && $0.layoutPlan.tier != .standaloneFloating
@@ -43,6 +96,11 @@ extension ScanTailorCLI {
         let typicalWidth = median(ordinary.compactMap { $0.layoutPlan.sourceContentBox.map { inches($0.width) } })
         let typicalHeight = median(ordinary.compactMap { $0.layoutPlan.sourceContentBox.map { inches($0.height) } })
         let bookHasHeaders = (manifest.verticalRegistration?.headerPageCount ?? 0) >= 3
+        let stamps = stampBoxes(manifest)
+        var maskedFraction: [Int: Double] = [:]
+        for geometry in manifest.sourcePageGeometry {
+            maskedFraction[geometry.sourcePageIndex] = geometry.deskMask?.maskedFraction ?? 0
+        }
 
         var findings: [PageReviewFinding] = []
         for record in manifest.pages {
@@ -52,9 +110,9 @@ extension ScanTailorCLI {
             let scan = manifest.scanReference(of: record)
             let hasManualBox = record.manualOverride?.overrideContentBox != nil
 
+            var boxProblem = false
             if let box = plan.sourceContentBox, !box.isEmpty, !hasManualBox {
                 let w = inches(box.width), h = inches(box.height)
-                var boxProblem = false
                 if let typicalWidth, w > reviewOversizeRatio * typicalWidth {
                     reasons.append("box \(f(w)) in wide (typical \(f(typicalWidth)))")
                     boxProblem = true
@@ -67,15 +125,18 @@ extension ScanTailorCLI {
                     reasons.append("box touches the top edge of the scan")
                     boxProblem = true
                 }
-                let bottom = inches(plan.canvasSize.height - plan.destinationOrigin.y - box.height)
-                let right = inches(plan.canvasSize.width - plan.destinationOrigin.x - box.width)
-                if bottom < -0.01 || right < -0.01 {
-                    reasons.append("box overflows the canvas")
-                    boxProblem = true
-                }
-                if boxProblem {
-                    suggestion = "\"\(scan)\": { \"contentBox\": { \"rect\": [\"\(f(inches(box.minX)))in\", \"\(f(inches(box.minY)))in\", "
-                        + "\"\(f(inches(box.maxX)))in\", \"\(f(inches(box.maxY)))in\"] } }  (current box; tighten it to the text)"
+            }
+            let loss = pageLoss(
+                record, manifest: manifest, stamps: stamps, maskedFraction: maskedFraction[record.sourcePageIndex] ?? 0
+            )
+            reasons += loss.reasons
+            if let box = plan.sourceContentBox, !box.isEmpty, !hasManualBox {
+                if let widened = loss.widenedBox {
+                    suggestion = "\"\(scan)\": { \"contentBox\": { \"rect\": [\(rectText(widened))] } }  "
+                        + "(the box widened to take in the ink left out; check it against the page)"
+                } else if boxProblem || loss.boxKinds {
+                    suggestion = "\"\(scan)\": { \"contentBox\": { \"rect\": [\(rectText(box))] } }  "
+                        + "(current box; correct it after looking at the page)"
                 }
             }
             if bookHasHeaders, let registration = record.registration,
@@ -89,10 +150,306 @@ extension ScanTailorCLI {
             }
 
             if !reasons.isEmpty {
-                findings.append(PageReviewFinding(page: record.outputPageIndex + 1, scan: scan, reasons: reasons, suggestion: suggestion))
+                findings.append(PageReviewFinding(
+                    page: record.outputPageIndex + 1, scan: scan, reasons: reasons, suggestion: suggestion, lossKinds: loss.kinds
+                ))
             }
         }
         return findings
+    }
+
+    /// What the loss guard found on one page.
+    struct PageLoss {
+        var kinds: [String] = []
+        var reasons: [String] = []
+        /// The box joined with every piece left out of it (`nil` unless `outside` or `trim` fired).
+        var widenedBox: Rect2I?
+        /// Whether a kind fired that the current box should be looked at for (`erased`, `gutter`, `overflow`, `flush`).
+        var boxKinds = false
+    }
+
+    /// Whether two boxes lie within ``LossGuard/repeatTolerance`` px of each other on all four edges.
+    static func atSamePlace(_ a: Rect2I, _ b: Rect2I) -> Bool {
+        let tolerance = LossGuard.repeatTolerance
+        return abs(a.minX - b.minX) <= tolerance && abs(a.minY - b.minY) <= tolerance
+            && abs(a.maxX - b.maxX) <= tolerance && abs(a.maxY - b.maxY) <= tolerance
+    }
+
+    /// Rejected boxes that recur at the same place (see ``atSamePlace(_:_:)``) on at least ``LossGuard/repeatPages``
+    /// other pages: download stamps and watermarks, not print of the page.
+    static func stampBoxes(_ manifest: BookProcessingManifest) -> Set<Rect2I> {
+        var boxes: [(page: Int, box: Rect2I)] = []
+        for record in manifest.pages {
+            for cluster in record.layoutPlan.rejectedClusters ?? [] where cluster.reason != .speck && cluster.reason != .gutterStrip {
+                boxes.append((record.outputPageIndex, cluster.box))
+            }
+        }
+        boxes.sort { $0.box.minX < $1.box.minX }
+        let tolerance = LossGuard.repeatTolerance
+        var stamps: Set<Rect2I> = []
+        for i in boxes.indices {
+            var others: Set<Int> = []
+            // Sorted by left edge, so only neighbours within the tolerance of it can match.
+            var j = i - 1
+            while j >= 0, boxes[i].box.minX - boxes[j].box.minX <= tolerance {
+                if boxes[j].page != boxes[i].page, atSamePlace(boxes[i].box, boxes[j].box) { others.insert(boxes[j].page) }
+                j -= 1
+            }
+            j = i + 1
+            while j < boxes.count, boxes[j].box.minX - boxes[i].box.minX <= tolerance {
+                if boxes[j].page != boxes[i].page, atSamePlace(boxes[i].box, boxes[j].box) { others.insert(boxes[j].page) }
+                j += 1
+            }
+            if others.count >= LossGuard.repeatPages { stamps.insert(boxes[i].box) }
+        }
+        return stamps
+    }
+
+    /// The body's core height for a page side, in pixels: that side's, else the median of the sides; a value
+    /// outside 0.03 to 0.12 in (or none) gives 0.06 in.
+    static func bodyCoreHeight(_ manifest: BookProcessingManifest, side: MarginHarmonizer.PageSide) -> Double {
+        let dpi = Double(manifest.processingDPI)
+        let sides = manifest.runningHeaderModel?.sides ?? []
+        let known = sides.compactMap(\.bodyCoreHeightPixels).filter { $0 != 0 }
+        var value = sides.first { $0.side == side && ($0.bodyCoreHeightPixels ?? 0) != 0 }?.bodyCoreHeightPixels
+        if value == nil, !known.isEmpty { value = known.sorted()[known.count / 2] }
+        guard let value, 0.03 * dpi <= value, value <= 0.12 * dpi else { return 0.06 * dpi }
+        return value
+    }
+
+    /// Whether a cluster has the size of print for a body core height `core`: a line's worth of type, or a block
+    /// taller than that and wide enough to be more than a rule.
+    static func isPrintSized(_ r: Rect2I, core: Double) -> Bool {
+        let w = Double(r.width), h = Double(r.height)
+        return (LossGuard.minHeight * core <= h && h <= LossGuard.maxHeight * core && w >= LossGuard.minWidth * core)
+            || (h > LossGuard.maxHeight * core && w >= LossGuard.blockMinWidth * core)
+    }
+
+    /// Whether a rejected cluster may be print: not one of ``LossGuard/neverPrint`` (on a page drawn blank, the
+    /// clusters left out for that reason may be) and not a gutter fragment.
+    static func mayBePrint(_ reason: ContentBoxDetector.RejectionReason, pageHasBox: Bool) -> Bool {
+        reason != .gutterStrip && (!LossGuard.neverPrint.contains(reason) || (!pageHasBox && reason == .blankPage))
+    }
+
+    /// The print-sized clusters of a page that the stamp rule skips (none on a page with a manual box, where the
+    /// cluster rules do not run).
+    static func hiddenByStamps(_ record: PageProcessingRecord, manifest: BookProcessingManifest, stamps: Set<Rect2I>) -> [Rect2I] {
+        let plan = record.layoutPlan
+        let hasBox = plan.sourceContentBox.map { $0.width > 0 && $0.height > 0 } ?? false
+        if hasBox, record.manualOverride?.overrideContentBox != nil { return [] }
+        let core = bodyCoreHeight(manifest, side: plan.side)
+        return (plan.rejectedClusters ?? []).filter {
+            mayBePrint($0.reason, pageHasBox: hasBox) && stamps.contains($0.box) && isPrintSized($0.box, core: core)
+        }.map(\.box)
+    }
+
+    /// Print-sized marks that the loss guard took for stamps: they are not drawn and no page lists them.
+    public struct RecurringMarks: Codable, Equatable {
+        /// Distinct marks (boxes at the same place on different pages count once).
+        public var count: Int
+        /// 1-based output pages that carry one of them, sorted.
+        public var pages: [Int]
+        /// The largest mark, in scan pixels.
+        public var largest: Rect2I
+        /// Resolution of ``largest``.
+        public var dpi: Int
+    }
+
+    /// What the stamp rule hides, so that it is never silent (`nil` when it hides nothing print-sized).
+    public static func recurringMarks(_ manifest: BookProcessingManifest) -> RecurringMarks? {
+        let stamps = stampBoxes(manifest)
+        var pages: Set<Int> = []
+        var boxes: Set<Rect2I> = []
+        for record in manifest.pages {
+            let hidden = hiddenByStamps(record, manifest: manifest, stamps: stamps)
+            if !hidden.isEmpty { pages.insert(record.outputPageIndex + 1) }
+            boxes.formUnion(hidden)
+        }
+        let sorted = boxes.sorted { ($0.minX, $0.minY, $0.maxX, $0.maxY) < ($1.minX, $1.minY, $1.maxX, $1.maxY) }
+        guard let first = sorted.first else { return nil }
+        // Boxes at the same place, directly or through others, are one mark.
+        var parent = Array(sorted.indices)
+        func root(_ i: Int) -> Int { var i = i; while parent[i] != i { i = parent[i] }; return i }
+        for i in sorted.indices {
+            for j in 0..<i where atSamePlace(sorted[i], sorted[j]) { parent[root(i)] = root(j) }
+        }
+        let largest = sorted.dropFirst().reduce(first) { $1.area > $0.area ? $1 : $0 }
+        return RecurringMarks(
+            count: Set(sorted.indices.map(root)).count, pages: pages.sorted(), largest: largest, dpi: max(1, manifest.processingDPI)
+        )
+    }
+
+    /// One line on the marks taken for stamps (`nil` when there are none).
+    public static func formatRecurringMarks(_ marks: RecurringMarks?) -> String? {
+        guard let marks else { return nil }
+        func inches(_ px: Int) -> String { String(format: "%.2f", Double(px) / Double(marks.dpi)) }
+        // Runs of consecutive pages as ranges: 2, 4, 6-9.
+        var runs: [String] = []
+        var i = 0
+        while i < marks.pages.count {
+            var j = i
+            while j + 1 < marks.pages.count, marks.pages[j + 1] == marks.pages[j] + 1 { j += 1 }
+            runs.append(i == j ? "\(marks.pages[i])" : "\(marks.pages[i])-\(marks.pages[j])")
+            i = j + 1
+        }
+        let box = marks.largest
+        let what = marks.count == 1 ? "1 mark at the same place" : "\(marks.count) marks, each at the same place"
+        return "Recurring marks not drawn (taken for stamps): \(what) on \(LossGuard.repeatPages + 1) or more pages "
+            + "(pages \(runs.joined(separator: ", "))); the largest \(inches(box.width)) x \(inches(box.height)) in, "
+            + "\(inches(box.minX)) in from the left and \(inches(box.minY)) in from the top of the scan. "
+            + "If one of them is print, set contentBox on those pages."
+    }
+
+    /// The loss guard on one page: see ``reviewFindings(_:)``.
+    static func pageLoss(
+        _ record: PageProcessingRecord, manifest: BookProcessingManifest, stamps: Set<Rect2I>, maskedFraction: Double
+    ) -> PageLoss {
+        let dpi = Double(max(1, manifest.processingDPI))
+        func inches(_ px: Int) -> Double { Double(px) / dpi }
+        func f(_ v: Double) -> String { String(format: "%.2f", v) }
+        func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+        func size(_ r: Rect2I) -> String { "\(f(inches(r.width))) x \(f(inches(r.height))) in" }
+        func largest(_ rects: [Rect2I]) -> Rect2I {
+            rects.dropFirst().reduce(rects[0]) { $1.area > $0.area ? $1 : $0 }
+        }
+        func joined(_ words: [String]) -> String {
+            words.count <= 1 ? words.joined() : words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1]
+        }
+
+        var loss = PageLoss()
+        let plan = record.layoutPlan
+        if maskedFraction >= LossGuard.deskFraction {
+            loss.kinds.append("desk")
+            loss.reasons.append("the desk mask removed \(Int((maskedFraction * 100).rounded())) % of the scan: print may have been masked with the desk")
+        }
+        let c = bodyCoreHeight(manifest, side: plan.side)
+        guard let box = plan.sourceContentBox, box.width > 0, box.height > 0 else {
+            let ink = (plan.rejectedClusters ?? []).filter {
+                mayBePrint($0.reason, pageHasBox: false) && !stamps.contains($0.box) && isPrintSized($0.box, core: c)
+            }.map(\.box)
+            if !ink.isEmpty {
+                loss.kinds.append("blank")
+                loss.reasons.append("the page is drawn blank, but \(count(ink.count, "print-sized piece")) of ink "
+                    + "\(ink.count == 1 ? "was" : "were") found on it (largest \(size(largest(ink)))); print may be missing")
+            }
+            return loss
+        }
+        let manual = record.manualOverride?.overrideContentBox != nil
+        let clusters = manual ? [] : (plan.rejectedClusters ?? [])
+        let centreX2 = box.minX + box.maxX
+        func isLeft(_ r: Rect2I) -> Bool { r.minX + r.maxX < centreX2 }
+        /// The side of the box a piece sticks out of most (ties: above, below, left, right).
+        func side(_ r: Rect2I) -> String {
+            let overhangs = [("above", box.minY - r.minY), ("below", r.maxY - box.maxY), ("left", box.minX - r.minX), ("right", r.maxX - box.maxX)]
+            return overhangs.dropFirst().reduce(overhangs[0]) { $1.1 > $0.1 ? $1 : $0 }.0
+        }
+        // Rectangles the renderer blanks inside the box: every erasing cluster of any size, stamps included.
+        let erasers: [(box: Rect2I, clamped: Rect2I)] = clusters.compactMap {
+            guard $0.reason.erasedInsideBox, let clamped = $0.box.intersection(box) else { return nil }
+            return ($0.box, clamped)
+        }
+
+        var outside: [Rect2I] = [], trimmed: [Rect2I] = [], erased: [Rect2I] = [], gutter: [Rect2I] = []
+        for cluster in clusters {
+            let r = cluster.box
+            if cluster.reason == .gutterStrip {
+                let h = Double(r.height)
+                if LossGuard.gutterMinHeight * c <= h, h <= LossGuard.gutterMaxHeight * c, r.maxY > box.minY, r.minY < box.maxY {
+                    gutter.append(r)
+                }
+                continue
+            }
+            if LossGuard.neverPrint.contains(cluster.reason) || stamps.contains(r) { continue }
+            guard isPrintSized(r, core: c) else { continue }
+            let inside = r.minX >= box.minX && r.minY >= box.minY && r.maxX <= box.maxX && r.maxY <= box.maxY
+            if inside {
+                if !cluster.reason.erasedInsideBox {
+                    // A lone glyph is drawn where it lies, unless the rectangle of an erased cluster crosses it.
+                    let underEraser = erasers.contains { e in
+                        e.box != r && e.clamped.minX < r.maxX && r.minX < e.clamped.maxX && e.clamped.minY < r.maxY && r.minY < e.clamped.maxY
+                    }
+                    guard underEraser else { continue }
+                }
+                let covered = plan.retainedClusterBoxes.contains {
+                    $0.minX <= r.minX && $0.minY <= r.minY && $0.maxX >= r.maxX && $0.maxY >= r.maxY
+                }
+                if !covered { erased.append(r) }
+            } else if cluster.reason == .widthTrim {
+                trimmed.append(r)
+            } else {
+                outside.append(r)
+            }
+        }
+
+        let sideOrder = ["above", "below", "left", "right"]
+        if !outside.isEmpty {
+            loss.kinds.append("outside")
+            let sides = outside.map(side)
+            let counts = sideOrder.compactMap { s in
+                let n = sides.filter { $0 == s }.count
+                return n > 0 ? "\(count(n, "piece")) \(s)" : nil
+            }
+            let atSide = sides.filter { $0 == "left" || $0 == "right" }.count
+            let hint = atSide == 0 ? "a running header, a folio or a caption may be missing"
+                : atSide == sides.count ? "side notes, numbers or line ends may be missing"
+                : "a header, a folio, side notes or line ends may be missing"
+            loss.reasons.append("ink left out of the box and not drawn: \(counts.joined(separator: ", ")) (largest \(size(largest(outside)))); \(hint)")
+        }
+        if !trimmed.isEmpty {
+            loss.kinds.append("trim")
+            let sides = Set(trimmed.map(side))
+            loss.reasons.append("the box was trimmed to the book's text width: \(count(trimmed.count, "text-sized piece")) cut off at the "
+                + "\(joined(sideOrder.filter(sides.contains))) (largest \(size(largest(trimmed)))); line ends, line starts or a column may be missing")
+        }
+        if !erased.isEmpty {
+            loss.kinds.append("erased")
+            let big = largest(erased)
+            loss.reasons.append("\(count(erased.count, "text-sized piece")) erased inside the box (largest \(size(big)), "
+                + "\(f(inches(big.minX - box.minX))) in from its left edge, \(f(inches(big.minY - box.minY))) in from its top); "
+                + "a side note, a number or a word may be missing")
+        }
+        if gutter.count >= LossGuard.gutterCount {
+            loss.kinds.append("gutter")
+            let left = gutter.filter(isLeft).count
+            let side = left > gutter.count - left ? "left" : "right"
+            loss.reasons.append("the gutter cut removed \(gutter.count) pieces of ink the height of a text line at the \(side) edge of the box; "
+                + "line ends or line starts may be missing")
+        }
+
+        // Margins on the canvas, in the order the messages name them.
+        let o = plan.destinationOrigin, canvas = plan.canvasSize
+        let margins = [
+            ("top", o.y), ("left", o.x),
+            ("right", canvas.width - o.x - box.width), ("bottom", canvas.height - o.y - box.height),
+        ]
+        let overflowPx = LossGuard.overflowInches * dpi
+        let over = margins.filter { Double($0.1) < -overflowPx }
+        if !over.isEmpty {
+            loss.kinds.append("overflow")
+            let most = over.map { -$0.1 }.max() ?? 0
+            loss.reasons.append("box overflows the canvas at the \(joined(over.map(\.0))) (\(f(inches(most))) in): "
+                + "what lies past the page edge is cut off")
+        }
+        let flush = margins.filter { -overflowPx <= Double($0.1) && $0.1 <= LossGuard.flushPixels }
+        if !flush.isEmpty {
+            loss.kinds.append("flush")
+            loss.reasons.append("the text block touches the \(joined(flush.map(\.0))) edge of the page: it may have been pushed in to fit")
+        }
+        let fallingOff = (plan.hangingMarkBoxes ?? []).filter { r in
+            let x0 = o.x + r.minX - box.minX, y0 = o.y + r.minY - box.minY
+            return x0 < 0 || y0 < 0 || x0 + r.width > canvas.width || y0 + r.height > canvas.height
+        }
+        if !fallingOff.isEmpty {
+            loss.kinds.append("hang")
+            let n = fallingOff.count
+            loss.reasons.append("\(count(n, "mark")) at a line end \(n == 1 ? "falls" : "fall") off the page")
+        }
+
+        if !outside.isEmpty || !trimmed.isEmpty {
+            loss.widenedBox = (outside + trimmed).reduce(box) { $0.union($1) }
+        }
+        loss.boxKinds = !erased.isEmpty || gutter.count >= LossGuard.gutterCount || !over.isEmpty || !flush.isEmpty
+        return loss
     }
 
     /// The "Pages to check" section of the inspect table and of the end-of-run summary.
@@ -104,5 +461,17 @@ extension ScanTailorCLI {
             if let suggestion = finding.suggestion { lines.append("      \(suggestion)") }
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+extension ScanTailorCLI.PageReviewFinding {
+    /// Findings written before the loss guard have no `lossKinds`.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        page = try c.decode(Int.self, forKey: .page)
+        scan = try c.decode(String.self, forKey: .scan)
+        reasons = try c.decode([String].self, forKey: .reasons)
+        suggestion = try c.decodeIfPresent(String.self, forKey: .suggestion)
+        lossKinds = try c.decodeIfPresent([String].self, forKey: .lossKinds) ?? []
     }
 }

@@ -1,6 +1,7 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-14, end of session 1 (the harness and fix 1). **Next:** session 2, the warnings and R9.
+**Last updated:** 2026-12-14, end of session 2 (the loss guard and R9). **Next:** session 3, the gutter strip, the
+edge strip, A4, the width trim and the canvas.
 [RESUME.md](RESUME.md) holds the prompt for it.
 **Branch:** `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0). Nothing is pushed.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
@@ -140,8 +141,8 @@ while the arbiter worked beside them. An Opus 5.5 · high implementer of Swift w
 |---|---|---|
 | 0 | Setup: branch, commits, this handoff | **Done** (2026-12-14) |
 | 1 | The harness, and fix 1 (marks erased inside the block) | **Done** (2026-12-14); see the session log |
-| 2 | Fix 2 (the warnings), and R9 | Next |
-| 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | Open |
+| 2 | Fix 2 (the warnings), and R9 | **Done** (2026-12-14); see the session log |
+| 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | Next |
 | 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model) | Open |
 | 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | Open |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | Open |
@@ -338,8 +339,8 @@ stays and is listed), or left (with the reason).
 | Item | What | Pages / silent | Session | State |
 |---|---|---|---|---|
 | B1 | Small marks erased inside the block | 73 / 53 | 1 (rest: 3) | **Fixed** (session 1, commits `10bc9ad` and the one after it; run `fix-s1b`): 26 of 31 entries and 72 of the 78 page checks pass. Open, none of them the B1 mechanism: marks outside the box (anscombe.1963 p9, p11, one speck each beyond the hang rule; liguori.1905 p2, 8 of 25 dots of i); belmans.1979 p1 (the pass-2 width trim cuts the right 0.6 in) and p27 (box larger than the canvas): session 3 |
-| Flags | Low confidence and "Pages to check" do not look at lost content (1.6, 1.7) | 78 silent | 2 | Open |
-| R9 | False low-confidence flag, singer.1994 p14 | – | 2 | Open |
+| Flags | Low confidence and "Pages to check" do not look at lost content (1.6, 1.7) | 78 silent | 2 | **Fixed** (session 2, run `fix-s2`): a loss guard of nine kinds in "Pages to check". Of the 29 pages that were silent and still lose content, 20 are listed; 2 are fixed (flannery.2001 p8, p10); lugo.1893 p8 needs an eye; 6 lose ink before the box and stay silent until session 9 (long.2015 p1, p6; vermeersch.1932 p5, p15, p17; hofstadter.1970 p6). Controls: no page newly listed |
+| R9 | False low-confidence flag, singer.1994 p14 | – | 2 | **Fixed** (session 2): unflagged at 0.95. The terms are reported apart, without floors; 92 skew-only flags go, and with them the only flag of 4 pages with a loss before the box (vasquez.1631 p13, vermeersch.1932 p7, anscombe.1963 p11, lugo.1893 p6) |
 | C1 | Straight cut at the gutter of a spread half | 29 / 1 | 3 | Open |
 | A1 | Folio, running header or caption outside the box | 17 / 7 | 3 | Open |
 | A4 | Lost after the box, miranda.2014.01 p4 | 1 / 0 | 3 | Open |
@@ -520,3 +521,106 @@ after that reset, or the arbiter should run on Opus 5.5.
 **Pitfalls:** `swift build` and `swift test -c release` rewrite the CLI binary: never build while a ring runs. In
 synthetic tests the border cleaner removes an edge line before the detector sees it (`cleanBordersFirst: false`),
 and a solid blob of 60 × 60 px weighs enough to count as text.
+
+### Session 2 (2026-12-14): fix 2 (the loss guard), and R9
+
+**The guard** (`Sources/ScanTailorCLI/PageReview.swift`; PIPELINE §8 "Flags", the README table and the skill have
+the messages). `reviewFindings` now lists a page when it may have lost print, with what and where. Nine kinds,
+in `PageReviewFinding.lossKinds`: `desk` (the desk mask removed at least 55 % of the scan), `blank` (a page laid
+out blank that has a print-sized rejected cluster), `outside` (a print-sized rejected cluster not wholly inside the
+box), `trim` (the same with reason `widthTrim`), `erased` (a print-sized cluster inside the box that the render
+erases, or a drawn `loneGlyph` under the rectangle of an erased one), `gutter` (at least 3 `gutterStrip` fragments
+0.5 to 2.5 c tall level with the box), `overflow` (past the canvas by more than 0.01 in, all four sides), `flush`
+(a margin of 0 to 2 px), `hang` (a hanging mark off the canvas). Print-sized: 0.6 to 6 c tall and at least 0.4 c
+wide, or taller and at least 2.5 c wide; c is the body core height of the page's side, clamped to 0.03-0.12 in
+(simpson.1968 and vasquez.1614 report 818 and 181 px: the fallback is 0.06 in). Never counted: `speck`,
+`creaseSliver`, `borderLine`, `edgeStack`, and **stamps**: a box that recurs within 1 px on at least 3 other
+pages (the download stamps of flannery.1993, timmermann.2015 and boyle.1978 recur exactly, on 46 to 100 % of the
+pages). What the stamp rule skips is reported once for the book (`Recurring marks not drawn …`, in
+`inspect --pages` and at the end of a run), so a running header at a fixed place in a born-digital PDF is not
+silent. With `outside` or `trim` the suggested adjustments entry is the box widened to take the pieces in;
+"tighten it to the text" is gone. A page with a hand-set box gets no cluster kinds (the operator chose the box).
+Diagnostic overlays are written for pages to check as well as for low-confidence pages.
+
+**How it was made.** The arbiter prototyped the conditions in Python on the 30 manifests of `fix-s1b` and tuned
+them against the loss list and the controls: `<lib>/runs/fix/adhoc/s2/guard_ref.py` is the specification
+(`guard_ref.v1.py` before the review), `evalref.py` counts by kind of page, `expected-fix-s1b.json` is its result.
+An Opus 5.5 · high agent ported it test first in a worktree, in two rounds; **the Swift gives the same kinds as
+the specification on all 662 pages of the 30 manifests.** Stage D's own conditions (within 0.5 in, at least 2.5 c
+wide) missed folios, far columns of page numbers (pilsner.2006 p3, 2.9 in from the box) and headings in large
+type; the distance limit was dropped and the stamp rule keeps the controls quiet instead.
+
+**R9 and the confidence** (`PageConfidenceTerms` in `BookPipelineCoordinator.swift`; `confidenceTerms` in every
+page record; `LOW-CONF(term)` in the page table). The confidence is the lowest of split, skew and detection, with
+no floors; a weak skew peak at an applied angle under 0.05° does not count. The applied angles of the corpus are
+bimodal: 92 of the 184 skew-bound low-confidence pages have an angle under 0.05°, the next is at 0.15°.
+**singer.1994 p14 is unflagged at 0.95** (run `fix-s2-r9`). Not done from the plan: counting the gutter strip's
+ink in the detection term (the `gutter` kind is the narrower check; fix 3 reworks the strip in session 3).
+
+**Independent review** (Opus 5.5 · high, read-only, given the diff and the renderer). Acted on: a stamp rule with
+3 px of tolerance could have hidden a repeated header (now 1 px, and the book-level line); blocks taller than 6 c
+were never print-sized (a cut column on gury.1866 p9 and miranda.2014.01 p4 are now `trim`); a `loneGlyph` under
+an eraser's rectangle; pages without a box; the gutter message counted fragments as lines; a header straddling
+the box top was reported as "left"; three weak tests. Left, by decision: a hand-set box turns the cluster kinds
+off; the zero-angle band also hides a failed skew estimate that happens to land under 0.05°. Left, open: nothing
+tests the removed floor in `ContentBoxDetector` (the assertion of stage D, vasquez.1614 p14 below p9, needs
+ring 3).
+
+**Result (run `fix-s2`, rings 1 and 2, the committed binary).** Fast tests green (321). All 19 runs succeed.
+Ring 1: no item worse (the probes keep 97, 96, 25, 1). Ring 2: the layout of every page equals v110's; drawn ink
+and every loss check equal `fix-s1b`; nothing worse than the baseline. Flags on the 291 pages of ring 2: low
+confidence 125 → 65; "Pages to check" 58 → 154. By `scripts/corpus/warned.py` (new; `ring.sh` runs it):
+
+- **Silent in v1.1.0 and still open: 24 pages; 16 are listed now.** The 8 others: flannery.2001 p8 and p10 are
+  fixed (the folios drawn since `loneGlyph`; their checks are manual), and six lose ink before the content box,
+  where this guard cannot see: long.2015 p1, p6 (B4), vermeersch.1932 p5, p15, p17 (B3), hofstadter.1970 p6 (B2).
+  They wait for session 9, which must warn where it cannot fix (the count of components before and after
+  descreening, the threshold).
+- **Flagged in v1.1.0 and still open: 94 pages; 92 flagged now, 88 of them with a reason in "Pages to check"**
+  (48 before). Two lost their only flag, the skew one: vasquez.1631 p13 (B2) and vermeersch.1932 p7 (B3), both
+  before the box. `warned.py` exits 1 for them.
+- **Controls: no page newly listed, low confidence 12 → 1** (flannery.1993 8 → 0, cajetan 2 → 0, EN 2 → 1).
+  timmermann.2015 p1 was listed already and gains "touches the bottom edge".
+- Pages of ring 2 with no confirmed loss: 30 of 125 listed (12 before), 6 low confidence only.
+
+Ring 3 was not run. By the specification on the `fix-s1b` manifests of all 26 samples: of the 29 silent open pages
+20 are listed (also pilsner.2006 p4, donagan.1977 p1, singer.1994 p15; not lugo.1893 p8, whose marginal numbers
+are now drawn inside the box and need an eye); R9 takes the only flag from anscombe.1963 p11 (one speck beyond
+the hang rule) and lugo.1893 p6 as well; the guard fires on 50 of the 181 real pages without a confirmed loss and
+on 1 of the 46 control pages (the one listed already). Stage-D assertions: flannery.2001 p5, long.2015 p4,
+vermeersch.1932 p18 and singer.1994 p15 are listed; flannery.1993 has none.
+
+**The eye** (Opus 5.5 · medium, 148 thousand tokens, 4 minutes; 23 side-by-side sheets with overlays in
+`<lib>/runs/fix/sheets/s2/`, `INDEX.txt` there). Of the 18 pages of ring 2 that have no confirmed loss and are
+newly listed, 15 were looked at: **all 15 are false alarms**, of three sorts: fore-edge strips and the dark
+border beyond the page edge taken by the tall-block rule (miranda.2014.01 p25, long.2015 p19 and p25,
+belmans.1979 p7); the halftone dots of a gutter shadow taken by the `gutter` kind (belmans.1979 p10, p15, p22:
+every line end equals the source at 250 dpi); ticks, corner curl and dirt of glyph size at the page edge
+(miranda.2014.01 p1, belmans.1979 p31, hofstadter.1970 p1, p2, p7, vasquez.1631 p3, p4, p9). That is the price of
+the guard on these samples: 18 new listings among the 125 pages without a loss, none on the controls; sorts one
+and two belong to fixes 3 and 4. Of the pages R9 unflagged, 8 were looked at: all straight, nothing missing that a
+warning should name. The known losses the guard lists were not looked at again (the list is the evidence): on
+flannery.2001 p5 the message reads "2 pieces above (largest 1.39 x 0.14 in); a running header, a folio or a
+caption may be missing", with the widened box as the entry.
+
+**Cost of the session.** The five-hour window stood at 40 % at the start (21:47), 47 % just before its reset at
+22:00, and in the new window 12 % at the end (22:50): about 19 points in all. Agents: the port, Opus 5.5 · high, 139 and 183 thousand tokens in two rounds (11 and
+8 minutes; an implementer of Swift with tests, now measured: about 2.5 points a round); the review, Opus 5.5 ·
+high, 155 thousand tokens, 5 minutes; the documents, Sonnet 5.5 · medium, 83 and 98 thousand tokens, 1 minute
+each; the eye check, Opus 5.5 · medium, 148 thousand tokens. The weekly limit for Fable went from 86 % to 90 % (it resets on
+2026-12-16 at 03:00 local). The arbiter's context reached 315 thousand tokens: the prototype loop on the
+manifests (about 25 turns) is what filled it; next time give that loop to an Opus agent with the loss list and
+the controls as the target.
+
+**Open points for later sessions, found here:**
+
+1. The tall-block rule lists gutter shadows and fore-edge strips (miranda.2014.01 p25, long.2015 p19 and p25,
+   belmans.1979 p7): the message gives the size, but fix 3 and fix 4 (session 3) should make those strips
+   `creaseSliver` or `edgeStack`, which the guard never counts.
+2. The `gutter` kind fires on 37 of the open flagged pages and 10 pages without a confirmed loss; session 3
+   (fix 3) should make it rare, and it is that fix's assertion: after it, no `gutter` on the C1 pages.
+3. Findings are not in `inspect --pages --json` (it stays an array of rows, which tools read); session 7 can add
+   a documented key for the skill.
+4. Run ring 3 with the next run id and look at vasquez.1614 p14 against p9 (the detection term without its floor).
+5. `Agent` with `isolation: worktree` cut the worktree from `main`, not from the branch: say in the brief which
+   commit to start from. Give incremental work as `git diff` against the index.

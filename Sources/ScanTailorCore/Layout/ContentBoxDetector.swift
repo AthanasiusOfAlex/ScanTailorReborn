@@ -768,7 +768,8 @@ public struct ContentBoxDetector: Sendable {
         let confidence: Double
         if retainedMass + rejectedMass > 0 {
             let ratio = Double(retainedMass) / Double(retainedMass + max(0, rejectedMass))
-            confidence = min(1.0, max(0.5, ratio))
+            // No floor: a page that lost most of its clustered ink says so.
+            confidence = min(1.0, max(0.0, ratio))
         } else {
             confidence = 1.0
         }

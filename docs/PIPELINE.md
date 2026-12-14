@@ -216,6 +216,42 @@ On Vermeersch 1932 (200 DPI, 1-bit), the outer tenth of the worst page holds 0.3
 
 A dithered gutter shadow in a 1-bit scan no longer swells the box: it is removed before thresholding (§6, 1-bit scans).
 
+### Flags: low confidence and pages to check
+
+**Low confidence.** A page's confidence (`PageConfidenceTerms`, stored per page as `confidenceTerms` in the manifest) is the lowest of three terms, none of them floored:
+
+- `split`: the confidence of the spread split (1 for a scan that was not split);
+- `skew`: the confidence of the skew peak (§5); it is 1 on a page without a content box and on a page whose applied angle is under 0.05 degrees, where a weak peak moved nothing;
+- `detection`: the share of the clustered ink that the content box retains.
+
+A page is flagged below 0.75 (`lowConfidenceThreshold`). `inspect --pages` names the weakest term: `LOW-CONF(split)`, `LOW-CONF(skew)` or `LOW-CONF(detection)`.
+
+**Pages to check** (`ScanTailorCLI.reviewFindings`, run after the pipeline from the manifest). A page is listed for its box, for its registration, or by the loss guard.
+
+- Box: wider or taller than 1.08 times the median box of the book; a box that starts within 0.05 in of the top of the scan. Not for a page with a manual box.
+- Registration: `ambiguousTop`, `lowConfidence`, `shiftTooLarge` or `sinkage` on a page placed by box top or preserved, and `clamped`, on a book with at least three header pages.
+- Loss guard: nine kinds, reported in `lossKinds`. Sizes are in units of the body's core height `c` (the height of a lower-case letter, from the running-header model; 0.06 in if it is missing or outside 0.03 to 0.12 in).
+
+| Kind | Fires when |
+| :--- | :--- |
+| `desk` | The desk mask removed at least 55 % of the scan. |
+| `blank` | The page is laid out blank (no content box), but a rejected cluster of print size was found on it (`blankPage` clusters count here). |
+| `outside` | A rejected cluster of print size lies outside the box and is not drawn. |
+| `trim` | The same, rejected as `widthTrim`. |
+| `erased` | A rejected cluster of print size inside the box is erased (its reason is erased inside the box) and no retained cluster covers it. A drawn cluster (a lone glyph) counts too when the rectangle of an erased cluster crosses it. |
+| `gutter` | At least three `gutterStrip` fragments (pieces of ink the height of a text line, 0.5c to 2.5c) lie level with the box. |
+| `overflow` | The box runs past an edge of the canvas by more than 0.01 in. |
+| `flush` | A margin of the box on the canvas is at most 2 px (and not an overflow). |
+| `hang` | A mark at a line end (`hangingMarkBoxes`) is drawn past the canvas. |
+
+A rejected cluster is of print size when it is 0.6c to 6c tall and at least 0.4c wide, or taller than 6c and at least 2.5c wide (a block). Reasons that never mark print (`speck`, `blankPage`, `creaseSliver`, `borderLine`, `edgeStack`, `unspecified`) are skipped. A rejected box seen at the same place (within 1 px on all four edges) on at least three other pages is a stamp and is skipped too. A page with a manual box gets no cluster kinds (`outside`, `trim`, `erased`, `gutter`; nor `blank`), only `desk`, `overflow`, `flush` and `hang`. A manifest without rejection reasons gets no cluster kinds.
+
+Each finding carries an adjustments entry when the page has an automatic box: the box widened to take in every `outside` and `trim` piece, or else the current box when another box reason or `erased`, `gutter`, `overflow` or `flush` fired. Check it against the page before use.
+
+What the stamp rule skips is reported once, not per page: `inspect --pages` and the end of a run print `Recurring marks not drawn (taken for stamps): ...` with the number of marks, the pages and the largest mark (`recurringMarks`). It does not list a page in "Pages to check". If one of the marks is print (a running header at the same place on every page of a born-digital PDF), set `contentBox` on those pages.
+
+The CLI writes an overlay (`page-NNNN-diag.png`) for every low-confidence page and every page listed in "Pages to check"; `--all-diagnostics` writes all.
+
 ## 9. Camera text-block scaling
 
 **`TextBlockScaleNormalizer`** scales each camera page so its full text block matches the book's median, before header detection and layout:

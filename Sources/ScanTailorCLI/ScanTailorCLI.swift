@@ -781,9 +781,11 @@ public struct ScanTailorCLI {
             try FileManager.default.createDirectory(at: diagDirURL, withIntermediateDirectories: true)
             let overlayRenderer = DiagnosticOverlayRenderer()
             var renderedCount = 0
+            // Pages to check get an overlay too, so that their findings can be looked at.
+            let pagesToCheck = Set(reviewFindings(result.manifest).map(\.page))
 
             for (idx, record) in result.manifest.pages.enumerated() {
-                if options.renderAllDiagnostics || record.flaggedLowConfidence {
+                if options.renderAllDiagnostics || record.flaggedLowConfidence || pagesToCheck.contains(record.outputPageIndex + 1) {
                     let filename = String(format: "page-%04d-diag.png", record.outputPageIndex + 1)
                     let fileURL = diagDirURL.appendingPathComponent(filename)
                     try overlayRenderer.writePNGOverlay(
@@ -848,11 +850,14 @@ public struct ScanTailorCLI {
         printReviewSummary(result.manifest)
     }
 
-    /// One line naming the pages that need a look, with the command that explains why.
+    /// One line naming the pages that need a look, with the command that explains why, and one on the marks taken
+    /// for stamps.
     private static func printReviewSummary(_ manifest: BookProcessingManifest) {
         let pages = reviewFindings(manifest).map { String($0.page) }
-        guard !pages.isEmpty else { return }
-        print("Pages to check (\(pages.count)): [\(pages.joined(separator: ", "))]. Reasons and adjustments-file entries: scantailor-reborn-cli inspect <manifest.json> --pages")
+        if !pages.isEmpty {
+            print("Pages to check (\(pages.count)): [\(pages.joined(separator: ", "))]. Reasons and adjustments-file entries: scantailor-reborn-cli inspect <manifest.json> --pages")
+        }
+        if let marks = formatRecurringMarks(recurringMarks(manifest)) { print(marks) }
     }
 
     public static func executeInspect(_ args: [String]) throws {
@@ -1185,7 +1190,8 @@ public struct ScanTailorCLI {
       --layout-sheets              Also write layout contact sheets on a complete run
       --manifest <path.json>       Read/write JSON processing manifest (supports per-page overrides)
       --diagnostics-dir <dir>      Directory for manifest and PNG diagnostic overlays
-      --all-diagnostics            Render PNG diagnostic overlays for all pages (not just low-confidence)
+      --all-diagnostics            Render PNG diagnostic overlays for all pages (not just low-confidence pages and
+                                   pages to check)
       --split-mode <mode>          Spread split mode: automatic (default), single, spread
       --gutter-trim-width <px>     Central gutter strip trimming width in px at 600 DPI (default: 24)
       --margins <spec>             Publication margins, e.g. "top=0.25in,bottom=0.25in,left=0.5in,right=0.5in"

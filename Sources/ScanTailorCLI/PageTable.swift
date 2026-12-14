@@ -41,6 +41,9 @@ extension ScanTailorCLI {
         public var descreened: Bool
         public var confidence: Double
         public var flaggedLowConfidence: Bool
+        /// The lowest of the confidence terms (`split`, `skew` or `detection`) on a low-confidence page whose
+        /// manifest reports the terms.
+        public var weakestConfidenceTerm: String?
         /// Names of the manual overrides stored for the page.
         public var overrides: [String]
     }
@@ -102,6 +105,7 @@ extension ScanTailorCLI {
                 descreened: descreenedScans.contains(record.sourcePageIndex),
                 confidence: (record.overallConfidence * 100).rounded() / 100,
                 flaggedLowConfidence: record.flaggedLowConfidence,
+                weakestConfidenceTerm: record.flaggedLowConfidence ? record.confidenceTerms?.weakest : nil,
                 overrides: overrideNames(record.manualOverride)
             )
         }
@@ -121,7 +125,7 @@ extension ScanTailorCLI {
             if row.ownCanvas { notes.append("own canvas") }
             if !row.outlierKinds.isEmpty { notes.append("outlier:" + row.outlierKinds.joined(separator: "+")) }
             else if row.ownCanvas { notes.append("outlier") }
-            if row.flaggedLowConfidence { notes.append("LOW-CONF") }
+            if row.flaggedLowConfidence { notes.append("LOW-CONF" + (row.weakestConfidenceTerm.map { "(\($0))" } ?? "")) }
             if row.dewarped { notes.append("dewarped") }
             if row.descreened { notes.append("descreened") }
             if !row.overrides.isEmpty { notes.append("set:" + row.overrides.joined(separator: ",")) }
@@ -163,6 +167,7 @@ extension ScanTailorCLI {
             lines.append("Low-confidence pages: " + flagged.joined(separator: ", "))
         }
         lines.append(formatReview(reviewFindings(manifest)))
+        if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
         return lines.joined(separator: "\n")
     }
 }

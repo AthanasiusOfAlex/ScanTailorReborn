@@ -35,9 +35,15 @@ scantailor-reborn-cli process book.pdf --stop-after layout --diagnostics-dir d/ 
 scantailor-reborn-cli inspect d/book-layout-manifest.json --pages
 ```
 
-The manifest is named `<input-stem>-layout-manifest.json`. `inspect --pages` prints one line per output page (scan, side, tier, page size, text size, margins, skew, confidence, notes). `inspect --json` is the same data for programs. Contact sheets are `d/layout-sheet-NN.png` (red: canonical frame, green: text block, orange: outlier); `d/page-NNNN-diag.png` overlays exist for low-confidence pages. Look at the images, not only the numbers.
+The manifest is named `<input-stem>-layout-manifest.json`. `inspect --pages` prints one line per output page (scan, side, tier, page size, text size, margins, skew, confidence, notes). `inspect --json` is the same data for programs. Contact sheets are `d/layout-sheet-NN.png` (red: canonical frame, green: text block, orange: outlier); `d/page-NNNN-diag.png` overlays exist for low-confidence pages and for pages listed in "Pages to check" (`--all-diagnostics`: every page). Look at the images, not only the numbers.
 
-Pages worth checking: those marked `LOW-CONF` or flagged in "Pages to check", pages whose margins differ from their neighbours', and any page marked as an outlier. On contents pages, indexes and pages with marginal numbers, check that the page-number and section-number columns lie inside the green box; if one is cut off, widen the page's `contentBox.rect` to take it in.
+Pages worth checking: those marked `LOW-CONF(term)` (`term` names the weakest of split, skew, detection) or flagged in "Pages to check", pages whose margins differ from their neighbours', and any page marked as an outlier. On contents pages, indexes and pages with marginal numbers, check that the page-number and section-number columns lie inside the green box; if one is cut off, widen the page's `contentBox.rect` to take it in.
+
+"Pages to check" messages, and what to do:
+- `box N in wide/tall`, `box touches the top edge`: gutter shadow or scan-edge ink may be in the box. Look at the overlay; set `contentBox.rect` if so.
+- `registration: ...`, `header could not be moved into line (clamped)`: the page is not lined up with its neighbours (`sinkage` is normal on a chapter opening). Check the header and first lines.
+- `the page is drawn blank, but ... ink was found`, `ink left out of the box`, `box was trimmed to the book's text width`, `erased inside the box`, `gutter cut removed ink`, `desk mask removed N %`: print may be lost. Look at the overlay. The suggested entry with the widened box takes the left-out ink in; check it before using it. A line `Recurring marks not drawn (taken for stamps)` is not a page: if one of those marks is print (a running header at the same place on every page of a born-digital PDF), set `contentBox` on those pages.
+- `box overflows the canvas`, `text block touches the ... edge`, `mark at a line end falls off the page`: the box or a mark meets the page edge. Check the margin; reduce the box or enlarge the page.
 
 If the manifest says `physicalScaleAmbiguous: true` (page would come out far larger than a book), **ask the user** for the page size instead of choosing one: octavo, trade paperback, A5, A4, or custom `<w>x<h>`; then pass `--page-size`.
 

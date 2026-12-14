@@ -7,7 +7,8 @@
 #   1  the synthetic probes (margins-grey, margins-bilevel, gutter-spread, edge-shadow): about 3 minutes.
 #      Checked by probe-truth.py against the baseline verdicts: no item may get worse.
 #   2  the core samples (eleven that show the ranked causes, four controls): about 7 minutes, up to 9.5 GB.
-#      Checked by check-losses.py (known losses, controls) and page-ink (regressions, newly drawn components).
+#      Checked by check-losses.py (known losses, controls) and page-ink (regressions, newly drawn components);
+#      flags-diff.py and warned.py report the flags (new flags on a control fail the ring).
 #   3  the extended samples, before a release. simpson.1968 peaks at 15.7 GB: it runs last, and nothing else
 #      may run beside it.
 #
@@ -67,6 +68,8 @@ case $ring in
     for f in check-losses page-ink; do
       [ -f "$S/runs/$runid/$f.json" ] && cp "$S/runs/$runid/$f.json" "$S/runs/$runid/$f.ring-$ring.json"
     done
+    # Which pages of the loss list are flagged in this run (a report; it does not set the status).
+    "$PY" "$here/warned.py" "$runid" --json "$S/runs/$runid/warned.json" || true
     ;;
   *) echo "ring.sh: ring must be 1, 2 or 3" >&2; exit 64 ;;
 esac
