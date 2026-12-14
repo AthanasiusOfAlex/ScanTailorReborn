@@ -176,6 +176,8 @@ On Vermeersch 1932 (200 DPI, 1-bit), the outer tenth of the worst page holds 0.3
 
 **`ContentBoxDetector`** closes the cleaned bitmap (`closeBrick(64, 14)`), clusters it, and keeps the main body plus headers, folios and side notes near it. Rejected clusters go to the overlay in red.
 
+A cluster is a component of the closed bitmap; its ink is that of the connected components of the cleaned bitmap whose pixels lie in it (each is assigned by its seed pixel). Up to v1.1.0 a component went to the first cluster whose bounding box held its centre or met its box, so the box of an L-shaped rim at a paper corner took in the folio and the line ends beside it, and they were trimmed with the rim (finding A4). Each cluster also records the ink of its largest component (`largestComponentPixels`): in text no glyph holds much of its line; a rim, a crease or a smudge is one component.
+
 **What sets the box and what is drawn inside it are two questions.** Every rejected cluster carries the rule that rejected it (`rejectedClusters`, with a `reason`, in the detection and in the manifest's `layoutPlan`; `rejectedClusterBoxes` stays as the plain list). `MarginHarmonizer.renderPage` copies the box whole; outside it, it draws only the marks at a line end (below). Inside it, it erases only the clusters whose reason identifies them as not print (`identifiesNonPrint`), and those only where no retained cluster's rectangle covers them:
 
 | Reason | Rule | Erased inside the box |

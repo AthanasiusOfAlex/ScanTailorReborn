@@ -444,25 +444,20 @@ public struct ContentBoxDetector: Sendable {
         let closed = BinaryMorphology.closeBrick(cleaned, width: brickW, height: brickH)
         let coarseComponents = ConnectedComponentAnalyzer.extractComponents(from: closed, connectivity: .eight)
 
-        // Map each fine component to the coarse cluster that encloses its seed point / bounding box.
+        // Each fine component belongs to the coarse component it is connected to: the one that holds its seed
+        // pixel. Closing is extensive, so every black pixel of `cleaned` is black in `closed` and lies in exactly
+        // one coarse component. A bounding box is no evidence of belonging: the box of an L-shaped rim at a paper
+        // corner covers the folio and the line ends beside it (finding A4).
         var clusterBounds = [Rect2I?](repeating: nil, count: coarseComponents.count)
         var clusterPixels = [Int](repeating: 0, count: coarseComponents.count)
+        var clusterLargest = [Int](repeating: 0, count: coarseComponents.count)
+        var coarseMasks: [Int: BinaryBitmap] = [:]
 
         for fine in fineComponents {
-            let centerPt = Point2I(
-                x: fine.boundingBox.minX + fine.boundingBox.width / 2,
-                y: fine.boundingBox.minY + fine.boundingBox.height / 2
-            )
-            var matchedIdx: Int? = nil
-            for (idx, coarse) in coarseComponents.enumerated() {
-                if coarse.boundingBox.contains(centerPt) || coarse.boundingBox.intersection(fine.boundingBox) != nil {
-                    matchedIdx = idx
-                    break
-                }
-            }
-            if let idx = matchedIdx {
+            if let idx = Self.coarseIndex(holding: fine, in: coarseComponents, closed: closed, masks: &coarseMasks) {
                 clusterBounds[idx] = clusterBounds[idx]?.union(fine.boundingBox) ?? fine.boundingBox
                 clusterPixels[idx] += fine.pixelCount
+                clusterLargest[idx] = max(clusterLargest[idx], fine.pixelCount)
             }
         }
 
@@ -470,7 +465,7 @@ public struct ContentBoxDetector: Sendable {
         allClusters.reserveCapacity(coarseComponents.count)
         for idx in 0..<coarseComponents.count {
             if let exact = clusterBounds[idx], clusterPixels[idx] > 0 {
-                allClusters.append(Cluster(exactBounds: exact, foregroundPixels: clusterPixels[idx]))
+                allClusters.append(Cluster(exactBounds: exact, foregroundPixels: clusterPixels[idx], largestComponentPixels: clusterLargest[idx]))
             }
         }
 
@@ -786,6 +781,35 @@ public struct ContentBoxDetector: Sendable {
             hangingMarks: hangingMarks,
             confidence: confidence
         )
+    }
+
+    /// Index of the coarse component of `closed` that holds the seed pixel of `fine`. The bounding boxes decide
+    /// when only one contains the seed; when several do, their masks decide (made on first use and kept in
+    /// `masks`, by index). When no mask holds it (it cannot happen, closing being extensive), the first coarse
+    /// component whose box contains the centre of `fine` or meets its box, as before.
+    static func coarseIndex(
+        holding fine: ConnectedComponent,
+        in coarse: [ConnectedComponent],
+        closed: borrowing BinaryBitmap,
+        masks: inout [Int: BinaryBitmap]
+    ) -> Int? {
+        let seed = fine.seedPoint
+        let candidates = coarse.indices.filter { coarse[$0].boundingBox.contains(seed) }
+        if candidates.count == 1 { return candidates[0] }
+        for idx in candidates {
+            let box = coarse[idx].boundingBox
+            if masks[idx] == nil {
+                // Cropped to its own box, the component spans the whole crop and holds its own seed.
+                let own = Point2I(x: coarse[idx].seedPoint.x - box.minX, y: coarse[idx].seedPoint.y - box.minY)
+                masks[idx] = ConnectedComponentAnalyzer.extractComponentsWithMasks(from: closed.cropped(to: box), connectivity: .eight)
+                    .first { piece in
+                        piece.component.boundingBox == Rect2I(x: 0, y: 0, width: box.width, height: box.height) && piece.mask[own.x, own.y]
+                    }?.mask
+            }
+            if let mask = masks[idx], mask[seed.x - box.minX, seed.y - box.minY] { return idx }
+        }
+        let center = Point2I(x: fine.boundingBox.minX + fine.boundingBox.width / 2, y: fine.boundingBox.minY + fine.boundingBox.height / 2)
+        return coarse.firstIndex { $0.boundingBox.contains(center) || $0.boundingBox.intersection(fine.boundingBox) != nil }
     }
 
     /// Whether a speck's box is level with one of `lines` (its centre within the line's rows) and within 0.2 in of
