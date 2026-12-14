@@ -1,28 +1,32 @@
-# Resume: session 3 of the remediation (gutter strip, edge strip, A4, width trim, canvas)
+# Resume: session 4 of the remediation (number and label columns, side notes, the marginalia model)
 
 The findings of the v1.1.0 stress test ([../testing/FINDINGS.md](../testing/FINDINGS.md)) are being remedied in
-twelve sessions. Sessions 0 to 2 are done; **session 3 is next**. The plan, the rulings, the rules and the state
+twelve sessions. Sessions 0 to 3 are done; **session 4 is next**. The plan, the rulings, the rules and the state
 are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
 
 ## Where things stand
 
-- Branch `fix/v110-findings`; nothing pushed. Session 1: the corpus harness and fix 1 (small marks inside the box
-  are drawn, marks at a line end hang in the margin, every rejected cluster carries its reason). Session 2: the
-  loss guard (nine kinds of reason in "Pages to check", from `layoutPlan.rejectedClusters` and the placement) and
-  R9 (the confidence terms apart, without floors; singer.1994 p14 unflagged).
-- The layout of every corpus page is still identical to v1.1.0's: sessions 1 and 2 changed what is drawn inside
-  the box and what is warned, not the box. **Session 3 is the first that moves boxes**, so `flags-diff.py` and
-  `manifest-diff.py` will show changed pages, and each changed page needs a look.
-- Run `fix-s2` (rings 1 and 2) is the state after session 2: `<lib>/runs/fix-s2/` with `check-losses.ring-2.json`,
-  `page-ink.ring-2.json` and `warned.json`. Ring 3 was last run as `fix-s1b`. Compare session 3 with `v110` and
-  with `fix-s2` (ring 3: with `fix-s1b`).
-- The guard gives session 3 its assertions for free: after fix 3 the kind `gutter` should be gone from the C1
-  pages, after fix 4 the kind `outside` from the A1 pages (flannery.2001 p5, p7, p9, p15), after the width trim
-  the kind `trim` from SLE.2 p1, gury.1866 p9, miranda.2014.01 p4 and belmans.1979 p1, after the canvas invariant
-  the kind `overflow` from belmans.1979 p27. `scripts/corpus/warned.py <run-id>` counts the flagged and silent
-  pages of the loss list.
-- The weekly limit for Fable stood at 90 % at the end of session 2 and resets on 2026-12-16 at 03:00 local time:
-  read the usage first; if that limit is still near its end, say so (the arbiter can run on Opus 5.5).
+- Branch `fix/v110-findings`; nothing pushed. Session 3 moved the content boxes for the first time: the strip at
+  the cut of a split scan is clustered with the page (C1), headers and folios in the outer edge strip are kept
+  (A1), each glyph belongs to the cluster it is connected to (A4), the pass-2 width trim drops no text, and a box
+  larger than the canvas gets a canvas of its own. Six reviewers saw about 60 pages better and one worse
+  (torrell.2015 p7, one more line at the head on a camera page; C4, session 6).
+- **The user was asked about a release v1.1.1 at the end of session 3.** If the answer is not in the handoff,
+  ask again before anything else. A release needs: the CHANGELOG entry, the version, the plugin text (finding
+  3.3: the installed plugin carries the 1.0.1 skill text), and the user's word for push, tag and release.
+- Run `fix-s3b` (rings 1 to 3, the committed binary) is the state after session 3: `<lib>/runs/fix-s3b/` with
+  `check-losses.ring-2.json`, `check-losses.ring-3.json`, `page-ink.ring-*.json` and `warned.json`. Compare
+  session 4 with `v110` and with `fix-s3b`. `fix-s3` is the run the reviewers saw (two small commits older).
+- The check list has 39 more ink checks since session 3 (`Tests/Corpus/claim-boxes.s3.json`); a session that
+  fixes A2 and A3 (13 manual checks of A2, 24 of A3) should give them targets the same way first.
+- Open points of session 3 that belong to the detector and should be taken first in session 4, because they are
+  silent: letters joined to a crease in the gutter strip are erased with it (erase only the spine of the crease);
+  see "Open points" at the end of the session 3 log.
+- What worked in session 3 and should be repeated: the arbiter designs from the manifests and writes a spec;
+  two Opus 5.5 · high implementers work test first (one in a worktree, cut from a named commit); a read-only
+  Opus 5.5 · high agent diagnoses failing checks before anything is tuned (most failures were junk in the
+  targets, not losses); six Opus 5.5 · medium reviewers look at the changed pages from one shared brief
+  (`<lib>/runs/fix/sheets/s3/EYE-BRIEF.md`).
 
 ## To continue
 
@@ -31,28 +35,29 @@ Start a fresh session in `~/Claude/Projects/ScanTailorReborn` with **model Fable
 ---
 
 We are remedying the findings of the v1.1.0 stress test. Read docs/remediation/HANDOFF.md: the top, "How the work
-is organized", "Session 3: fixes 3 and 4, A4, the width trim, the canvas", "Practical notes", "Standing
-constraints" and the logs of sessions 1 and 2 (their open points feed this session); read sections 1.3 and 1.4 (C1,
-A1, A4, C3) of docs/testing/FINDINGS.md. Then run session 3 as the handoff describes it, following "The loop of
-every session" and the budget rules:
+is organized", "Session 4: fix 5, part 1 (number and label columns, side notes)", "Practical notes", "Standing
+constraints" and the log of session 3 with its open points; read the sections on A2 and A3 in 1.4 of
+docs/testing/FINDINGS.md and ruling R8. If the handoff does not record my answer about the release v1.1.1, ask me
+first. Then run session 4 as the handoff describes it, following "The loop of every session" and the budget
+rules:
 
-1. Fix 3 (C1): in the split-edge strip erase only what is identified as crease or shadow; glyph-sized components
-   that continue a retained line stay and set the box. Fix 4 (A1): a cluster in the outer edge strip that passes
-   the header and folio test is kept. A4: each glyph goes to the coarse cluster it is connected to. The pass-2
-   width trim never drops a text line. The canvas invariant: a retained box is never cut at the canvas edge.
-   Write each failing assertion first (a synthetic bitmap, and the corpus entries of the cause; give the entries
-   with manual checks their targets first and see them fail on v110).
-2. Rings 1, 2 and 3 as run id fix-s3 (`scripts/corpus/ring.sh`; simpson.1968 runs last in ring 3 and alone),
-   compared with v110, fix-s2 and fix-s1b: the C1, A1 and A4 entries pass, no entry that passed fails, the
-   controls stay clean, and the guard's kinds `gutter`, `outside`, `trim` and `overflow` leave the pages these
-   fixes repair. Every page whose box or placement changed is looked at (contact sheets to page reviewers).
+1. First the silent open point of session 3: letters joined to a crease in the gutter strip are erased with the
+   crease (gutter-spread p12, simpson.1968 p9, 13, 16); erase only the spine of the crease, or warn. Then fix 5,
+   part 1: number and label columns and line starts (A2), side notes, marginal references and signature marks
+   (A3), and the book-level marginalia model of R8 that replaces the `isolatedColumn` and `marginOutlier` rules.
+   Give the manual checks of A2 and A3 their targets first and see them fail on v110; write each failing
+   assertion first (a synthetic bitmap, and the corpus entries of the cause).
+2. Rings 1, 2 and 3 as run id fix-s4 (`scripts/corpus/ring.sh`; simpson.1968 runs last in ring 3 and alone),
+   compared with v110 and fix-s3b: the A2 and A3 entries pass, no entry that passed fails, the controls stay
+   clean. Have a read-only agent diagnose every check that still fails before tuning. Every page whose box or
+   placement changed is looked at (contact sheets to page reviewers).
 3. An independent review of the diff, the documents (PIPELINE, README, skill) where behaviour changed, and one
-   commit per fix on the branch fix/v110-findings. Then ask me about a release v1.1.1.
+   commit per fix on the branch fix/v110-findings.
 
 You are the arbiter (Fable 5.2 at high); choose the model and effort for each delegated task from the table in the
-handoff, and give long tuning loops on the manifests to an Opus agent instead of running them yourself. Never
-build while a ring runs. At the end, finished or not, update docs/remediation/HANDOFF.md (the closure table, the
-session log, the measured costs) and rewrite docs/remediation/RESUME.md for the next session.
+handoff, and give implementation from a written spec and long tuning loops to Opus agents instead of running them
+yourself. Never build while a ring runs. At the end, finished or not, update docs/remediation/HANDOFF.md (the
+closure table, the session log, the measured costs) and rewrite docs/remediation/RESUME.md for the next session.
 
 Never run the full debug test suite (use scripts/test.sh fast and filtered runs). Do not fetch anything from
 OneDrive without asking. Do not run simpson.1968 beside any other run of the tool. Do not push, tag or release

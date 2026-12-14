@@ -1,7 +1,7 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-14, end of session 2 (the loss guard and R9). **Next:** session 3, the gutter strip, the
-edge strip, A4, the width trim and the canvas.
+**Last updated:** 2026-12-15, end of session 3 (gutter strip, edge strip, A4, width trim, canvas). **Next:** the
+user's answer about a release v1.1.1, then session 4 (number and label columns, side notes; the marginalia model).
 [RESUME.md](RESUME.md) holds the prompt for it.
 **Branch:** `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0). Nothing is pushed.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
@@ -142,8 +142,8 @@ while the arbiter worked beside them. An Opus 5.5 · high implementer of Swift w
 | 0 | Setup: branch, commits, this handoff | **Done** (2026-12-14) |
 | 1 | The harness, and fix 1 (marks erased inside the block) | **Done** (2026-12-14); see the session log |
 | 2 | Fix 2 (the warnings), and R9 | **Done** (2026-12-14); see the session log |
-| 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | Next |
-| 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model) | Open |
+| 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | **Done** (2026-12-15); see the session log. The user is asked about v1.1.1 |
+| 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model) | Next |
 | 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | Open |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | Open |
 | 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | Open |
@@ -341,11 +341,11 @@ stays and is listed), or left (with the reason).
 | B1 | Small marks erased inside the block | 73 / 53 | 1 (rest: 3) | **Fixed** (session 1, commits `10bc9ad` and the one after it; run `fix-s1b`): 26 of 31 entries and 72 of the 78 page checks pass. Open, none of them the B1 mechanism: marks outside the box (anscombe.1963 p9, p11, one speck each beyond the hang rule; liguori.1905 p2, 8 of 25 dots of i); belmans.1979 p1 (the pass-2 width trim cuts the right 0.6 in) and p27 (box larger than the canvas): session 3 |
 | Flags | Low confidence and "Pages to check" do not look at lost content (1.6, 1.7) | 78 silent | 2 | **Fixed** (session 2, run `fix-s2`): a loss guard of nine kinds in "Pages to check". Of the 29 pages that were silent and still lose content, 20 are listed; 2 are fixed (flannery.2001 p8, p10); lugo.1893 p8 needs an eye; 6 lose ink before the box and stay silent until session 9 (long.2015 p1, p6; vermeersch.1932 p5, p15, p17; hofstadter.1970 p6). Controls: no page newly listed |
 | R9 | False low-confidence flag, singer.1994 p14 | – | 2 | **Fixed** (session 2): unflagged at 0.95. The terms are reported apart, without floors; 92 skew-only flags go, and with them the only flag of 4 pages with a loss before the box (vasquez.1631 p13, vermeersch.1932 p7, anscombe.1963 p11, lugo.1893 p6) |
-| C1 | Straight cut at the gutter of a spread half | 29 / 1 | 3 | Open |
-| A1 | Folio, running header or caption outside the box | 17 / 7 | 3 | Open |
-| A4 | Lost after the box, miranda.2014.01 p4 | 1 / 0 | 3 | Open |
-| C3 (canvas) | Box cut at the canvas edge, belmans.1979, singer.1994 | part of 36 / 2 | 3 | Open |
-| A2 | Number or label column, a word of a title, line starts | 13 / 5 | 4 (3 for the width trim) | Open |
+| C1 | Straight cut at the gutter of a spread half | 29 / 1 | 3 | **Fixed** (session 3, `3201c25`; run `fix-s3b`): the strip is clustered with the page. Seen whole by the reviewers: vermeersch.1932 p4, 8, 12, 14, 18 ("propter"), torrell.2015 p1, 3, 5, 11, belmans.1979 p25, p29, simpson.1968 on 9 pages. Open: simpson.1968 p1, 5, 7 (a last letter at the box edge), p13, p14 (cut at the edge of the scan half: the split, not the box); torrell.2015 p7 (C4, session 6); letters joined to a crease are erased with it (gutter-spread p12, simpson.1968 p9, 13, 16) |
+| A1 | Folio, running header or caption outside the box | 17 / 7 | 3 | **Fixed for 13 pages** (session 3, `6a045d9`, `2ad5b9c`): flannery.2001 p5, 7, 9, 11, 14, 15 (p8, p10 since session 1), keenan.1993 p5, 10, 11, 13, hofstadter.1970 p15. **Warned, open:** pilsner.2006 p15, p16 (a folio 2,000 px from the box: session 4); torrell.2015 p4, pellegrino.1988 p30 (camera pages, the strict header gap: session 6) |
+| A4 | Lost after the box, miranda.2014.01 p4 | 1 / 0 | 3 | **Fixed** (session 3, `05880b9`, `2ad5b9c`): folio 37 and the line end are drawn, the rim is not |
+| C3 (canvas) | Box cut at the canvas edge, belmans.1979, singer.1994 | part of 36 / 2 | 3 | **Fixed** (session 3): belmans.1979 p17-29 have true text boxes since A4 (the paper-edge line is its own cluster) and keep their footnotes; singer.1994 p2, p15 keep the flap texts (rule A); a box larger than the canvas gets a canvas of its own (`37b54ee`), which gives the 12 cut pages of pellegrino.1988 their feet (the page sizes then differ: session 6) |
+| A2 | Number or label column, a word of a title, line starts | 13 / 5 | 4 (3 for the width trim) | Open. The width trim is done (session 3): it drops no text (SLE.2 p1, gury.1866 p9, vermeersch.1932 p1 "MORALI,", belmans.1979 p1, the line-number and overlong-line ladders of the probes) |
 | A3 | Side notes, marginal references, signature marks | 25 / 6 | 4 | Open |
 | R8 | Centring and margins with marginalia | – | 4, 5 | Open |
 | R3, R4 | Openings, title pages and dedications keep their place | 12 cases | 5 | Open |
@@ -714,3 +714,68 @@ on torrell.2015 p4 (0.990 to 0.976) and p5, simpson.1968 p3 (0.984 to 0.971) and
 0.798; the box grew 44 px at the foot). Whole books moved because their common frame changed: flannery.2001,
 vermeersch.1932, vasquez.1631, long.2015, belmans.1979, hofstadter.1970, torrell.2015, vasquez.1614,
 keenan.1993, simpson.1968 (every page), pellegrino.1988 (12 pages).
+
+**The eye** (six Opus 5.5 · medium reviewers on run `fix-s3`, source against old and new output; brief and sheets
+in `<lib>/runs/fix/sheets/s3/`, folders `r1` to `r6`). Every page whose box, canvas or placement changed in 13
+samples was looked at. **About 60 pages are better, one is worse, no control differs.**
+
+- Better: the headers and folios of flannery.2001 (p5, 7, 9, 14, 15, and "DIAGRAM 1" on p11) and keenan.1993 (p5,
+  10, 11, 13); the folio 257 of hofstadter.1970 p15; miranda.2014.01 p4 (folio 37, "voluntaria³². En"); the long
+  lines of SLE.2 p1 and the signature "Ethica - 32" on p3; "MORALI," on vermeersch.1932 p1 and the line ends at
+  the gutter on p4, 8, 12, 14, 18; belmans.1979 p17-29 (footnote lines), p25, p29 (line starts), p1 (leader dots,
+  ditto marks, "pag."); long.2015 p29 (a text box instead of the whole scan); torrell.2015 p1, 3, 5, 11 (line
+  ends), p9 (a normal page again), p10 (header); pellegrino.1988, 12 pages whole to the last line; singer.1994
+  p2, p15; anscombe.1963 p2, p14; simpson.1968, 14 of 16 pages (the gutter-side column whole on 9).
+- **Worse: torrell.2015 p7.** One more line at the head is outside the box than in v1.1.0 ("disputatae, t. 1,
+  Paris, 1925 ; Marietti, …"; the box top moved down 77 px). The page already lost its header, folio and first
+  six lines (entry 96): on a camera page the body is the heaviest block, the strict header test allows 125 px and
+  does not chain, and the block now starts one paragraph lower. It is listed ("13 pieces above"). The fix is C4's
+  (session 6): under strict margins keep text-like lines within 0.3 in of the body or of a line already kept,
+  repeated; the diagnosis counts 20 pages it would touch (torrell.2015 p4-12, nine of pellegrino.1988, keenan p1).
+- Junk kept, or a box grown over it: belmans.1979 p1 (a round library stamp and the accession number "120820";
+  the page got a canvas of its own); keenan.1993 p3, p10, p14 (desk grain under the curled corner at the foot,
+  +120 to +168 px, by rules A and B); vasquez.1614 p1, p12 ("Original from"), p14 (pieces of "Digitized by
+  Google"; the stamp itself was and is drawn as a kept cluster on most pages); vasquez.1631 s3, s4, s14 (blots at
+  head and foot, +128 to +163 px; s4 got a canvas of its own for it); anscombe.1963 p16 (cloth weave, +59 px);
+  simpson.1968 p14 (a hatched shadow band 0.15 × 2.5 in) and p16 (line ends of the facing page, 0.3 × 2.5 in).
+- Page sizes that jump: SLE.2 p1 (8.2 × 11.0 in, the scan's size, as a dimensional outlier) and simpson.1968 p4,
+  p11, p13 (the size of the scan half): the wider box makes them `contentOverflow` outliers, which still get the
+  scanned paper size (R7, session 5). vermeersch.1932 p1 and belmans.1979 p1 have a canvas of their own.
+  flannery.2001 p11 sits 0.16 in lower than its neighbours (a floating page; 2.4, session 5).
+- False alarms in "Pages to check": the `trim` lines of belmans.1979 p17-29 and long.2015 p29 (the paper-edge
+  line; gone since `2147769`), `gutter` on vermeersch.1932 p12, belmans.1979 p23, pellegrino.1988 p12, p15,
+  simpson.1968 p16 (the run was made before `1bd857a` narrowed that kind).
+
+**The diagnosis** (Opus 5.5 · high, read-only; scripts, tables and crops in `<lib>/runs/fix/adhoc/s3-diag/`).
+None of the failing C1 targets is cut by the 0.3 in rule, the canvas or the 24 px trim of the split. On
+vermeersch.1932 (22 targets), simpson.1968 (141) and keenan.1993 p5 (13) **the failing targets are junk** (the
+shadow band, dots, paper rim and desk, a streak): the print is drawn. On torrell.2015 p7 the 364 targets are
+print (above). The drops of the kept share are not losses of print: on torrell.2015 p4 and simpson.1968 p3 three
+crumbs of a page edge passed as a column of numbers once each glyph had its own cluster, the box grew over the
+edge texture, and p4 got a canvas of its own and a scale 15 % wider (fixed in `2147769`: a column member is at
+least 0.04 in tall). Of 53 box sides that grew into a strip by more than 20 px, 42 grew over print and 11 over
+junk (keenan.1993 at the foot, vasquez.1614 p14, six sides of vasquez.1631). **A loss that stays silent, known
+before and not new:** where letters touch the crease or its shadow, the strip component is taller than 0.3 in
+and is erased with them (the first letters of about 28 lines of gutter-spread p12, words on simpson.1968 p9, 13,
+16; 2 to 5 thousand px each); v1.1.0 blanked the whole strip there. The remedy proposed: erase only the spine of
+the crease (within about 0.04 in of its running centre); 13 corpus pages have a crease that overlaps the box.
+
+**Open points for later sessions, found here:**
+
+1. Letters joined to a crease are erased with it and nothing warns (above): erase the spine only, or report a
+   `creaseSliver` wider than a line. First thing of the next session that touches the detector.
+2. torrell.2015 p7 lost one more line (C4, session 6, with the strict chain rule above).
+3. Rules A and B keep text-height dirt in the edge strips of dirty scans (keenan.1993 foot, vasquez.1631): a
+   tighter rule would need more than shape (a folio is one small component too). The stamp of vasquez.1614 is
+   kept by the old header test, not by these rules.
+4. Shadow speckle or a crease in dashes within the closing brick of the line starts joins the lines and widens
+   the box (simpson.1968 p14, p16); nothing warns.
+5. A page whose box grows becomes a `contentOverflow` outlier at the scan's size (SLE.2 p1, simpson.1968 p4, 11,
+   13): R7 (session 5) should give it a fitted page. A book with many boxes larger than the canvas has pages of
+   many sizes (pellegrino.1988: 5.06 to 8.76 in tall) until its common size is right (session 6).
+6. The `trim` kind still fires for a trimmed block or blot; a line drawing or a ruled table wider than the block
+   is one dominant component and would be trimmed (and reported). Not seen in the corpus.
+7. On a camera page a fragment that met a line's box only by its bounding box is `deskResidue` now (the review's
+   point; no case seen by the reviewers).
+8. vermeersch.1932 p14 and the pages of simpson.1968 cut at the edge of the scan half lose ink at the split
+   itself (the 24 px trim, the position of the cut): not the detector.
