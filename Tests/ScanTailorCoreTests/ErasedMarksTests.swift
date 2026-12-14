@@ -33,7 +33,7 @@ struct ErasedMarksTests {
         #expect(ContentBoxDetector.RejectionReason.notHeaderOrFooter.identifiesNonPrint == false)
         // Erased inside the box: what is identified as not print, and what is larger than a speck and misplaced.
         let drawn = ContentBoxDetector.RejectionReason.allCases.filter { !$0.erasedInsideBox }
-        #expect(Set(drawn) == [.speck, .gutterStrip, .blankPage, .unspecified])
+        #expect(Set(drawn) == [.speck, .loneGlyph, .gutterStrip, .blankPage, .unspecified])
 
         // Strict margins (camera pages): what fails the header test outside the body is desk residue.
         var photo = textPage()
@@ -41,6 +41,35 @@ struct ErasedMarksTests {
         fill(&photo, residue)
         let strict = ContentBoxDetector(configuration: .init(strictMargins: true)).detect(in: photo, dpi: 600)
         #expect(strict.rejectedClusters.first { $0.box == residue }?.reason == .deskResidue)
+    }
+
+    @Test("A folio-sized cluster rejected at the scan's edge is drawn inside the box; a larger one is erased")
+    func loneGlyphAtTheEdgeIsDrawn() throws {
+        var bitmap = textPage()
+        // A running head that crosses the edge strip (the top 63 px) and sets the top of the box; beside it, wholly
+        // in the strip, a folio (60 x 22 px) and a stamp-sized cluster (200 x 20 px).
+        var x = 400
+        while x < 800 { fill(&bitmap, Rect2I(x: x, y: 38, width: 12, height: 42)); x += 18 }
+        let folio = Rect2I(x: 222, y: 40, width: 60, height: 22)
+        let stamp = Rect2I(x: 900, y: 30, width: 200, height: 20)
+        fill(&bitmap, folio)
+        fill(&bitmap, stamp)
+
+        let detection = ContentBoxDetector().detect(in: bitmap, dpi: 600)
+        #expect(detection.rejectedClusters.first { $0.box == folio }?.reason == .loneGlyph)
+        #expect(detection.rejectedClusters.first { $0.box.intersection(stamp) != nil }?.reason == .outerEdge)
+        // On a camera page the edge strip holds desk and paper edges: nothing there is taken for a glyph.
+        let strict = ContentBoxDetector(configuration: .init(strictMargins: true)).detect(in: bitmap, dpi: 600)
+        #expect(strict.rejectedClusters.first { $0.box == folio }?.reason != .loneGlyph)
+
+        let (plan, rendered) = try layOutAndRender(bitmap)
+        let box = try #require(plan.sourceContentBox)
+        #expect(box.minY <= folio.minY && box.minX <= folio.minX)
+        let drawnFolio = Rect2I(
+            x: plan.destinationOrigin.x + folio.minX - box.minX, y: plan.destinationOrigin.y + folio.minY - box.minY,
+            width: folio.width, height: folio.height
+        )
+        #expect(inkCount(rendered, drawnFolio) == folio.width * folio.height)
     }
 
     @Test("Pass 2 names the clusters it trims")

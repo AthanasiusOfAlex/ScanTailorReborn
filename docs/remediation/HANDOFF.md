@@ -337,7 +337,7 @@ stays and is listed), or left (with the reason).
 
 | Item | What | Pages / silent | Session | State |
 |---|---|---|---|---|
-| B1 | Small marks erased inside the block | 73 / 53 | 1 (rest: 2, 3) | **Fixed for specks** (session 1, run `fix-s1`): 69 of the 78 page checks pass. Open: marks a little larger than a speck (flannery.2001 p8, p10; anscombe.1963 p6: session 2, first item); marks outside the box (anscombe.1963 p9, p11; liguori.1905 p2); belmans.1979 p1 (width trim) and p27 (canvas): session 3 |
+| B1 | Small marks erased inside the block | 73 / 53 | 1 (rest: 3) | **Fixed** (session 1, commits `10bc9ad` and the one after it; run `fix-s1b`): 26 of 31 entries and 72 of the 78 page checks pass. Open, none of them the B1 mechanism: marks outside the box (anscombe.1963 p9, p11, one speck each beyond the hang rule; liguori.1905 p2, 8 of 25 dots of i); belmans.1979 p1 (the pass-2 width trim cuts the right 0.6 in) and p27 (box larger than the canvas): session 3 |
 | Flags | Low confidence and "Pages to check" do not look at lost content (1.6, 1.7) | 78 silent | 2 | Open |
 | R9 | False low-confidence flag, singer.1994 p14 | – | 2 | Open |
 | C1 | Straight cut at the gutter of a spread half | 29 / 1 | 3 | Open |
@@ -445,7 +445,7 @@ No push, tag or release without asking. Nothing under `<lib>/runs/v110/` is chan
   `identifiesNonPrint` (`creaseSliver`, `edgeStack`, `lineArt`, `borderLine`, `marginOutlier`, `widthTrim`,
   `isolatedColumn`, `deskResidue`) **and, narrowed after the corpus, `outerEdge` and `notHeaderOrFooter`**
   (`erasedInsideBox`), and those only where no retained rectangle covers them. Drawn inside the box, beyond the
-  retained rectangles: specks only. Drawn, the two reasons brought stamps back (a vertical download stamp on 7
+  retained rectangles: specks, and clusters no larger than a glyph or two (`loneGlyph`, below). Drawn, the two reasons brought stamps back (a vertical download stamp on 7
   pages of boyle.1978, slivers of "Digitized by Google" on 10 pages of vasquez.1614); they also brought back some
   print (the folio 257 of hofstadter.1970, margin numbers of SLE.2), which now waits for the rules of sessions 3
   and 4 and for the guard of session 2.
@@ -482,13 +482,28 @@ Newly drawn components: 3,316 on rings 2 and 3 (1,007 beside a line, 2,309 isola
 ink); 872 of the isolated ones are on vasquez.1631. `ring.sh` now keeps a copy of both reports for each ring
 (`check-losses.ring-N.json`, `page-ink.ring-N.json`); before, ring 3 replaced ring 2's.
 
-**Left open by the narrowing.** With `outerEdge` and `notHeaderOrFooter` erased, three B1 pages fail again that
-passed while those reasons were drawn, and what they lose is print: the folios "10" and "12" of flannery.2001 p8
-and p10 (one `outerEdge` cluster each, 70 × 44 and 65 × 44 px, at the top outer corner of the box) and the word
-"a" at the start of a line of anscombe.1963 p6 (`outerEdge`, 46 × 50 px). v1.1.0 lost them too, so nothing is
-worse than the baseline. On run `fix-s1`, 40 clusters with one of these two reasons lie inside a box and have a
-longer side of at most 90 px (0.15 in); the clusters of the stamps of boyle.1978 are all larger (35), and 16 of
-the 23 of vasquez.1614 are.
+**The narrowing, and what it had cost.** With `outerEdge` and `notHeaderOrFooter` erased, three B1 pages failed
+again that had passed while those reasons were drawn, and what they lost was print: the folios "10" and "12" of
+flannery.2001 p8 and p10 (one `outerEdge` cluster each, 70 × 44 and 65 × 44 px, at the top outer corner of the
+box) and the word "a" at the start of a line of anscombe.1963 p6 (`outerEdge`, 46 × 50 px).
+
+**Second commit: `loneGlyph`.** A cluster that would be `outerEdge` or `notHeaderOrFooter` and whose longer side
+is at most 0.15 in (90 px at 600 dpi) gets the reason `loneGlyph` and is drawn inside the box; on strict (camera)
+pages `outerEdge` and `deskResidue` stand as before. The stamps are larger: all 35 such clusters of boyle.1978,
+16 of the 23 of vasquez.1614. Run `fix-s1b` (rings 1 to 3, fast tests green, 294): layout plans equal v110's on
+all 26 samples, flags unchanged, no page keeps less ink than on `fix-s1` or v110, controls pass, nothing worse
+than the baseline; B1 at 26 of 31 entries, **72 of 78 page checks**. Against `fix-s1` the rule draws 60 more
+components on 7 samples, all looked at (sheets by `sheet-new fix-s1b --against fix-s1`): the two folios and the
+word; on lugo.1893 (20) the letters "sol" and "ven" at line ends, the digits of the folio 161 and an exclamation
+mark, all print; on vasquez.1614 (12) and vasquez.1631 (19) small blots among the blots already drawn; on
+keenan.1993 (3) and belmans.1979 (1) specks. Newly drawn against v110: 3,376 components (1,031 beside a line,
+2,345 isolated). This second change was checked on the corpus and read by the arbiter only; no independent
+reviewer saw it (it changes a reason, and the reason is read by the render alone).
+
+**Cost of the session.** The five-hour window went from 8 % to 40 % (18:20 to 20:55), with four subagents (705
+thousand tokens together) and five passes of the rings (the design changed on corpus evidence each time). At the
+end the weekly limit for Fable stood at 86 % (it resets on 2026-12-16 at 03:00 local): session 2 should start
+after that reset, or the arbiter should run on Opus 5.5.
 
 **Open points for later sessions, found here:**
 

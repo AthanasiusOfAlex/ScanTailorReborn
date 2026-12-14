@@ -192,9 +192,10 @@ On Vermeersch 1932 (200 DPI, 1-bit), the outer tenth of the worst page holds 0.3
 | `speck` | Longer side under 0.06 in | no |
 | `outerEdge` | Larger than a speck, in the outer 3.5 % of the scan, not reaching the interior | yes, for now (`erasedInsideBox`) |
 | `notHeaderOrFooter` | Larger than a speck, outside the body, not placed like a header, footer or folio | yes, for now |
+| `loneGlyph` | Would be one of the two above, but its longer side is at most 0.15 in and the page is not a camera page: a folio at the corner of the block, a one-letter word at the start of a line | no |
 | `blankPage` | The page was laid out blank | nothing is drawn |
 
-The last two are not identified as non-print; drawn, they brought download stamps back (a vertical stamp down the margin of boyle.1978, slivers of "Digitized by Google" at the foot of vasquez.1614), so they stay erased until the rules for folios, side notes and stamps decide them (findings A1 to A3 and 2.3). Being small is no evidence that a mark is not print: the full stop after a raised footnote figure, a quotation mark between spaces and the dot of an i are specks by their size. Up to v1.1.0 the page was drawn only from the rectangles of the retained clusters, which erased such marks on 73 pages of the test corpus.
+`outerEdge` and `notHeaderOrFooter` are not identified as non-print; drawn, they brought download stamps back (a vertical stamp down the margin of boyle.1978, slivers of "Digitized by Google" at the foot of vasquez.1614), so they stay erased until the rules for folios, side notes and stamps decide them (findings A1 to A3 and 2.3). A cluster of the size of a glyph or two is too small to be such a stamp, and is drawn (`loneGlyph`). Being small is no evidence that a mark is not print: the full stop after a raised footnote figure, a quotation mark between spaces and the dot of an i are specks by their size. Up to v1.1.0 the page was drawn only from the rectangles of the retained clusters, which erased such marks on 73 pages of the test corpus.
 
 - **Split-edge exclusion:** ignores the 4 % of a split page next to the cut.
 - **Edge noise:**

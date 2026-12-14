@@ -108,6 +108,11 @@ public struct ContentBoxDetector: Sendable {
         case outerEdge
         /// Outside the body and not placed like a running header, footer or page number.
         case notHeaderOrFooter
+        /// Would be ``outerEdge`` or ``notHeaderOrFooter``, but is no larger than a glyph or two (its longer side at
+        /// most 0.15 in) and the page is not a camera page: a folio at the corner of the block, a one-letter word
+        /// at the start of a line. Too small to be a stamp or an edge texture, so it is drawn where it lies inside
+        /// the content box.
+        case loneGlyph
         /// On a camera page (strict margins): a cluster outside the body block that does not pass as a running
         /// header, footer or page number. The margins of a photo hold desk residue, the paper's own edge and
         /// gutter streaks, so there the failed test is taken as identification.
@@ -127,16 +132,16 @@ public struct ContentBoxDetector: Sendable {
             switch self {
             case .creaseSliver, .lineArt, .edgeStack, .borderLine, .marginOutlier, .widthTrim, .isolatedColumn,
                  .deskResidue: true
-            case .gutterStrip, .speck, .outerEdge, .notHeaderOrFooter, .blankPage, .unspecified: false
+            case .gutterStrip, .speck, .outerEdge, .notHeaderOrFooter, .loneGlyph, .blankPage, .unspecified: false
             }
         }
 
         /// Whether a cluster rejected for this reason is erased where it lies inside the content box: every cluster
         /// identified as not print, and for now also the clusters larger than a speck that are merely misplaced
         /// (``outerEdge``, ``notHeaderOrFooter``). Drawn, these brought download stamps back onto the page (a
-        /// vertical stamp down the margin, slivers of a stamp at the foot); the print among them (a folio, a
-        /// marginal number) is decided by the rules for findings A1 to A3. What is left to draw is the speck: a
-        /// full stop, a quotation mark, the dot of an i.
+        /// vertical stamp down the margin, slivers of a stamp at the foot); the print among them (a marginal
+        /// number, a side note) is decided by the rules for findings A1 to A3. What is left to draw is the speck
+        /// (a full stop, a quotation mark, the dot of an i) and the ``loneGlyph``.
         public var erasedInsideBox: Bool {
             identifiesNonPrint || self == .outerEdge || self == .notHeaderOrFooter
         }
@@ -479,6 +484,8 @@ public struct ContentBoxDetector: Sendable {
         // A speck (dust, a stray dot) is smaller than any glyph: its longer side is under 0.06 in. Specks never
         // set the content box; a lone dot of a line merges with its line when the clusters are closed.
         let minSpeckSpan = max(4, Int((36.0 * scale).rounded()))
+        // A cluster no larger than this is a glyph or two (a folio, a one-letter word), not a stamp or a texture.
+        let maxGlyphSpan = max(minSpeckSpan, Int((90.0 * scale).rounded()))
         let edgeMarginX = Int((Double(width) * configuration.outerEdgeMarginFraction).rounded())
         let edgeMarginY = Int((Double(height) * configuration.outerEdgeMarginFraction).rounded())
         let leftEdgeMarginX = (splitSide == .rightRecto) ? max(edgeMarginX, splitExclusionWidth) : edgeMarginX
@@ -631,8 +638,9 @@ public struct ContentBoxDetector: Sendable {
             let box = cluster.exactBounds
             let isBorderLine = borderLines.contains(cluster)
             guard interiorRect.intersection(box) != nil, max(box.width, box.height) >= minSpeckSpan else {
+                let span = max(box.width, box.height)
                 let reason: RejectionReason = isBorderLine ? .borderLine
-                    : (max(box.width, box.height) < minSpeckSpan ? .speck : .outerEdge)
+                    : (span < minSpeckSpan ? .speck : (!strict && span <= maxGlyphSpan ? .loneGlyph : .outerEdge))
                 rejected.append(RejectedCluster(box: box, reason: reason))
                 continue
             }
@@ -674,7 +682,8 @@ public struct ContentBoxDetector: Sendable {
                 retainedAll.append(cluster)
             } else {
                 let reason: RejectionReason = isBorderLine ? .borderLine
-                    : (sparseLineArt ? .lineArt : (strict ? .deskResidue : .notHeaderOrFooter))
+                    : (sparseLineArt ? .lineArt : (strict ? .deskResidue
+                        : (max(box.width, box.height) <= maxGlyphSpan ? .loneGlyph : .notHeaderOrFooter)))
                 rejected.append(RejectedCluster(box: box, reason: reason))
             }
         }
