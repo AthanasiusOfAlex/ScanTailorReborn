@@ -226,14 +226,14 @@ The end-of-run summary and `inspect --pages` end with "Pages to check": pages wh
 
 | Message starts with | What it means | What to do |
 | :--- | :--- | :--- |
-| `box N in wide`, `box N in tall` (typical M) | The box is over 8 % larger than the book's typical one: a gutter shadow or scan-edge ink was taken in, or the page holds more (side notes, a table). | Look at the overlay; set `contentBox.rect` if the box is wrong. |
+| `box N in wide`, `box N in tall` (typical M) | The box is over 8 % larger than the book's typical one: a gutter shadow or scan-edge ink was taken in, or the page holds more (side notes, a table, a line or caption wider than the block, which the width trim keeps). | Look at the overlay; set `contentBox.rect` if the box is wrong. |
 | `box touches the top edge of the scan` | Scan-edge ink was probably taken in, or the print runs off the scan. | Same. |
 | `registration:` followed by `ambiguousTop`, `lowConfidence`, `shiftTooLarge` or `sinkage` | The page could not be lined up with its neighbours. `sinkage` is normal on a chapter opening. | Check the header and the first lines; set `contentBox` or `offset` if they are off. |
 | `header could not be moved into line (clamped)` | The aligned position would run off the page, so the block stopped at the edge. | Check that the header is where the book puts it. |
 | `the desk mask removed N %` | Print may have been masked with the desk. | Look at the overlay; try `disableDeskMask` for the scan, or set `contentBox.rect`. |
 | `the page is drawn blank, but N print-sized pieces of ink were found` | The page has no text block, yet print-sized ink was found on it. | Look at the scan; set `contentBox.rect` if it holds print. |
 | `ink left out of the box and not drawn` | Print-sized clusters lie outside the box (a header, a folio, a caption, side notes, line ends). | Use the suggested entry with the widened box, after checking it. |
-| `the box was trimmed to the book's text width` | The box was cut to the book's text width and took print with it (line ends, line starts, a column). | Same. |
+| `the box was trimmed to the book's text width` | The box was cut to the book's text width. Only pieces that do not look like text are cut (a paper rim, a rule, line art), but print joined to such a piece goes with it (a folio, a line end). | Same. |
 | `... erased inside the box` | A text-sized piece inside the box is not drawn (a lone glyph under the rectangle of an erased piece counts). | Look at the overlay; the current box is suggested. |
 | `the gutter cut removed N pieces of ink the height of a text line` | The cut of a split scan took ink from three or more places level with the box, at its left or right edge. | Look at the overlay; check the line ends or starts at the gutter. |
 | `box overflows the canvas` | The box runs past an edge of the page; what lies past it is cut off. | Reduce `contentBox.rect` or enlarge the page. |

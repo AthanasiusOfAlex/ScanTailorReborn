@@ -210,7 +210,8 @@ struct DimensionControlsTests {
             dpi: 600,
             detection: makeDet(clusters: [
                 .init(exactBounds: bodyRect, foregroundPixels: 250_000),
-                .init(exactBounds: Rect2I(x: 3650, y: 1200, width: 45, height: 45), foregroundPixels: 900)
+                // One connected blot taller than a glyph: not text-like, so the trim drops it.
+                .init(exactBounds: Rect2I(x: 3650, y: 1200, width: 200, height: 260), foregroundPixels: 40_000, largestComponentPixels: 40_000)
             ])
         )
         let contentBoxHarmonizer = MarginHarmonizer(

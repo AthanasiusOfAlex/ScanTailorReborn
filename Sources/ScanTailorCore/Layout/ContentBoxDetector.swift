@@ -1065,10 +1065,13 @@ public struct ContentBoxDetector: Sendable {
     }
 
     /// Pass 2 Book-Wide Outlier Rejection:
-    /// If a page's Pass 1 content box width exceeds `canonicalWidth * (1 + maxWidthExcessFraction)`
-    /// due to a stray margin smudge or thumb mark, finds the optimal horizontal band of width
-    /// `allowedMaxWidth` that maximizes enclosed foreground pixel mass and trims clusters outside
-    /// that band while preserving headers, footers, and page numbers inside it.
+    /// If a page's Pass 1 content box width exceeds `canonicalWidth * (1 + maxWidthExcessFraction)`, finds the
+    /// horizontal band of width `allowedMaxWidth` that encloses the most foreground pixels and, if it holds at least
+    /// 80 % of them, trims the clusters not wholly inside it that are not text-like (``isTextLike(_:scale:)``: a tall
+    /// sliver, a thin line, one dominant component larger than a glyph, sparse line art). A text-like cluster stays
+    /// wherever it lies (a line longer than the block, a caption, a column of marginal numbers): losing print is
+    /// worse than keeping a little junk, so the box may stay wider than the book's text block, and the page review
+    /// says so. When nothing is trimmed the detection is returned unchanged.
     ///
     /// A hanging mark stays only while a cluster it can hang from is still retained (`dpi` gives the reach).
     public func refineWithCanonicalWidthPrior(
@@ -1087,63 +1090,87 @@ public struct ContentBoxDetector: Sendable {
         guard currentBox.width > allowedMaxWidth else {
             return detection
         }
+        let clusters = detection.retainedClusters
 
         // Collect candidate left edges from existing cluster minX and (maxX - allowedMaxWidth).
         var candidateLefts: [Int] = []
-        for c in detection.retainedClusters {
+        for c in clusters {
             candidateLefts.append(c.exactBounds.minX)
             candidateLefts.append(c.exactBounds.maxX - allowedMaxWidth)
         }
 
         var bestMass = -1
-        var bestRetained: [Cluster] = []
+        var bestInside: [Bool] = []
         var bestLeft = currentBox.minX
 
         for left in candidateLefts {
             let right = left + allowedMaxWidth
             var mass = 0
-            var inside: [Cluster] = []
-            for c in detection.retainedClusters {
-                // Keep clusters that lie within [left, right]
-                if c.exactBounds.minX >= left && c.exactBounds.maxX <= right {
-                    mass += c.foregroundPixels
-                    inside.append(c)
-                }
-            }
+            // Clusters that lie within [left, right].
+            let inside = clusters.map { $0.exactBounds.minX >= left && $0.exactBounds.maxX <= right }
+            for (c, isInside) in zip(clusters, inside) where isInside { mass += c.foregroundPixels }
             if mass > bestMass || (mass == bestMass && abs(left - currentBox.minX) < abs(bestLeft - currentBox.minX)) {
                 bestMass = mass
-                bestRetained = inside
+                bestInside = inside
                 bestLeft = left
             }
         }
 
-        let totalMass = detection.retainedClusters.reduce(0) { $0 + $1.foregroundPixels }
+        let totalMass = clusters.reduce(0) { $0 + $1.foregroundPixels }
         // Only apply the trim if the optimal canonical-width window retains at least 80% of the page's foreground mass.
-        guard !bestRetained.isEmpty, bestMass * 100 >= totalMass * 80 else {
+        guard bestInside.contains(true), bestMass * 100 >= totalMass * 80 else {
             return detection
         }
 
+        let scale = Double(max(72, dpi)) / 600.0
+        let trims = clusters.indices.map { !bestInside[$0] && !Self.isTextLike(clusters[$0], scale: scale) }
+        guard trims.contains(true) else { return detection }
+
         var newRejected = detection.rejectedClusters
-        for c in detection.retainedClusters {
-            if !bestRetained.contains(c) {
+        var retained: [Cluster] = []
+        for (c, trimmed) in zip(clusters, trims) {
+            if trimmed {
                 newRejected.append(RejectedCluster(box: c.exactBounds, reason: .widthTrim))
+            } else {
+                retained.append(c)
             }
         }
-
-        var newContentBox = bestRetained[0].exactBounds
-        for c in bestRetained.dropFirst() {
-            newContentBox = newContentBox.union(c.exactBounds)
-        }
+        // At least one cluster inside the window is retained, so `retained` is not empty.
+        let newContentBox = retained.dropFirst().reduce(retained[0].exactBounds) { $0.union($1.exactBounds) }
 
         return DetectionResult(
             contentBox: newContentBox,
             mainBodyBox: newContentBox,
-            retainedClusters: bestRetained,
+            retainedClusters: retained,
             rejectedClusters: newRejected,
             hangingMarks: detection.hangingMarks.filter {
-                Self.hangs($0, from: bestRetained.map(\.exactBounds), scale: Double(max(72, dpi)) / 600.0)
+                Self.hangs($0, from: retained.map(\.exactBounds), scale: scale)
             },
             confidence: detection.confidence
         )
+    }
+
+    /// Whether the width trim must keep a cluster: it is text-like unless one of these holds (lengths at 600 dpi,
+    /// times `scale`):
+    /// - a tall sliver: taller than 0.35 in and at least three times as tall as wide;
+    /// - a thin line: under 0.04 in thick and at least 0.5 in long;
+    /// - one dominant component larger than a glyph: the largest component holds at least half the ink, and the
+    ///   cluster is taller than 0.35 in or wider than 1.5 in (a rim, a crease, a thumb mark, a blot; in text no glyph
+    ///   holds half of its line or block). Not applied when the largest component is unknown;
+    /// - sparse line art: ink under 3 % of the bounding box, the longer side at least 0.5 in.
+    /// - Parameters:
+    ///   - cluster: A retained cluster.
+    ///   - scale: The page's resolution divided by 600 dpi.
+    static func isTextLike(_ cluster: Cluster, scale: Double) -> Bool {
+        let inch = 600.0 * scale
+        let w = Double(cluster.exactBounds.width), h = Double(cluster.exactBounds.height)
+        if h > 0.35 * inch && h >= 3 * w { return false }
+        if (h < 0.04 * inch && w >= 0.5 * inch) || (w < 0.04 * inch && h >= 0.5 * inch) { return false }
+        if let largest = cluster.largestComponentPixels, largest * 2 >= cluster.foregroundPixels,
+           h > 0.35 * inch || w > 1.5 * inch {
+            return false
+        }
+        if Double(cluster.foregroundPixels) < 0.03 * w * h && max(w, h) >= 0.5 * inch { return false }
+        return true
     }
 }

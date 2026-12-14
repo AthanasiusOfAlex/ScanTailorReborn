@@ -75,7 +75,8 @@ struct ErasedMarksTests {
     @Test("Pass 2 names the clusters it trims")
     func widthTrimIsAReason() throws {
         let body = ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 220, y: 240, width: 760, height: 1320), foregroundPixels: 175_000)
-        let stray = ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 1090, y: 700, width: 30, height: 40), foregroundPixels: 600)
+        // A tall sliver: the trim drops only clusters that are not text-like.
+        let stray = ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 1090, y: 600, width: 30, height: 300), foregroundPixels: 6_000)
         let detection = ContentBoxDetector.DetectionResult(
             contentBox: body.exactBounds.union(stray.exactBounds), mainBodyBox: body.exactBounds,
             retainedClusters: [body, stray], rejectedClusters: [], confidence: 1
@@ -235,7 +236,8 @@ struct ErasedMarksTests {
 
         // Pass 2 trims a stray cluster: the mark that hung from it goes too, the mark of the body stays.
         let body = ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 220, y: 240, width: 760, height: 1320), foregroundPixels: 175_000)
-        let stray = ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 1090, y: 700, width: 30, height: 40), foregroundPixels: 600)
+        // A tall sliver: the trim drops only clusters that are not text-like.
+        let stray = ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 1090, y: 600, width: 30, height: 300), foregroundPixels: 6_000)
         let ofBody = Rect2I(x: 150, y: 900, width: 12, height: 11)
         let ofStray = Rect2I(x: 1130, y: 713, width: 12, height: 11)
         let detection = ContentBoxDetector.DetectionResult(

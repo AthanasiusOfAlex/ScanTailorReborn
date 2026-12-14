@@ -119,7 +119,7 @@ struct PageReviewLossTests {
         let f = try #require(Self.third(Self.book { $0[2] = Self.page(2, rejected: [Cluster(box: cut, reason: .widthTrim)]) }))
         #expect(f.lossKinds == ["trim"])
         #expect(f.reasons.contains("the box was trimmed to the book's text width: 1 text-sized piece cut off at the right "
-            + "(largest 1.00 x 0.10 in); line ends, line starts or a column may be missing"), "\(Self.text(f))")
+            + "(largest 1.00 x 0.10 in); it was taken for a rim, a rule or line art, and print joined to it (a folio, a line end) may be missing"), "\(Self.text(f))")
 
         let thin = Rect2I(x: 3590, y: 2000, width: 14, height: 60)
         #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: [Cluster(box: thin, reason: .widthTrim)]) }).isEmpty)

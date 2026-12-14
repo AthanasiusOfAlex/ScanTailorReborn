@@ -159,8 +159,9 @@ struct ContentBoxAndMarginTests {
             ])
         )
 
-        // Page 2 (Recto): Full Body Page WITH a stray margin smudge at x = 1090..1120 (>10% wider than 760)
-        // that slipped through Pass 1 as a separate cluster. Pass 2 must trim it!
+        // Page 2 (Recto): Full Body Page WITH a stray margin smudge at x = 1090..1170 (>10% wider than 760)
+        // that slipped through Pass 1 as a separate cluster: one connected blot taller than a glyph, so not
+        // text-like. Pass 2 must trim it!
         let p2 = MarginHarmonizer.PageInput(
             pageIndex: 2,
             side: .recto,
@@ -168,7 +169,7 @@ struct ContentBoxAndMarginTests {
             dpi: 600,
             detection: makeDetection(clusters: [
                 .init(exactBounds: canonicalBodyRect, foregroundPixels: 182_000),
-                .init(exactBounds: Rect2I(x: 1090, y: 700, width: 30, height: 35), foregroundPixels: 900)
+                .init(exactBounds: Rect2I(x: 1090, y: 700, width: 80, height: 240), foregroundPixels: 15_000, largestComponentPixels: 15_000)
             ])
         )
 

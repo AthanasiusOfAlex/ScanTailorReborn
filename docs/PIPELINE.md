@@ -187,7 +187,7 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
 | `lineArt` | Thin line art on a camera page (strict margins) | yes |
 | `borderLine` | A tall, thin line along the left or right edge of the scan | yes |
 | `marginOutlier` | A small cluster more than 8 % of the page width from the text: a smudge | yes |
-| `widthTrim` | Trimmed in pass 2 because it made the box wider than the book's text block | yes |
+| `widthTrim` | Trimmed in pass 2 because it made the box wider than the book's text block and is not text-like (below) | yes |
 | `deskResidue` | On a camera page (strict margins): a cluster larger than a speck outside the body that does not pass as a header, footer or folio. A heading that fails the test is lost with it (finding C4, open) | yes |
 | `isolatedColumn` | A column group cut off from the text by an empty gap, with little ink: an edge texture, a stamp down the margin. The same rule drops side notes (finding A3, open) | yes |
 | `gutterStrip` | Larger than a speck, wholly inside the strip at the cut of a split scan (below) | no |
@@ -225,7 +225,14 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
 - **Specks:** marks whose longer side is under 0.06 in neither set the box edges nor count as rescued headers or folios. They are drawn when they lie inside the box.
 - **Marks at a line end** (`hangingMarks`; `layoutPlan.hangingMarkBoxes` in the manifest): a speck outside the box, level with a retained cluster larger than a speck and within 0.2 in of its left or right side, is taken for that line's punctuation (hanging punctuation, a stop after a footnote figure at the end of the longest line; the closing brick alone reaches 0.107 in). So is a speck that sticks out of the box and meets the box of such a retained cluster (dust or a broken descender under the last line: it is not connected to the line, so it is not part of its cluster). It is drawn where it stands, in the margin, and does not widen the box: on the test corpus most such specks are dust, and a box that followed them moved the text and changed the page size of whole books. A box set by hand draws no hanging marks.
 - **Strict margins** (`Configuration.strictMargins`, camera photos): drops line art and keeps only headers and folios close to the vertically merged text block.
-- **Content overflow:** a page whose only outlier kind is `contentOverflow` is trimmed to the book's text width (`canonicalWidthPrior`), and the consensus (§12) is run again.
+- **Width trim (pass 2):** `refineWithCanonicalWidthPrior` runs on a page whose box is more than 10 % wider than the book's text width (`canonicalWidthPrior`). It finds the window of the allowed width that holds the most ink. If the window holds at least 80 % of the ink, the clusters not wholly inside it are trimmed (`widthTrim`), but only those that are not text-like:
+  - a tall sliver: taller than 0.35 in and at least three times as tall as wide;
+  - a thin line: under 0.04 in thick and at least 0.5 in long;
+  - one dominant component larger than a glyph: the cluster's largest connected component holds at least half its ink, and the cluster is taller than 0.35 in or wider than 1.5 in (a rim, a crease, a thumb mark, a blot; in text no glyph holds half of its line or block). It does not apply when the largest component is not known;
+  - sparse line art: ink under 3 % of the bounding box, the longer side at least 0.5 in.
+
+  Every other cluster stays wherever it lies, and the box is the union of what stays. The page may then stay wider than the book's block, and "Pages to check" reports it (`box N in wide`). On the test corpus the old trim, which dropped everything outside the window, fired on 8 pages and took print from each: text lines longer than the block, a caption, a block of a contents list, a title word, a folio. On the synthetic probes it dropped marginal line numbers and overlong lines. Losing print is worse than keeping a little junk.
+- **Content overflow:** a page whose only outlier kind is `contentOverflow` is trimmed to the book's text width by the same rule, and the consensus (§12) is run again.
 
 A dithered gutter shadow in a 1-bit scan no longer swells the box: it is removed before thresholding (§6, 1-bit scans).
 
@@ -250,7 +257,7 @@ A page is flagged below 0.75 (`lowConfidenceThreshold`). `inspect --pages` names
 | `desk` | The desk mask removed at least 55 % of the scan. |
 | `blank` | The page is laid out blank (no content box), but a rejected cluster of print size was found on it (`blankPage` clusters count here). |
 | `outside` | A rejected cluster of print size lies outside the box and is not drawn. |
-| `trim` | The same, rejected as `widthTrim`. |
+| `trim` | The same, rejected as `widthTrim` (taken for a rim, a rule or line art; print joined to it may be lost). |
 | `erased` | A rejected cluster of print size inside the box is erased (its reason is erased inside the box) and no retained cluster covers it. A drawn cluster (a lone glyph) counts too when the rectangle of an erased cluster crosses it. |
 | `gutter` | At least three `gutterStrip` fragments (pieces of ink the height of a text line, 0.5c to 2.5c) lie level with the box. |
 | `overflow` | The box runs past an edge of the canvas by more than 0.01 in. |

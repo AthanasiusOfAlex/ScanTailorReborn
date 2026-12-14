@@ -47,12 +47,16 @@ struct EdgeStackTests {
         #expect(tableBox.minX <= 300)
     }
 
-    @Test("A page too wide only because of a smudge beside the text is trimmed and judged again as canonical")
+    @Test("A page too wide only because of a blot beside the text is trimmed and judged again as canonical")
     func contentOverflowPageIsTrimmedAndRejudged() throws {
         let size = Size2I(width: width, height: height)
         func detection(smudge: Bool) -> ContentBoxDetector.DetectionResult {
             var clusters = [ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 400, y: 300, width: 1500, height: 2700), foregroundPixels: 900_000)]
-            if smudge { clusters.append(ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 2150, y: 1200, width: 40, height: 60), foregroundPixels: 1_500)) }
+            // A thumb mark: one connected blot larger than a glyph, which the trim drops (a glyph-sized smudge stays).
+            if smudge {
+                clusters.append(ContentBoxDetector.Cluster(
+                    exactBounds: Rect2I(x: 2100, y: 1200, width: 240, height: 300), foregroundPixels: 50_000, largestComponentPixels: 50_000))
+            }
             let box = clusters.dropFirst().reduce(clusters[0].exactBounds) { $0.union($1.exactBounds) }
             return ContentBoxDetector.DetectionResult(contentBox: box, mainBodyBox: box, retainedClusters: clusters, rejectedBoxes: [], confidence: 1)
         }

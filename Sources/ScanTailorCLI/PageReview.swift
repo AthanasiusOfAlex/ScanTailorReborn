@@ -399,7 +399,7 @@ extension ScanTailorCLI {
             loss.kinds.append("trim")
             let sides = Set(trimmed.map(side))
             loss.reasons.append("the box was trimmed to the book's text width: \(count(trimmed.count, "text-sized piece")) cut off at the "
-                + "\(joined(sideOrder.filter(sides.contains))) (largest \(size(largest(trimmed)))); line ends, line starts or a column may be missing")
+                + "\(joined(sideOrder.filter(sides.contains))) (largest \(size(largest(trimmed)))); it was taken for a rim, a rule or line art, and print joined to it (a folio, a line end) may be missing")
         }
         if !erased.isEmpty {
             loss.kinds.append("erased")
