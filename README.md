@@ -235,7 +235,7 @@ The end-of-run summary and `inspect --pages` end with "Pages to check": pages wh
 | `the page is drawn blank, but N print-sized pieces of ink were found` | The page has no text block, yet print-sized ink was found on it. | Look at the scan; set `contentBox.rect` if it holds print. |
 | `ink left out of the box and not drawn` | Print-sized clusters lie outside the box (a header, a folio, a caption, side notes, line ends). | Use the suggested entry with the widened box, after checking it. |
 | `the box was trimmed to the book's text width` | The box was cut to the book's text width. Only pieces that do not look like text are cut (a paper rim, a rule, line art), but print joined to such a piece goes with it (a folio, a line end). | Same. |
-| `... erased inside the box` | A text-sized piece inside the box is not drawn (a lone glyph under the rectangle of an erased piece counts). | Look at the overlay; the current box is suggested. |
+| `... erased inside the box` | A text-sized piece inside the box is not drawn. | Look at the overlay; the current box is suggested. |
 | `the gutter cut removed N pieces of ink the height of a text line` | The cut of a split scan took ink from three or more places level with the box, at its left or right edge. | Look at the overlay; check the line ends or starts at the gutter. |
 | `box overflows the canvas` | The box runs past an edge of the page; what lies past it is cut off. | Reduce `contentBox.rect` or enlarge the page. |
 | `the text block touches ... edge of the page` | The block may have been pushed in to fit. | Check the margin. |

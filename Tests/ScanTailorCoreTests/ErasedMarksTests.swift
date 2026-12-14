@@ -171,6 +171,38 @@ struct ErasedMarksTests {
         #expect(inkCount(rendered, Rect2I(x: 130, y: 430, width: 600, height: 500).offsetBy(dx: shift.dx, dy: shift.dy)) == 600 * 500)
     }
 
+    @Test("A drawn mark under the rectangle of an erased cluster stays: a rim's rectangle is mostly empty")
+    func drawnMarkUnderErasedRectangleStays() throws {
+        var bitmap = BinaryBitmap(width: 1000, height: 1200, initialBlack: false)
+        let block = Rect2I(x: 100, y: 400, width: 700, height: 600)
+        fill(&bitmap, Rect2I(x: 130, y: 430, width: 600, height: 500))
+        // An L-shaped rim at the top right, trimmed in pass 2; its rectangle covers a speck and a lone glyph.
+        let rim = Rect2I(x: 300, y: 100, width: 500, height: 250)
+        fill(&bitmap, Rect2I(x: 300, y: 100, width: 500, height: 8))
+        fill(&bitmap, Rect2I(x: 792, y: 100, width: 8, height: 250))
+        let speck = Rect2I(x: 500, y: 200, width: 12, height: 11)
+        let glyph = Rect2I(x: 600, y: 190, width: 60, height: 40)
+        fill(&bitmap, speck)
+        fill(&bitmap, glyph)
+
+        let box = Rect2I(x: 100, y: 100, width: 700, height: 900)
+        let plan = MarginHarmonizer.PageLayoutPlan(
+            pageIndex: 0, side: .recto, tier: .fullBody, wasOutlierTrimmed: true,
+            sourceContentBox: box, retainedClusterBoxes: [block],
+            rejectedClusterBoxes: [rim, speck, glyph],
+            rejectedClusters: [
+                .init(box: rim, reason: .widthTrim), .init(box: speck, reason: .speck), .init(box: glyph, reason: .loneGlyph),
+            ],
+            destinationOrigin: Point2I(x: 50, y: 60), canvasSize: Size2I(width: 1000, height: 1200)
+        )
+        let rendered = MarginHarmonizer().renderPage(from: bitmap, plan: plan)
+        let shift = (dx: 50 - box.minX, dy: 60 - box.minY)
+        #expect(inkCount(rendered, speck.offsetBy(dx: shift.dx, dy: shift.dy)) == 12 * 11)
+        #expect(inkCount(rendered, glyph.offsetBy(dx: shift.dx, dy: shift.dy)) == 60 * 40)
+        // The rim itself is erased.
+        #expect(inkCount(rendered, Rect2I(x: 300, y: 100, width: 500, height: 8).offsetBy(dx: shift.dx, dy: shift.dy)) == 0)
+    }
+
     @Test("A plan without reasons erases nothing inside the box")
     func planWithoutReasonsDrawsTheWholeBox() throws {
         var bitmap = BinaryBitmap(width: 400, height: 400, initialBlack: false)

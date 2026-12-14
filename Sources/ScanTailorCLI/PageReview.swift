@@ -67,7 +67,7 @@ extension ScanTailorCLI {
     /// - `outside`: a print-sized cluster left out of the box, and so not drawn;
     /// - `trim`: the same, cut off when the box was trimmed to the book's text width;
     /// - `erased`: a print-sized cluster erased inside the box and not under a retained cluster (a lone glyph
-    ///   counts when the rectangle of an erased cluster crosses it);
+    ///   is drawn, also under the rectangle of an erased cluster, and never counts);
     /// - `gutter`: the gutter cut took ink of text-line height from at least three places level with the box;
     /// - `overflow`: the box runs past an edge of the canvas;
     /// - `flush`: the box touches an edge of the canvas;
@@ -353,12 +353,6 @@ extension ScanTailorCLI {
             let overhangs = [("above", box.minY - r.minY), ("below", r.maxY - box.maxY), ("left", box.minX - r.minX), ("right", r.maxX - box.maxX)]
             return overhangs.dropFirst().reduce(overhangs[0]) { $1.1 > $0.1 ? $1 : $0 }.0
         }
-        // Rectangles the renderer blanks inside the box: every erasing cluster of any size, stamps included.
-        let erasers: [(box: Rect2I, clamped: Rect2I)] = clusters.compactMap {
-            guard $0.reason.erasedInsideBox, let clamped = $0.box.intersection(box) else { return nil }
-            return ($0.box, clamped)
-        }
-
         var outside: [Rect2I] = [], trimmed: [Rect2I] = [], erased: [Rect2I] = [], gutter: [Rect2I] = []
         for cluster in clusters {
             let r = cluster.box
@@ -373,13 +367,8 @@ extension ScanTailorCLI {
             guard isPrintSized(r, core: c) else { continue }
             let inside = r.minX >= box.minX && r.minY >= box.minY && r.maxX <= box.maxX && r.maxY <= box.maxY
             if inside {
-                if !cluster.reason.erasedInsideBox {
-                    // A lone glyph is drawn where it lies, unless the rectangle of an erased cluster crosses it.
-                    let underEraser = erasers.contains { e in
-                        e.box != r && e.clamped.minX < r.maxX && r.minX < e.clamped.maxX && e.clamped.minY < r.maxY && r.minY < e.clamped.maxY
-                    }
-                    guard underEraser else { continue }
-                }
+                // A drawn cluster (a lone glyph) is drawn where it lies, also under the rectangle of an erased one.
+                if !cluster.reason.erasedInsideBox { continue }
                 let covered = plan.retainedClusterBoxes.contains {
                     $0.minX <= r.minX && $0.minY <= r.minY && $0.maxX >= r.maxX && $0.maxY >= r.maxY
                 }

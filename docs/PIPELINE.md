@@ -259,7 +259,7 @@ A page is flagged below 0.75 (`lowConfidenceThreshold`). `inspect --pages` names
 | `blank` | The page is laid out blank (no content box), but a rejected cluster of print size was found on it (`blankPage` clusters count here). |
 | `outside` | A rejected cluster of print size lies outside the box and is not drawn. |
 | `trim` | The same, rejected as `widthTrim` (taken for a rim, a rule or line art; print joined to it may be lost). |
-| `erased` | A rejected cluster of print size inside the box is erased (its reason is erased inside the box) and no retained cluster covers it. A drawn cluster (a lone glyph) counts too when the rectangle of an erased cluster crosses it. |
+| `erased` | A rejected cluster of print size inside the box is erased (its reason is erased inside the box) and no retained cluster covers it. A drawn cluster (a speck, a lone glyph, print in the gutter strip) never counts: the render keeps it, also under the rectangle of an erased cluster. |
 | `gutter` | At least three `gutterStrip` fragments (pieces of ink the height of a text line, 0.5c to 2.5c) lie level with the box. |
 | `overflow` | The box runs past an edge of the canvas by more than 0.01 in. |
 | `flush` | A margin of the box on the canvas is at most 2 px (and not an overflow). |

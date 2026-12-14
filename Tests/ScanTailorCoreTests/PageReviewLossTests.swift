@@ -265,27 +265,13 @@ struct PageReviewLossTests {
         #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: [Cluster(box: narrow, reason: .isolatedColumn)]) }).isEmpty)
     }
 
-    @Test("erased: a lone glyph under the rectangle of an erased cluster counts as erased")
+    @Test("erased: a lone glyph under the rectangle of an erased cluster is drawn and does not count")
     func loneGlyphUnderEraser() throws {
         let glyph = Cluster(box: Rect2I(x: 2000, y: 2000, width: 100, height: 40), reason: .loneGlyph)
-        // A speck-sized smudge whose rectangle crosses the glyph: the renderer blanks it, glyph and all.
+        // A speck-sized smudge whose rectangle crosses the glyph: the renderer blanks the smudge and keeps the glyph.
         let smudge = Cluster(box: Rect2I(x: 2090, y: 2030, width: 10, height: 10), reason: .marginOutlier)
-        let f = try #require(Self.third(Self.book { $0[2] = Self.page(2, rejected: [glyph, smudge]) }))
-        #expect(f.lossKinds == ["erased"])
-        #expect(f.reasons.contains { $0.hasPrefix("1 text-sized piece erased inside the box (largest 0.17 x 0.07 in, 2.33 in from its left edge") },
-                "\(Self.text(f))")
-
+        #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: [glyph, smudge]) }).isEmpty)
         #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: [glyph]) }).isEmpty)
-        let touching = Cluster(box: Rect2I(x: 2100, y: 2030, width: 10, height: 10), reason: .marginOutlier)
-        #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: [glyph, touching]) }).isEmpty)
-        // An eraser outside the box is clamped to it and no longer reaches the glyph.
-        let atEdge = Cluster(box: Rect2I(x: 600, y: 2000, width: 100, height: 40), reason: .loneGlyph)
-        let outsideSmudge = Cluster(box: Rect2I(x: 590, y: 2010, width: 10, height: 10), reason: .marginOutlier)
-        #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: [atEdge, outsideSmudge]) }).isEmpty)
-        let covered = Self.book {
-            $0[2] = Self.page(2, rejected: [glyph, smudge], retained: [Rect2I(x: 1900, y: 1900, width: 400, height: 200)])
-        }
-        #expect(Self.findings(covered).isEmpty)
     }
 
     @Test("outside: a piece is on the side of the box it sticks out of most, so a header across the top edge is above")
