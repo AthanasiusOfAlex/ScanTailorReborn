@@ -1013,7 +1013,7 @@ public struct ContentBoxDetector: Sendable {
     /// The clusters on one side of the text that form a column of numbers: the page numbers or section numbers
     /// of a table of contents, or marginal line and paragraph numbers.
     ///
-    /// Only clusters within 0.5 in of the text count. Each must be glyph-sized (at most 0.3 in tall, 0.75 in
+    /// Only clusters within 0.5 in of the text count. Each must be glyph-sized (0.04 to 0.3 in tall, at most 0.75 in
     /// wide, and no more than three times as tall as wide, so a `§` passes but a leaf edge does not). There must
     /// be at least three, stacked one above another with blank space between them (together they fill at most
     /// 60 % of the height they span), and the column must be at most 0.75 in wide.
@@ -1025,11 +1025,14 @@ public struct ContentBoxDetector: Sendable {
     static func marginalGlyphColumn(_ clusters: [Cluster], besideX: Int, scale: Double) -> [Cluster] {
         let maxGap = Int((300.0 * scale).rounded())
         let maxHeight = Int((180.0 * scale).rounded())
+        // A digit or a section sign is at least 0.04 in tall; crumbs of a page edge are not.
+        let minHeight = max(2, Int((24.0 * scale).rounded()))
         let maxWidth = Int((450.0 * scale).rounded())
         let column = clusters.filter { cluster in
             let box = cluster.exactBounds
             let gap = box.maxX <= besideX ? besideX - box.maxX : box.minX - besideX
-            return gap <= maxGap && box.height <= maxHeight && box.width <= maxWidth && box.height <= 3 * box.width
+            return gap <= maxGap && box.height >= minHeight && box.height <= maxHeight && box.width <= maxWidth
+                && box.height <= 3 * box.width
         }
         guard column.count >= 3, let first = column.first else { return [] }
         let span = column.dropFirst().reduce(first.exactBounds) { $0.union($1.exactBounds) }

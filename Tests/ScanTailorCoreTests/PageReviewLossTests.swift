@@ -361,6 +361,14 @@ struct PageReviewLossTests {
         #expect(f.suggestion?.contains("(current box; correct it after looking at the page)") == true, "\(Self.text(f))")
     }
 
+    @Test("trim: a tall sliver trimmed in pass 2 (a paper-edge line) is not reported; a trimmed block is")
+    func trimmedSliverIsNotReported() throws {
+        let sliver = Cluster(box: Rect2I(x: 3700, y: 700, width: 500, height: 4500), reason: .widthTrim)
+        #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: [sliver]) }).isEmpty)
+        let block = Cluster(box: Rect2I(x: 3700, y: 700, width: 500, height: 600), reason: .widthTrim)
+        #expect(Self.third(Self.book { $0[2] = Self.page(2, rejected: [block]) })?.lossKinds == ["trim"])
+    }
+
     @Test("the body core height falls back to 0.06 in when it is out of range")
     func coreHeightFallback() throws {
         let piece = Rect2I(x: 1500, y: 450, width: 500, height: 30)

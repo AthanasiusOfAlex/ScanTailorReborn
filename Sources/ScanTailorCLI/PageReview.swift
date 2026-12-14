@@ -367,6 +367,13 @@ extension ScanTailorCLI {
                 continue
             }
             if LossGuard.neverPrint.contains(cluster.reason) || stamps.contains(r) { continue }
+            // What pass 2 trims is not text-like; a tall sliver or a thin line among it (a paper-edge line, a rule
+            // at the scan's edge) is not print by its shape either. A block or a blot is still reported.
+            if cluster.reason == .widthTrim {
+                let long = Double(max(r.width, r.height)), short = Double(min(r.width, r.height))
+                let sliver = r.height >= 3 * r.width && Double(r.height) > 0.35 * dpi
+                if sliver || (short < 0.04 * dpi && long >= 0.5 * dpi) { continue }
+            }
             guard isPrintSized(r, core: c) else { continue }
             let inside = r.minX >= box.minX && r.minY >= box.minY && r.maxX <= box.maxX && r.maxY <= box.maxY
             if inside {
