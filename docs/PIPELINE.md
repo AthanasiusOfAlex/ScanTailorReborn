@@ -182,7 +182,7 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
 
 | Reason | Rule | Erased inside the box |
 | :--- | :--- | :--- |
-| `creaseSliver` | A tall, thin sliver hugging the cut of a split scan | yes |
+| `creaseSliver` | At the cut of a split scan: a component of the strip taller than 0.3 in, or a tall, thin sliver hugging the strip. Erased by its own pixels before clustering | yes |
 | `edgeStack` | A band of leaf edges (below) | yes |
 | `lineArt` | Thin line art on a camera page (strict margins) | yes |
 | `borderLine` | A tall, thin line along the left or right edge of the scan | yes |
@@ -190,7 +190,7 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
 | `widthTrim` | Trimmed in pass 2 because it made the box wider than the book's text block | yes |
 | `deskResidue` | On a camera page (strict margins): a cluster larger than a speck outside the body that does not pass as a header, footer or folio. A heading that fails the test is lost with it (finding C4, open) | yes |
 | `isolatedColumn` | A column group cut off from the text by an empty gap, with little ink: an edge texture, a stamp down the margin. The same rule drops side notes (finding A3, open) | yes |
-| `gutterStrip` | Ink in the 4 % strip at the cut of a split scan | no (the strip lies outside the box) |
+| `gutterStrip` | Larger than a speck, wholly inside the strip at the cut of a split scan (below) | no |
 | `speck` | Longer side under 0.06 in | no |
 | `outerEdge` | Larger than a speck, in the outer 3.5 % of the scan, not reaching the interior | yes, for now (`erasedInsideBox`) |
 | `notHeaderOrFooter` | Larger than a speck, outside the body, not placed like a header, footer or folio | yes, for now |
@@ -199,7 +199,11 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
 
 `outerEdge` and `notHeaderOrFooter` are not identified as non-print; drawn, they brought download stamps back (a vertical stamp down the margin of boyle.1978, slivers of "Digitized by Google" at the foot of vasquez.1614), so they stay erased until the rules for folios, side notes and stamps decide them (findings A1 to A3 and 2.3). A cluster of the size of a glyph or two is too small to be such a stamp, and is drawn (`loneGlyph`). Being small is no evidence that a mark is not print: the full stop after a raised footnote figure, a quotation mark between spaces and the dot of an i are specks by their size. Up to v1.1.0 the page was drawn only from the rectangles of the retained clusters, which erased such marks on 73 pages of the test corpus.
 
-- **Split-edge exclusion:** ignores the 4 % of a split page next to the cut.
+- **The strip at the cut** of a split page, 4 % of its width:
+  - A component of the strip (cut out of the page) taller than 0.3 in is erased by its own pixels before clustering, and reported as `creaseSliver`: no glyph is that tall; a crease, a shadow band or a table rule is. So is a component of the page that hugs the strip, at most `max(24 px, strip width)` wide and at least `max(48 px, 1/15 of the page height)` tall and three times as tall as wide.
+  - Everything else in the strip stays. A glyph within the closing brick of a line fuses with it, as anywhere else on the page, and sets the box with it.
+  - A cluster wholly inside the strip does not set the box: it is a `speck` by its size, or else `gutterStrip`. It is not taken for a column of numbers (the dots of a gutter shadow are glyph-sized and stacked) nor for a header or folio (below). A `gutterStrip` cluster is drawn where the box reaches over it: a short line or a guide word that stands wholly in the strip.
+  - Up to v1.1.0 the whole strip was blanked before clustering, which cut straight the line ends that reach into it (finding C1, 29 pages of the test corpus).
 - **Edge noise:**
   - A column group cut off from the text by a gap of at least 1 % of the width, and holding less than 20 % of the ink, is dropped (page-edge textures, scanner noise).
   - Except a column of numbers (`marginalGlyphColumn`): the page and section numbers of a table of contents, or marginal line numbers. It needs at least three clusters within 0.5 in of the text, each at most 0.3 in tall, 0.75 in wide and three times as tall as wide, stacked with blank space between them (filling at most 60 % of their height), in a column at most 0.75 in wide. The same test runs before this step on the clusters set aside so far (in the outer edge strip, or as margin smudges) that lie level with the body and are larger than specks, so a column of numbers on a tightly cut scan is kept too.

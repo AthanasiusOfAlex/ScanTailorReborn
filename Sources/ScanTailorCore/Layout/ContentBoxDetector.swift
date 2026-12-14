@@ -15,8 +15,9 @@ public struct ContentBoxDetector: Sendable {
         public var closingBrickHeightAt600DPI: Int
         /// Outer page margin fraction (`[0, 0.2]`) treated as the peripheral noise danger zone.
         public var outerEdgeMarginFraction: Double
-        /// Inner split-edge exclusion zone fraction (`[0, 0.25]`, default `0.04`, i.e., 4% of slice width)
-        /// masked prior to morphological closing on sliced sub-pages (`.leftVerso` right edge, `.rightRecto` left edge).
+        /// Width of the strip at the cut of a split page, as a fraction of its width (`[0, 0.25]`, default `0.04`;
+        /// `.leftVerso` right edge, `.rightRecto` left edge). Creases there are erased before closing; a cluster
+        /// wholly inside it does not set the box.
         public var splitEdgeExclusionFraction: Double
         /// Minimum foreground pixel count in the original bitmap for a cluster in the central zone to be retained.
         public var minClusterForegroundPixelsAt600DPI: Int
@@ -92,9 +93,11 @@ public struct ContentBoxDetector: Sendable {
     /// small or too far away to set the box, which is no evidence that it is not print: a full stop after a
     /// footnote figure is a speck by its size.
     public enum RejectionReason: String, Sendable, Equatable, Codable, CaseIterable {
-        /// Ink in the strip along the cut of a split scan, blanked before clustering.
+        /// A cluster larger than a speck that lies wholly inside the strip along the cut of a split scan (4 % of the
+        /// width) and does not fuse with the text: the dots of a gutter shadow, or a short line standing there.
         case gutterStrip
-        /// A tall, thin sliver hugging the cut of a split scan: the crease of the spine.
+        /// The crease of the spine at the cut of a split scan: a component of the strip taller than 0.3 in, or a
+        /// tall, thin sliver hugging the strip. Erased by its own pixels before clustering.
         case creaseSliver
         /// Thin line art on a camera page (the paper's rim, outline curves of the page stack).
         case lineArt
@@ -290,7 +293,8 @@ public struct ContentBoxDetector: Sendable {
     ///   - bitmap: Source 1-bit monochrome bitmap.
     ///   - dpi: Scan resolution in DPI (default: `600`).
     ///   - splitSide: Sliced page side (`.single`, `.leftVerso`, or `.rightRecto`). When `.leftVerso`
-    ///     or `.rightRecto`, applies a pre-morphological exclusion mask along the inner cut margin.
+    ///     or `.rightRecto`, creases in the strip along the cut are erased before closing, and clusters wholly
+    ///     inside the strip do not set the box.
     public func detect(
         in bitmap: borrowing BinaryBitmap,
         dpi: Int = 600,
@@ -319,10 +323,9 @@ public struct ContentBoxDetector: Sendable {
             initialCleaned = copy bitmap
         }
 
-        // Pre-morphological split-edge exclusion mask:
-        // On sliced sub-pages (.leftVerso inner right margin, .rightRecto inner left margin),
-        // mask out the inner split-edge exclusion zone and any residual vertical crease slivers
-        // hugging the cut boundary prior to morphological closing (`closeBrick`).
+        // The strip at the cut of a split page (.leftVerso inner right margin, .rightRecto inner left margin):
+        // what is identified there as a crease or a shadow is erased before closing (`closeBrick`); everything
+        // else stays, so a line end that reaches into the strip fuses with its line and sets the box.
         let splitExclusionWidth: Int
         if splitSide == .single || configuration.splitEdgeExclusionFraction <= 0.0 {
             splitExclusionWidth = 0
@@ -335,6 +338,14 @@ public struct ContentBoxDetector: Sendable {
 
         var cleaned = initialCleaned
         var splitEdgeRejected: [RejectedCluster] = []
+        // Whether a box lies wholly inside the strip at the cut.
+        let inSplitStrip: (Rect2I) -> Bool = { box in
+            switch splitSide {
+            case .rightRecto: splitExclusionWidth > 0 && box.maxX <= splitExclusionWidth
+            case .leftVerso: splitExclusionWidth > 0 && box.minX >= width - splitExclusionWidth
+            case .single: false
+            }
+        }
 
         if splitExclusionWidth > 0 {
             let stripRect: Rect2I
@@ -349,24 +360,20 @@ public struct ContentBoxDetector: Sendable {
 
             let stripCrop = cleaned.cropped(to: stripRect)
             if !stripCrop.isEmpty {
-                let stripComponents = ConnectedComponentAnalyzer.extractComponents(from: stripCrop, connectivity: .eight)
-                for comp in stripComponents where comp.pixelCount >= 4 {
-                    let box = Rect2I(
-                        minX: stripRect.minX + comp.boundingBox.minX,
-                        minY: stripRect.minY + comp.boundingBox.minY,
-                        maxX: stripRect.minX + comp.boundingBox.maxX,
-                        maxY: stripRect.minY + comp.boundingBox.maxY
-                    )
-                    splitEdgeRejected.append(RejectedCluster(box: box, reason: .gutterStrip))
-                }
-
-                for y in 0..<height {
-                    for x in stripRect.minX..<stripRect.maxX {
-                        cleaned[x, y] = false
+                // A component of the strip taller than 0.3 in is a crease, a shadow band or a rule, never a glyph:
+                // it is erased by its own pixels. Up to v1.1.0 the whole strip was blanked, which cut straight the
+                // line ends that reach into it (finding C1).
+                let minCreaseHeight = max(8, Int((180.0 * scale).rounded()))
+                for piece in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: stripCrop, connectivity: .eight)
+                where piece.component.boundingBox.height > minCreaseHeight {
+                    let box = piece.component.boundingBox.offsetBy(dx: stripRect.minX, dy: stripRect.minY)
+                    for y in 0..<box.height {
+                        for x in 0..<box.width where piece.mask[x, y] { cleaned[box.minX + x, box.minY + y] = false }
                     }
+                    splitEdgeRejected.append(RejectedCluster(box: box, reason: .creaseSliver))
                 }
 
-                // Also erase any residual tall vertical crease sliver hugging the split-mask boundary
+                // Also erase any residual tall vertical crease sliver hugging the strip's boundary or inside it
                 // (e.g. when a thick or slightly tilted spine crease extended past splitExclusionWidth).
                 let maxSliverWidth = max(24, splitExclusionWidth)
                 let minSliverHeight = max(48, height / 15)
@@ -541,7 +548,8 @@ public struct ContentBoxDetector: Sendable {
                 retainedClusters: [],
                 rejectedClusters: splitEdgeRejected + allClusters.map { cluster in
                     let box = cluster.exactBounds
-                    let reason: RejectionReason = max(box.width, box.height) < minSpeckSpan ? .speck : .outerEdge
+                    let reason: RejectionReason = max(box.width, box.height) < minSpeckSpan ? .speck
+                        : (inSplitStrip(box) ? .gutterStrip : .outerEdge)
                     return RejectedCluster(box: box, reason: reason)
                 },
                 confidence: 0.9
@@ -638,7 +646,10 @@ public struct ContentBoxDetector: Sendable {
             let isBorderLine = borderLines.contains(cluster)
             guard interiorRect.intersection(box) != nil, max(box.width, box.height) >= minSpeckSpan else {
                 let span = max(box.width, box.height)
-                let reason: RejectionReason = isBorderLine ? .borderLine
+                // A cluster wholly inside the strip at the cut is not judged further: a speck by its size, else
+                // `gutterStrip` (drawn where the box reaches over it).
+                let reason: RejectionReason = inSplitStrip(box) ? (span < minSpeckSpan ? .speck : .gutterStrip)
+                    : isBorderLine ? .borderLine
                     : (span < minSpeckSpan ? .speck : (!strict && span <= maxGlyphSpan ? .loneGlyph : .outerEdge))
                 rejected.append(RejectedCluster(box: box, reason: reason))
                 continue
@@ -688,10 +699,11 @@ public struct ContentBoxDetector: Sendable {
         }
 
         // A column of section or page numbers beside the text can sit in the outer edge strip of a tightly cut
-        // scan, where it was set aside above as border noise: take it back when it is one.
+        // scan, where it was set aside above as border noise: take it back when it is one. Not in the strip at the
+        // cut: the dots of a gutter shadow are glyph-sized and stacked.
         let spareGlyphs = allClusters.filter { cluster in
             let box = cluster.exactBounds
-            return !retainedAll.contains(cluster)
+            return !retainedAll.contains(cluster) && !inSplitStrip(box)
                 && max(box.width, box.height) >= minSpeckSpan
                 && cluster.foregroundPixels >= max(4, minClusterPx / 4)
                 && box.minY >= mainBodyBox.minY - maxVertGap && box.maxY <= mainBodyBox.maxY + maxVertGap
