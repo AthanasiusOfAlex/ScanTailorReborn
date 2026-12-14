@@ -41,6 +41,24 @@ struct GutterAndEdgeStripTests {
         #expect(lineLargest * 10 < line.foregroundPixels)
     }
 
+    @Test("A speck under the last line, inside the line's box but past the content box, is drawn and leaves the box alone")
+    func speckUnderTheLastLineIsDrawn() throws {
+        var plain = textPage()
+        // A descender on the last line takes its box down to y = 1500.
+        fill(&plain, Rect2I(x: 220, y: 1480, width: 12, height: 20))
+        var page = plain
+        // A speck 17 px under the line's x-height, too far for the closing brick, sticking out under the box.
+        let speck = Rect2I(x: 700, y: 1497, width: 8, height: 8)
+        fill(&page, speck)
+
+        let clean = try #require(ContentBoxDetector().detect(in: plain, dpi: 600).contentBox)
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        #expect(clean.maxY == 1500)
+        #expect(result.contentBox == clean)
+        #expect(result.hangingMarks.contains(speck))
+        #expect(!result.rejectedBoxes.contains(speck))
+    }
+
     // MARK: - The strip at the cut of a split scan (finding C1)
 
     /// Width and height of a split half (4 × 6 in at 600 dpi); the strip at the cut is 4 % of the width, 96 px.

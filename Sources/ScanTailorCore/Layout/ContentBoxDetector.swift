@@ -865,7 +865,11 @@ public struct ContentBoxDetector: Sendable {
             let box = mark.exactBounds
             guard max(box.width, box.height) < minSpeckSpan, mark.foregroundPixels >= minHangPixels,
                   finalContentBox.intersection(box) != box else { continue }
-            if Self.hangs(box, from: lines, scale: scale) { hangingMarks.append(box) }
+            // A speck that sticks out of the box under or over a line whose box it meets (a broken descender, dust
+            // under the last line) hangs with it too: it is not part of the line's cluster, which counts only the
+            // ink connected to it, so it no longer sets the box with it.
+            let meetsLine = lines.contains { max($0.width, $0.height) >= minSpeckSpan && $0.intersection(box) != nil }
+            if meetsLine || Self.hangs(box, from: lines, scale: scale) { hangingMarks.append(box) }
         }
         if !hangingMarks.isEmpty { rejected.removeAll { hangingMarks.contains($0.box) } }
 
