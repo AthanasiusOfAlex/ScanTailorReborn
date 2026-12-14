@@ -346,6 +346,31 @@ struct PageReviewLossTests {
         #expect(Self.third(m)?.lossKinds == ["overflow"])
     }
 
+    @Test("a box larger than the book's page that got a page of its own is listed, with no loss kind")
+    func ownCanvas() throws {
+        let tall = Rect2I(x: 600, y: 100, width: 3000, height: 6300)
+        let m = Self.book {
+            var record = Self.page(2, box: tall)
+            record.layoutPlan.canvasSize = Size2I(width: 4200, height: 6300 + 1200)
+            record.layoutPlan.ownCanvasReason = MarginHarmonizer.PageLayoutPlan.boxLargerThanCanvas
+            $0[2] = record
+        }
+        let f = try #require(Self.third(m))
+        #expect(f.lossKinds.isEmpty, "\(Self.text(f))")
+        #expect(f.reasons.contains("box larger than the book's page (5.00 x 10.50 in against 7.00 x 10.00 in): the page got a page "
+            + "of its own (7.00 x 12.50 in); check that the box holds only print"), "\(Self.text(f))")
+        #expect(f.suggestion?.contains("(current box; correct it after looking at the page)") == true, "\(Self.text(f))")
+    }
+
+    @Test("a box the width trim left wider than the book's is listed as wide, with the current box suggested")
+    func wideBoxAfterTrim() throws {
+        let wide = Rect2I(x: 600, y: 600, width: 3450, height: 4800)
+        let f = try #require(Self.third(Self.book { $0[2] = Self.page(2, box: wide) }))
+        #expect(f.lossKinds.isEmpty, "\(Self.text(f))")
+        #expect(f.reasons == ["box 5.75 in wide (typical 5.00)"], "\(Self.text(f))")
+        #expect(f.suggestion?.contains("(current box; correct it after looking at the page)") == true, "\(Self.text(f))")
+    }
+
     @Test("the body core height falls back to 0.06 in when it is out of range")
     func coreHeightFallback() throws {
         let piece = Rect2I(x: 1500, y: 450, width: 500, height: 30)

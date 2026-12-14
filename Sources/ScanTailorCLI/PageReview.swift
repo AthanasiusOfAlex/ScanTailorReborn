@@ -56,8 +56,10 @@ extension ScanTailorCLI {
 
     /// Pages that most likely need a person's (or an agent's) eye.
     ///
-    /// The box reasons: boxes far larger than the book's typical text block (gutter shadow, scan-edge ink) and boxes
-    /// that touch the scan's top edge. Headers registration could not use are listed too.
+    /// The box reasons: boxes far larger than the book's typical text block (gutter shadow, scan-edge ink, or print
+    /// wider than the block that the width trim kept), boxes that touch the scan's top edge, and boxes larger than the
+    /// book's page, which got a page of their own (`ownCanvasReason`; nothing is lost, so no loss kind). Headers
+    /// registration could not use are listed too.
     ///
     /// The loss guard lists pages that may have lost print, in ``PageReviewFinding/lossKinds``:
     /// - `desk`: the desk mask removed at least 55 % of the scan;
@@ -125,6 +127,14 @@ extension ScanTailorCLI {
                     reasons.append("box touches the top edge of the scan")
                     boxProblem = true
                 }
+            }
+            if plan.ownCanvasReason != nil, let box = plan.sourceContentBox {
+                // Nothing is lost, but the page is larger than the book's: the box may hold junk beside the print.
+                let book = manifest.canonicalCanvasSizeAtProcessingDPI
+                func size(_ w: Int, _ h: Int) -> String { "\(f(inches(w))) x \(f(inches(h))) in" }
+                reasons.append("box larger than the book's page (\(size(box.width, box.height)) against \(size(book.width, book.height))): "
+                    + "the page got a page of its own (\(size(plan.canvasSize.width, plan.canvasSize.height))); check that the box holds only print")
+                boxProblem = true
             }
             let loss = pageLoss(
                 record, manifest: manifest, stamps: stamps, maskedFraction: maskedFraction[record.sourcePageIndex] ?? 0

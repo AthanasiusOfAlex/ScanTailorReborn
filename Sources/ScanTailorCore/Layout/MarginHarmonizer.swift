@@ -200,6 +200,13 @@ public struct MarginHarmonizer: Sendable {
         /// For dimensional outliers (Substep 6.2.1), the page size this page should get on its own canvas
         /// (`nil` for canonical pages and for plans written before 6.2.1).
         public var proposedCanvasSize: Size2I?
+        /// Why a page that is not a dimensional outlier got a canvas of its own (``canvasSize`` larger than the
+        /// book's): ``boxLargerThanCanvas`` when its box did not fit the book's canvas. `nil` for a page on the
+        /// book's canvas, for outliers, and for plans written before the field existed.
+        public var ownCanvasReason: String?
+
+        /// The ``ownCanvasReason`` of a page whose box is wider or taller than the book's canvas.
+        public static let boxLargerThanCanvas = "boxLargerThanCanvas"
 
         /// Whether the page was classified as a dimensional outlier.
         public var isDimensionOutlier: Bool { proposedCanvasSize != nil }
@@ -217,8 +224,10 @@ public struct MarginHarmonizer: Sendable {
             destinationOrigin: Point2I,
             canvasSize: Size2I,
             verticalAnchorEdge: VerticalAnchorEdge? = nil,
-            proposedCanvasSize: Size2I? = nil
+            proposedCanvasSize: Size2I? = nil,
+            ownCanvasReason: String? = nil
         ) {
+            self.ownCanvasReason = ownCanvasReason
             self.rejectedClusters = rejectedClusters
             self.hangingMarkBoxes = hangingMarkBoxes
             self.verticalAnchorEdge = verticalAnchorEdge
@@ -297,6 +306,10 @@ public struct MarginHarmonizer: Sendable {
     ///   canonical pages (`minimumCanonicalPages`, 1 for a manual list) would remain, the set is ignored.
     /// - Parameter forcedTiers: Tiers an agent or user fixed for specific pages (Substep 6.3.1), keyed by page index.
     ///   A forced page is placed by its tier's rule whatever its measured size; automatic classification is skipped for it.
+    ///
+    /// A page that is not an outlier and whose box is wider or taller than the canvas gets a canvas of its own
+    /// (``PageLayoutPlan/ownCanvasReason``), so the box is never cut at the canvas edge; a forced tier does not stop
+    /// it, since no tier can place such a box whole. An explicit `targetPageSize` keeps the shared canvas.
     public func harmonizeBook(
         pages: [PageInput],
         detector: ContentBoxDetector = ContentBoxDetector(),
@@ -613,6 +626,26 @@ public struct MarginHarmonizer: Sendable {
                 destOrigin = Point2I(x: x, y: opensAtFoot ? bottomY : naturalY)
             }
 
+            // A box wider or taller than the book's canvas would be cut at its edge: the page gets a canvas of its
+            // own, in each axis where the box does not fit the box plus the book's margins, with the box at the
+            // leading margin. An explicit `--page-size` keeps the shared canvas (the page review reports the
+            // overflow); a dimensional outlier has its own rule.
+            var pageCanvas = canvasSize
+            var placedOrigin = destOrigin
+            var ownCanvasReason: String? = nil
+            if !isOutlier, explicitCanvasSize == nil, box.width > canvasSize.width || box.height > canvasSize.height {
+                let sideMargins = configuration.margins.horizontalMargins(for: page.side, dpi: referenceDPI)
+                if box.width > canvasSize.width {
+                    pageCanvas = Size2I(width: box.width + max(0, sideMargins.left) + max(0, sideMargins.right), height: pageCanvas.height)
+                    placedOrigin = Point2I(x: max(0, sideMargins.left), y: placedOrigin.y)
+                }
+                if box.height > canvasSize.height {
+                    pageCanvas = Size2I(width: pageCanvas.width, height: box.height + max(0, topMargin) + max(0, bottomMargin))
+                    placedOrigin = Point2I(x: placedOrigin.x, y: max(0, topMargin))
+                }
+                ownCanvasReason = PageLayoutPlan.boxLargerThanCanvas
+            }
+
             plans.append(
                 PageLayoutPlan(
                     pageIndex: page.pageIndex,
@@ -624,10 +657,11 @@ public struct MarginHarmonizer: Sendable {
                     rejectedClusterBoxes: det.rejectedBoxes,
                     rejectedClusters: det.rejectedClusters,
                     hangingMarkBoxes: det.hangingMarks.isEmpty ? nil : det.hangingMarks,
-                    destinationOrigin: destOrigin,
-                    canvasSize: canvasSize,
+                    destinationOrigin: placedOrigin,
+                    canvasSize: pageCanvas,
                     verticalAnchorEdge: anchorEdge,
-                    proposedCanvasSize: isOutlier ? (outlierCanvasSizes[page.pageIndex] ?? page.pageSize) : nil
+                    proposedCanvasSize: isOutlier ? (outlierCanvasSizes[page.pageIndex] ?? page.pageSize) : nil,
+                    ownCanvasReason: ownCanvasReason
                 )
             )
         }

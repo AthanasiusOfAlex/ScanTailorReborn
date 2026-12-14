@@ -227,6 +227,7 @@ The end-of-run summary and `inspect --pages` end with "Pages to check": pages wh
 | Message starts with | What it means | What to do |
 | :--- | :--- | :--- |
 | `box N in wide`, `box N in tall` (typical M) | The box is over 8 % larger than the book's typical one: a gutter shadow or scan-edge ink was taken in, or the page holds more (side notes, a table, a line or caption wider than the block, which the width trim keeps). | Look at the overlay; set `contentBox.rect` if the box is wrong. |
+| `box larger than the book's page` | The box did not fit the book's page, so the page got a page of its own: the box plus the book's margins, at the body's scale. Nothing is cut, but the page is larger than its neighbours. | Look at the overlay; if the box holds junk beside the print, set `contentBox.rect`. |
 | `box touches the top edge of the scan` | Scan-edge ink was probably taken in, or the print runs off the scan. | Same. |
 | `registration:` followed by `ambiguousTop`, `lowConfidence`, `shiftTooLarge` or `sinkage` | The page could not be lined up with its neighbours. `sinkage` is normal on a chapter opening. | Check the header and the first lines; set `contentBox` or `offset` if they are off. |
 | `header could not be moved into line (clamped)` | The aligned position would run off the page, so the block stopped at the edge. | Check that the header is where the book puts it. |

@@ -41,6 +41,7 @@ Pages worth checking: those marked `LOW-CONF(term)` (`term` names the weakest of
 
 "Pages to check" messages, and what to do:
 - `box N in wide/tall`, `box touches the top edge`: gutter shadow or scan-edge ink may be in the box, or the page holds print wider than the block (a long line, a caption, marginal numbers: the width trim keeps text). Look at the overlay; set `contentBox.rect` if the box holds junk.
+- `box larger than the book's page`: the box did not fit, so the page got a larger page of its own; nothing is cut. Check that the box holds only print; set `contentBox.rect` if it takes in junk.
 - `registration: ...`, `header could not be moved into line (clamped)`: the page is not lined up with its neighbours (`sinkage` is normal on a chapter opening). Check the header and first lines.
 - `the page is drawn blank, but ... ink was found`, `ink left out of the box`, `box was trimmed to the book's text width`, `erased inside the box`, `gutter cut removed ink`, `desk mask removed N %`: print may be lost. Look at the overlay. The suggested entry with the widened box takes the left-out ink in; check it before using it. A line `Recurring marks not drawn (taken for stamps)` is not a page: if one of those marks is print (a running header at the same place on every page of a born-digital PDF), set `contentBox` on those pages.
 - `box overflows the canvas`, `text block touches the ... edge`, `mark at a line end falls off the page`: the box or a mark meets the page edge. Check the margin; reduce the box or enlarge the page.

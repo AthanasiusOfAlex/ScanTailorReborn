@@ -24,7 +24,7 @@ Phone photos wrapped by tools such as `img2pdf` declare 72 DPI. A 4032 px photo 
   Typography with a median confidence below 0.55, such as a sparse display cover, is rejected.
 - **Precedence:** `--input-dpi`, then `--page-size`, then `--content-box-size`, then automatic calibration.
 - **Anti-billboard clamp:** when typography is missing or unreliable, the page is clamped with its aspect kept, to at most 11.5 × 14 in (portrait) or 22 × 14 in (landscape). The manifest then sets `physicalScaleAmbiguous: true` when the result is still taller than 14 in. An agent seeing that flag should ask the user for a trim size.
-- **Outliers** share the body's clamp factor, so a cover keeps its size relative to the book, and are capped on their own only if still too big. Explicit size options skip the clamp.
+- **Outliers** share the body's clamp factor, so a cover keeps its size relative to the book, and are capped on their own only if still too big. A page whose box got a canvas of its own (§13) shares the factor too and is not capped. Explicit size options skip the clamp.
 - **Sizes** (`PhysicalSizeSpec`): units are `in`, `mm`, `cm`, `pt` and `px`. Presets: octavo, trade-paperback, royal-octavo, crown-octavo, demy-octavo, duodecimo, mass-market, quarto, folio, a4, a5, a6, b5, jis-b5, letter, legal and executive. JSON accepts either an object or a short string such as `"a5"` or `"4.5x7.5in"`.
 
 ## 2. Perspective rectification
@@ -249,6 +249,7 @@ A page is flagged below 0.75 (`lowConfidenceThreshold`). `inspect --pages` names
 **Pages to check** (`ScanTailorCLI.reviewFindings`, run after the pipeline from the manifest). A page is listed for its box, for its registration, or by the loss guard.
 
 - Box: wider or taller than 1.08 times the median box of the book; a box that starts within 0.05 in of the top of the scan. Not for a page with a manual box.
+- Own page: a box larger than the book's page, which got a page of its own (§13, `ownCanvasReason`). Nothing is lost, so it has no loss kind; the message asks to check that the box holds only print.
 - Registration: `ambiguousTop`, `lowConfidence`, `shiftTooLarge` or `sinkage` on a page placed by box top or preserved, and `clamped`, on a book with at least three header pages.
 - Loss guard: nine kinds, reported in `lossKinds`. Sizes are in units of the body's core height `c` (the height of a lower-case letter, from the running-header model; 0.06 in if it is missing or outside 0.03 to 0.12 in).
 
@@ -342,6 +343,12 @@ With it, Simpson 1968 lays out all 16 pages at 0.50/0.50/0.25/0.25 in.
 **`MarginHarmonizer.harmonizeBook`** ([`MarginHarmonizer.swift`](../Sources/ScanTailorCore/Layout/MarginHarmonizer.swift)) applies the layout rules listed in the README.
 
 - **Canvas.** The canvas is the canonical text block plus the margins: 0.25 in top and bottom and 0.5 in left and right by default (`--margins`). It is not the scanned paper size.
+- **A box larger than the canvas.** A page that is not an outlier and whose box is wider or taller than the canvas gets a canvas of its own, so the box is never cut at the canvas edge. In each axis where the box does not fit, the canvas is the box plus the book's margins on that axis (top and bottom; the side's left and right), and the box sits at the leading margin. In an axis where it fits, size and placement are as for any page. The plan's `canvasSize` holds the larger size and `ownCanvasReason` is `boxLargerThanCanvas`; `proposedCanvasSize` stays empty, as the page is not an outlier.
+  - The book's canvas, frame and sizes in the manifest and the summary do not change.
+  - The PDF page keeps the body's scale: it takes the book's anti-billboard factor (§1) and is not capped on its own, so its type is the size of the body's.
+  - Vertical registration (§14) clamps to the page's own canvas, so it cannot push the box off it.
+  - With `--page-size` the shared canvas is kept, as the user asked for that size; the box is then cut and "Pages to check" reports it (`overflow`).
+  - Before this, such a box was put at the top of the canvas and its foot was cut off: the last 0.6 to 1.3 in of footnotes on seven pages of one sample, and 12 pages of another.
 - **Canonical frame.** Its size is the largest box in the densest size cluster (`largestInMainCluster`, a 2 % window), so boxes swollen by gutter or edge noise do not inflate it. IQR and median filtering run first. `--content-box-size` and `--page-size` fix the frame or canvas instead.
 - **Inner and outer margins** widen the canvas, but pages are not shifted toward the spine.
 - **Tiers.** Every page is centered left to right. The tier sets the vertical position:

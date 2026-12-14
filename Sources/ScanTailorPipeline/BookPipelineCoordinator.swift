@@ -2113,7 +2113,13 @@ public struct BookPipelineCoordinator: Sendable {
             let outputHeightPixels = renderedBitmap?.height ?? max(1, shouldDownsample2x ? plan.canvasSize.height / 2 : plan.canvasSize.height)
             var pageWidthPoints = Double(outputWidthPixels) * 72.0 / Double(configuration.outputDPI)
             var pageHeightPoints = Double(outputHeightPixels) * 72.0 / Double(configuration.outputDPI)
-            if isolatedCanvas {
+            if plan.ownCanvasReason != nil {
+                // A page whose box did not fit the book's canvas has a canvas of its own, the book's grown by the
+                // overflow. It keeps the body's scale, so its type is the size of the body's, and is not capped on
+                // its own; its size does not become the book's clamped size.
+                pageWidthPoints *= canonicalClampScale
+                pageHeightPoints *= canonicalClampScale
+            } else if isolatedCanvas {
                 pageWidthPoints *= canonicalClampScale
                 pageHeightPoints *= canonicalClampScale
                 if !hasExplicitDimensionOverride {
