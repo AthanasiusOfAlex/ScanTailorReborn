@@ -73,10 +73,14 @@ public struct ContentBoxDetector: Sendable {
         public let exactBounds: Rect2I
         /// Number of original black foreground pixels inside `exactBounds` belonging to this cluster.
         public let foregroundPixels: Int
+        /// Ink of the cluster's largest connected component (`nil` in results written before it was recorded).
+        /// In text no glyph holds much of its line or paragraph; a rim, a crease or a smudge is one component.
+        public let largestComponentPixels: Int?
 
-        public init(exactBounds: Rect2I, foregroundPixels: Int) {
+        public init(exactBounds: Rect2I, foregroundPixels: Int, largestComponentPixels: Int? = nil) {
             self.exactBounds = exactBounds
             self.foregroundPixels = foregroundPixels
+            self.largestComponentPixels = largestComponentPixels
         }
     }
 
