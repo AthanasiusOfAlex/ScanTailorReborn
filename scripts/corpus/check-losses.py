@@ -1,7 +1,8 @@
 #!/opt/homebrew/bin/python3.14
 """check-losses.py: turn the confirmed losses of printed content of v1.1.0 into pass/fail on a run of the CLI.
 
-  check-losses.py build-targets [--run v110] [--boxes Tests/Corpus/claim-boxes.s3.json] -o Tests/Corpus/confirmed-losses.v110.json
+  check-losses.py build-targets [--run v110] [--boxes Tests/Corpus/claim-boxes.s3.json]
+                       [--exclude Tests/Corpus/excluded-targets.v110.json] -o Tests/Corpus/confirmed-losses.v110.json
   check-losses.py check <run-id> [--variant default] [--baseline <check result>] [--only-cause B1] [--samples a,b]
                        [--targets <list>] [--dir <variant dir> --sample <book> --cache <cache dir>] [-o <result>]
   check-losses.py page-ink <run-id> [--against v110] [--samples a,b]
@@ -14,6 +15,8 @@ v110 are written under runs/fix/baseline-v110/, never under runs/v110/.
 Targets of a loss come from the claim boxes of the review (runs/v110/review/*/claims-*.json) or, where a record of
 the supplementary box file names the entry and page, from its boxes (cleaned px): a 'box' check up to 60 targets,
 a 'region' check above (a strip of line ends, a foot of the page), which passes on ink rather than on every target.
+Targets that a look showed to be junk (gutter shadow, paper rim, desk) are listed with the reason in the exclusion
+file and dropped by exact box when the list is built.
 """
 import argparse, glob, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter, defaultdict
@@ -31,6 +34,7 @@ RUNS = os.path.join(CORPUS, 'runs')
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_TARGETS = os.path.join(REPO, 'Tests', 'Corpus', 'confirmed-losses.v110.json')
 DEFAULT_BOXES = os.path.join(REPO, 'Tests', 'Corpus', 'claim-boxes.s3.json')
+DEFAULT_EXCLUDE = os.path.join(REPO, 'Tests', 'Corpus', 'excluded-targets.v110.json')
 JOBS = 4
 LOST = 0.30            # a component is lost when under 30 % of its pixels are black on the output
 MIN_TARGET_PX = 12    # smaller lost components (dust, dither crumbs) never become targets
@@ -637,6 +641,15 @@ def cmd_build(a):
             if c.get('scan') and c.get('page') in pages and scan_label(man, pages[c['page']]) != c['scan']:
                 problems.append('entry %d: claim %s says %s, page %d is %s' % (e['index'], c['id'], c['scan'], c['page'],
                                                                               scan_label(man, pages[c['page']])))
+    # targets that are not print (gutter shadow, paper rim, desk), dropped by exact box
+    excl = defaultdict(list)
+    if a.exclude and os.path.exists(a.exclude):
+        X = json.load(open(a.exclude))
+        if X.get('run', run) != run:
+            sys.exit('%s holds exclusions of run %s, not %s' % (a.exclude, X.get('run'), run))
+        for x in X['records']:
+            excl[(x['entry'], x['page'])].append(x)
+    hit = set()
     out_entries = []
     for e in entries:
         r = res.get(e['sample'], {'checks': {}})
@@ -645,10 +658,31 @@ def cmd_build(a):
             rec = r['checks'].get('%d:%s' % (e['index'], n))
             if rec is None:
                 rec = dict(page=n, scan=None, side=None, method='manual', why='no run directory')
+            xs = excl.get((e['index'], n))
+            if xs and rec.get('method') == 'ink':
+                drop = {tuple(x['box'][:4]): j for j, x in enumerate(xs) if x['sample'] == e['sample']}
+                keep = []
+                for t in rec['targets']:
+                    j = drop.get(tuple(t[:4]))
+                    if j is None:
+                        keep.append(t)
+                    else:
+                        hit.add((e['index'], n, j))
+                if len(keep) < len(rec['targets']):
+                    rec = dict(rec, targets=keep, excluded=len(rec['targets']) - len(keep))
+                    if not keep:
+                        rec = {k: v for k, v in rec.items() if k not in ('targets', 'frame', 'mapping')}
+                        rec.update(method='manual', why='all targets excluded')
             checks.append(rec)
         ee = {k: v for k, v in e.items() if not k.startswith('_')}
         ee['checks'] = checks
         out_entries.append(ee)
+    for (i, n), xs in sorted(excl.items()):
+        if a.samples and xs[0]['sample'] not in set(a.samples.split(',')):
+            continue
+        for j, x in enumerate(xs):
+            if (i, n, j) not in hit:
+                problems.append('exclusions: entry %d page %d box %s matches no target' % (i, n, x['box'][:4]))
     controls = [c for s in samples if s in res for c in res[s]['controls']]
     notes = {s: res[s]['notes'] for s in samples if s in res and res[s]['notes']}
     doc = dict(version=1, run=run, variant='default', generated=time.strftime('%Y-%m-%d'),
@@ -680,6 +714,8 @@ def cmd_build(a):
     sel = Counter(c.get('selection') for e in out_entries for c in e['checks'] if c['method'] == 'ink')
     nt = sum(len(c['targets']) for e in out_entries for c in e['checks'] if c['method'] == 'ink')
     print('ink checks by selection: %s; %d targets' % (dict(sel), nt))
+    if excl:
+        print('excluded targets: %d of %d records from %s' % (len(hit), sum(len(v) for v in excl.values()), a.exclude))
     print('controls: %d (%d targets)' % (len(controls), sum(len(c['targets']) for x in controls for c in x['checks'])))
     for p in problems:
         print('note: ' + p)
@@ -1208,6 +1244,7 @@ def main():
     b.add_argument('-o', required=True)
     b.add_argument('--samples', help='only these samples (for trials; the list is then partial)')
     b.add_argument('--boxes', default=DEFAULT_BOXES, help='supplementary boxes (cleaned px) that replace the claim boxes of a page')
+    b.add_argument('--exclude', default=DEFAULT_EXCLUDE, help='targets that are not print, dropped by exact box (entry, page, box, why)')
     c = sub.add_parser('check')
     c.add_argument('run', nargs='?')
     c.add_argument('--variant', default='default')
