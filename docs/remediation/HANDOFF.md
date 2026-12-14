@@ -625,10 +625,12 @@ the controls as the target.
 5. `Agent` with `isolation: worktree` cut the worktree from `main`, not from the branch: say in the brief which
    commit to start from. Give incremental work as `git diff` against the index.
 
-### Session 3 (2026-12-14, in progress): fixes 3 and 4, A4, the width trim, the canvas
+### Session 3 (2026-12-14 to 15): fixes 3 and 4, A4, the width trim, the canvas
 
-**State when this note was written (23:55):** the design is done and three Opus 5.5 · high agents are at work; no
-ring has run yet. Preparatory commit `9b2f7d0` (`Cluster.largestComponentPixels`, declared and not yet filled).
+**Commits on the branch, in order:** `9b2f7d0` (the field `Cluster.largestComponentPixels`), `05880b9` (A4),
+`6f3efa3` (corpus: targets for the manual checks), `3201c25` (fix 3), `6a045d9` (fix 4), `cb816d8` (a speck that
+meets a line's box hangs with it), `2ad5b9c` (the width trim), `37b54ee` (the canvas of its own), `88735c7` (a
+drawn mark stays under an erased rectangle), `1bd857a` (the review's points). Fast tests green (352).
 
 **The design, from the manifests of `fix-s2` and `fix-s1b`** (the arbiter's queries; no image was needed):
 
@@ -659,3 +661,56 @@ ring has run yet. Preparatory commit `9b2f7d0` (`Cluster.largestComponentPixels`
 - **The canvas.** A box larger than the book's canvas gets a canvas of its own in the axis that does not fit (box
   plus margins), `ownCanvasReason` in the plan, and a line in "Pages to check". An explicit `--page-size` keeps
   the shared canvas.
+
+**The harness first.** 39 manual checks of C1, A1, A4 and C3 (belmans.1979, singer.1994) became ink checks
+(C1 17, A1 12, A4 1, C3 9), from claim boxes drawn around the lost print (`Tests/Corpus/claim-boxes.s3.json`). A
+box that selects more than 60 lost components is a region check (cap 1,000; it passes when the recovered targets
+hold 90 % of the ink and are 80 % of the targets). On v110 all 39 fail and the 262 older checks are unchanged;
+the proof runs of the report pass where they should (flannery nudge p5, miranda nudge p4, vermeersch box p18).
+Still manual: belmans.1979 p27 (C3: nothing is lost on the cleaned page), simpson.1968 p11 and p14 (entry 112)
+and the last 15 lines of p14 (111: the ink is not on the cleaned page), vermeersch.1932 p14 (letters shaved, no
+component lost). The baseline result is `<lib>/runs/fix/baseline-v110/check-losses.json` (the one before:
+`check-losses.before-s3.json`).
+
+**How it was built.** Two Opus 5.5 · high implementers, test first, from the arbiter's written spec: pass 1 (A4,
+fix 3, fix 4) in the main checkout, pass 2 and placement (the trim, the canvas, the review line) in a worktree
+cut from `9b2f7d0`; the commits of the second were cherry-picked without conflict. What they changed against
+the spec, on corpus evidence: rule B got rule A's 0.75 in limit at the foot (a folio kept by A drew the
+1,378 px stamp of vasquez.1614 in with it); a forced tier does not stop the canvas of its own; the anti-billboard
+clamp scaled a page with its own canvas on its own (fixed: it takes the body's factor). The arbiter added the
+render change (`88735c7`): the rectangle of a trimmed paper-corner rim covered half a text block of
+belmans.1979 and long.2015, and the specks in it went undrawn.
+
+**Independent review** (Opus 5.5 · high, read-only, given the diff and the commit messages). Acted on
+(`1bd857a`): pass 2 dropped the hanging marks that only meet a line's box; rule C chained from rule to rule;
+the render restored every drawn rejected cluster, also a tall `gutterStrip` one over a crease (now specks and
+lone glyphs only); the `gutter` kind counted clusters inside the box, which are drawn (now only those that
+stick out; the message reads "N pieces of ink the height of a text line left out of the box in the gutter
+strip"). Left, by decision: with `--content-box-size` and no `--page-size` every oversized page gets its own
+canvas (the pages then differ in size; documented). Left, open: (a) a crease in dashes under 0.3 in or shadow
+speckle within the closing brick of the line starts joins the lines, the box grows into the strip and nothing
+warns; (b) on a camera page a fragment at least 0.06 in long that met a line's box only by its bounding box (a
+broken descender under the last line) is now `deskResidue` and erased; (c) memory of
+`extractComponentsWithMasks` on a very large closed region (not seen: simpson.1968 ran in 66 s as before).
+
+**Result (run `fix-s3`, rings 1 to 3, the binary of `88735c7`; `1bd857a` is not yet in a ring).** All 30 runs
+succeed. Nothing is worse than the baseline; the four controls pass and no control page is newly flagged
+(flannery.1993 p6 moved by 4 px, the only layout change on a control). Ring 1: the probes keep 118, 117, 121 and
+1 items (v110: 89, 89, 25, 1; `fix-s2`: 97, 96, 25, 1), none worse; the gutter ladder is whole from 0.2 in.
+Loss checks, pages passing / failing / manual:
+
+| Cause | Ring 2 | Ring 3 | Still failing |
+|---|---|---|---|
+| A1 | 9 / 2 / 0 | 3 / 3 / 0 | pellegrino.1988 p30, torrell.2015 p4 (camera gap, session 6); pilsner.2006 p15, p16 (session 4); keenan.1993 p5 |
+| A4 | 1 / 0 / 0 | – | – |
+| C1 | 8 / 4 / 1 | 19 / 11 / 2 | vermeersch.1932 p4, p12, p16; torrell.2015 p7; simpson.1968 p5, 6, 7, 9, 10, 12, 16 |
+| C3 (canvas) | 7 / 1 / 31 | 2 / 0 / 0 | pellegrino.1988 p19 (session 6) |
+| B1 | 55 / 2 / 0 | 19 / 2 / 0 | as before: belmans.1979 p27, liguori.1905 p2, anscombe.1963 p9, p11 |
+
+Flags of ring 2 against `fix-s2`: 6 new, 12 cleared; low confidence unchanged. `warned.py`: of the pages silent
+in v1.1.0 and still open, 5 stay silent (lugo.1893 p8; long.2015 p1, p6; vermeersch.1932 p5; hofstadter.1970 p6,
+all known); **vermeersch.1932 p4 (C1) lost its flag and still fails**. Share of ink kept inside the box dropped
+on torrell.2015 p4 (0.990 to 0.976) and p5, simpson.1968 p3 (0.984 to 0.971) and vasquez.1614 p14 (0.890 to
+0.798; the box grew 44 px at the foot). Whole books moved because their common frame changed: flannery.2001,
+vermeersch.1932, vasquez.1631, long.2015, belmans.1979, hofstadter.1970, torrell.2015, vasquez.1614,
+keenan.1993, simpson.1968 (every page), pellegrino.1988 (12 pages).
