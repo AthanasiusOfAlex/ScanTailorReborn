@@ -182,6 +182,13 @@ public struct MarginHarmonizer: Sendable {
         public var retainedClusterBoxes: [Rect2I]
         /// Rejected noise cluster boxes in source page coordinates (including any Pass 2 trimmed smudges).
         public let rejectedClusterBoxes: [Rect2I]
+        /// The rejected clusters with the rule that left each out (`nil` for plans written before reasons existed).
+        /// ``MarginHarmonizer/renderPage(from:plan:)`` erases inside the content box only those whose reason is
+        /// ``ContentBoxDetector/RejectionReason/erasedInsideBox``.
+        public var rejectedClusters: [ContentBoxDetector.RejectedCluster]?
+        /// Marks at a line end outside the content box, in source page coordinates, drawn where they stand
+        /// relative to the box (`nil` when the page has none, and for a box set by hand).
+        public var hangingMarkBoxes: [Rect2I]?
         /// Target destination origin `(x, y)` on the canonical output canvas where `sourceContentBox.origin` is placed.
         public var destinationOrigin: Point2I
         /// Target canonical output canvas dimensions in pixels (at `dpi`, typically 600 DPI).
@@ -205,11 +212,15 @@ public struct MarginHarmonizer: Sendable {
             sourceContentBox: Rect2I?,
             retainedClusterBoxes: [Rect2I],
             rejectedClusterBoxes: [Rect2I],
+            rejectedClusters: [ContentBoxDetector.RejectedCluster]? = nil,
+            hangingMarkBoxes: [Rect2I]? = nil,
             destinationOrigin: Point2I,
             canvasSize: Size2I,
             verticalAnchorEdge: VerticalAnchorEdge? = nil,
             proposedCanvasSize: Size2I? = nil
         ) {
+            self.rejectedClusters = rejectedClusters
+            self.hangingMarkBoxes = hangingMarkBoxes
             self.verticalAnchorEdge = verticalAnchorEdge
             self.proposedCanvasSize = proposedCanvasSize
             self.pageIndex = pageIndex
@@ -360,7 +371,8 @@ public struct MarginHarmonizer: Sendable {
             let refined = outlierSet.contains(page.pageIndex) ? page.detection : detector.refineWithCanonicalWidthPrior(
                 page.detection,
                 canonicalWidth: priorCanonicalWidth,
-                maxWidthExcessFraction: configuration.pass2OutlierWidthExcessFraction
+                maxWidthExcessFraction: configuration.pass2OutlierWidthExcessFraction,
+                dpi: page.dpi
             )
             let trimmed = (refined.contentBox != page.detection.contentBox)
             refinedDetections.append(refined)
@@ -514,6 +526,7 @@ public struct MarginHarmonizer: Sendable {
                         sourceContentBox: nil,
                         retainedClusterBoxes: [],
                         rejectedClusterBoxes: det.rejectedBoxes,
+                        rejectedClusters: det.rejectedClusters,
                         destinationOrigin: Point2I(x: targetFrame.minX, y: targetFrame.minY),
                         canvasSize: canvasSize,
                         proposedCanvasSize: outlierSet.contains(page.pageIndex)
@@ -609,6 +622,8 @@ public struct MarginHarmonizer: Sendable {
                     sourceContentBox: box,
                     retainedClusterBoxes: det.retainedClusters.map(\.exactBounds),
                     rejectedClusterBoxes: det.rejectedBoxes,
+                    rejectedClusters: det.rejectedClusters,
+                    hangingMarkBoxes: det.hangingMarks.isEmpty ? nil : det.hangingMarks,
                     destinationOrigin: destOrigin,
                     canvasSize: canvasSize,
                     verticalAnchorEdge: anchorEdge,
@@ -627,9 +642,14 @@ public struct MarginHarmonizer: Sendable {
 
     /// Renders a cleaned & harmonized 600 DPI `BinaryBitmap` on the canonical canvas according to `plan`.
     ///
-    /// Only foreground pixels inside `plan.retainedClusterBoxes` (or `plan.sourceContentBox` when
-    /// cluster boxes are empty) are copied to their harmonized position on the pure-white output canvas,
-    /// guaranteeing that rejected margin noise and Pass 2 trimmed smudges are completely erased.
+    /// Outside `plan.sourceContentBox` only `plan.hangingMarkBoxes` are drawn (marks at a line end, where they stand
+    /// relative to the box). Inside it the page is copied whole, and then only the rejected clusters whose reason is
+    /// ``ContentBoxDetector/RejectionReason/erasedInsideBox`` (identified as not print: a crease sliver, leaf
+    /// edges, line art, a border line, a smudge, an edge texture; or larger than a speck and misplaced) are
+    /// erased, except where a retained cluster's rectangle covers them. A cluster that was
+    /// merely too small or too isolated to set the box (a full stop after a footnote figure, a quotation mark, the
+    /// dot of an i) is drawn: what sets the box and what is drawn inside it are two questions. A plan without
+    /// reasons erases nothing inside the box.
     public func renderPage(
         from sourceBitmap: borrowing BinaryBitmap,
         plan: PageLayoutPlan
@@ -642,19 +662,37 @@ public struct MarginHarmonizer: Sendable {
             return canvas
         }
 
-        if !plan.retainedClusterBoxes.isEmpty {
-            for clusterBox in plan.retainedClusterBoxes {
-                guard let clampedCluster = clusterBox.clamped(to: contentBox) else { continue }
-                let patch = sourceBitmap.cropped(to: clampedCluster)
-                let destPt = Point2I(
-                    x: plan.destinationOrigin.x + (clampedCluster.minX - contentBox.minX),
-                    y: plan.destinationOrigin.y + (clampedCluster.minY - contentBox.minY)
-                )
-                canvas.blit(from: patch, at: destPt, blendMode: .or)
+        func destination(of rect: Rect2I) -> Point2I {
+            Point2I(
+                x: plan.destinationOrigin.x + (rect.minX - contentBox.minX),
+                y: plan.destinationOrigin.y + (rect.minY - contentBox.minY)
+            )
+        }
+
+        canvas.blit(from: sourceBitmap.cropped(to: contentBox), at: plan.destinationOrigin, blendMode: .replace)
+
+        let erased = (plan.rejectedClusters ?? [])
+            .filter(\.reason.erasedInsideBox)
+            .compactMap { $0.box.clamped(to: contentBox) }
+        for box in erased {
+            canvas.blit(
+                from: BinaryBitmap(width: box.width, height: box.height, initialBlack: false),
+                at: destination(of: box), blendMode: .replace
+            )
+        }
+        // Where a retained cluster's rectangle crosses an erased one, the page stands as the cluster stands.
+        for clusterBox in plan.retainedClusterBoxes {
+            guard let cluster = clusterBox.clamped(to: contentBox) else { continue }
+            for box in erased {
+                guard let shared = cluster.intersection(box), !shared.isEmpty else { continue }
+                canvas.blit(from: sourceBitmap.cropped(to: shared), at: destination(of: shared), blendMode: .or)
             }
-        } else {
-            let patch = sourceBitmap.cropped(to: contentBox)
-            canvas.blit(from: patch, at: plan.destinationOrigin, blendMode: .replace)
+        }
+
+        let page = Rect2I(x: 0, y: 0, width: sourceBitmap.width, height: sourceBitmap.height)
+        for markBox in plan.hangingMarkBoxes ?? [] {
+            guard let mark = markBox.clamped(to: page) else { continue }
+            canvas.blit(from: sourceBitmap.cropped(to: mark), at: destination(of: mark), blendMode: .or)
         }
 
         return canvas

@@ -218,7 +218,7 @@ scantailor-reborn-cli process book.pdf --stop-after layout --diagnostics-dir d/ 
 scantailor-reborn-cli process book.pdf -o book-clean.pdf --apply-manifest adjustments.json
 ```
 
-Pages with low confidence also get PNG overlays in the diagnostics folder: green is the main text box, blue retained headers and side clusters, red rejected noise, magenta traced text lines.
+Pages with low confidence also get PNG overlays in the diagnostics folder: green is the main text box, blue retained headers and side clusters, red the clusters that did not set the box, magenta traced text lines. A red cluster outside the box is not on the page. Inside the box a speck (a full stop, a quotation mark) is drawn; a larger red cluster is not; the manifest gives the reason of each (`layoutPlan.rejectedClusters`).
 
 ### Adjustments file
 

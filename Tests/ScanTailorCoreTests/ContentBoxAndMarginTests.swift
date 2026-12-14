@@ -57,7 +57,8 @@ struct ContentBoxAndMarginTests {
         }
         let result = ContentBoxDetector().detect(in: bitmap, dpi: 600)
         #expect(result.contentBox == clean)
-        #expect(result.rejectedBoxes.count >= 5)
+        // The speck beside a line (0.2 in from its end) is taken for hanging punctuation: drawn, outside the box.
+        #expect(result.rejectedBoxes.count + result.hangingMarks.count >= 5)
 
         // A real page number (several glyphs) in the same place is still rescued.
         fillTextBlock(&bitmap, rect: Rect2I(x: 580, y: 1540, width: 40, height: 22))

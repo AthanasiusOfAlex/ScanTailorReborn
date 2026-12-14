@@ -240,3 +240,12 @@ Phases 4–7 took the pipeline from flatbed scans to smartphone photographs of b
 - Cached scans from earlier versions are not reused.
 - Skill: new section on smoothing, resolution and dither; `disableDescreen` and `binarizeDPI` added to the adjustments keys.
 
+## 9. Unreleased: remedies for the findings of the v1.1.0 stress test
+
+The findings are in [docs/testing/FINDINGS.md](docs/testing/FINDINGS.md); the plan and its state in [docs/remediation/HANDOFF.md](docs/remediation/HANDOFF.md).
+
+- **Fixed: small marks inside the text block were erased** (finding B1: 73 pages of the test corpus, 53 of them without any warning). A full stop after a footnote figure at the end of a line, a quotation mark standing between spaces, a comma, a dot of an i or a dot leader was lost when it stood farther from its line than the detector's closing brick reaches (0.107 in): it was rejected as a speck, and the page was drawn only from the rectangles of the retained clusters. Now the content box is drawn whole, and inside it only the rejected clusters larger than a speck, and what a rule has identified as not print, are erased (a crease sliver, leaf edges, line art on a camera page, a border line, a margin smudge, a pass-2 trim, an edge texture behind a column gap, desk residue in the margins of a camera page).
+- **New: marks at a line end are kept.** A speck outside the content box, level with a line and within 0.2 in of its end, is drawn where it stands (hanging punctuation, a stop after a footnote figure at the end of the longest line). It does not widen the box, so the layout of the page is unchanged.
+- **Manifest:** `layoutPlan.rejectedClusters` lists every rejected cluster with the `reason` it was rejected for; `layoutPlan.hangingMarkBoxes` lists the marks at line ends. `rejectedClusterBoxes` is unchanged.
+- **Pages can show more dust than before:** a speck inside the content box, or beside a line end, that survived the cleaner is now drawn, because by its size alone it cannot be told from punctuation.
+- Development: the corpus harness (`scripts/corpus/`: `ring.sh`, `check-losses.py`, `probe-diff.py`, `flags-diff.py`) and the list of known losses (`Tests/Corpus/confirmed-losses.v110.json`); see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

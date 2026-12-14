@@ -131,7 +131,10 @@ public enum TextBlockScaleNormalizer {
                     foregroundPixels: max(1, Int((Double($0.foregroundPixels) * area).rounded()))
                 )
             },
-            rejectedBoxes: detection.rejectedBoxes.map { scaled($0, by: scale, within: bounds) },
+            rejectedClusters: detection.rejectedClusters.map {
+                ContentBoxDetector.RejectedCluster(box: scaled($0.box, by: scale, within: bounds), reason: $0.reason)
+            },
+            hangingMarks: detection.hangingMarks.map { scaled($0, by: scale, within: bounds) },
             confidence: detection.confidence
         )
     }

@@ -80,6 +80,87 @@ public struct ContentBoxDetector: Sendable {
         }
     }
 
+    /// Why a cluster was left out of the content box.
+    ///
+    /// Two questions are kept apart: what sets the content box, and what is drawn inside it. A reason that
+    /// ``identifiesNonPrint`` names a rule that recognized the cluster as something other than print; only such a
+    /// cluster is erased where it lies inside the content box. The other reasons say that the cluster was too
+    /// small or too far away to set the box, which is no evidence that it is not print: a full stop after a
+    /// footnote figure is a speck by its size.
+    public enum RejectionReason: String, Sendable, Equatable, Codable, CaseIterable {
+        /// Ink in the strip along the cut of a split scan, blanked before clustering.
+        case gutterStrip
+        /// A tall, thin sliver hugging the cut of a split scan: the crease of the spine.
+        case creaseSliver
+        /// Thin line art on a camera page (the paper's rim, outline curves of the page stack).
+        case lineArt
+        /// A band of leaf edges seen past the page's outer edge.
+        case edgeStack
+        /// A tall, thin line along the left or right edge of the scan.
+        case borderLine
+        /// A small cluster far out in a side margin, taken for a smudge.
+        case marginOutlier
+        /// Trimmed in pass 2 because it made the box wider than the book's text block.
+        case widthTrim
+        /// Smaller than a glyph (its longer side under 0.06 in).
+        case speck
+        /// Lies in the outer edge strip of the scan and does not reach the interior.
+        case outerEdge
+        /// Outside the body and not placed like a running header, footer or page number.
+        case notHeaderOrFooter
+        /// On a camera page (strict margins): a cluster outside the body block that does not pass as a running
+        /// header, footer or page number. The margins of a photo hold desk residue, the paper's own edge and
+        /// gutter streaks, so there the failed test is taken as identification.
+        case deskResidue
+        /// A column group cut off from the text by an empty gap and carrying little ink: taken for an edge texture
+        /// (leaf edges, a gutter shadow, a stamp down the margin). The same rule drops side notes (finding A3).
+        case isolatedColumn
+        /// The page was laid out as a blank page; nothing of it is drawn.
+        case blankPage
+        /// No reason was recorded (results written before reasons existed).
+        case unspecified
+
+        /// Whether the reason names a rule that recognized the cluster as not print (a crease, leaf edges, line
+        /// art, a border line, a smudge, an edge texture behind a gap). Being small, near the scan's edge or unlike
+        /// a header is not such a rule.
+        public var identifiesNonPrint: Bool {
+            switch self {
+            case .creaseSliver, .lineArt, .edgeStack, .borderLine, .marginOutlier, .widthTrim, .isolatedColumn,
+                 .deskResidue: true
+            case .gutterStrip, .speck, .outerEdge, .notHeaderOrFooter, .blankPage, .unspecified: false
+            }
+        }
+
+        /// Whether a cluster rejected for this reason is erased where it lies inside the content box: every cluster
+        /// identified as not print, and for now also the clusters larger than a speck that are merely misplaced
+        /// (``outerEdge``, ``notHeaderOrFooter``). Drawn, these brought download stamps back onto the page (a
+        /// vertical stamp down the margin, slivers of a stamp at the foot); the print among them (a folio, a
+        /// marginal number) is decided by the rules for findings A1 to A3. What is left to draw is the speck: a
+        /// full stop, a quotation mark, the dot of an i.
+        public var erasedInsideBox: Bool {
+            identifiesNonPrint || self == .outerEdge || self == .notHeaderOrFooter
+        }
+
+        /// A reason this version does not know (a manifest written by a later one) reads as ``unspecified``.
+        public init(from decoder: any Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = RejectionReason(rawValue: raw) ?? .unspecified
+        }
+    }
+
+    /// A cluster left out of the content box, with the reason.
+    public struct RejectedCluster: Sendable, Equatable, Codable {
+        /// Bounding box of the cluster's ink in page coordinates.
+        public let box: Rect2I
+        /// The rule that left it out.
+        public let reason: RejectionReason
+
+        public init(box: Rect2I, reason: RejectionReason) {
+            self.box = box
+            self.reason = reason
+        }
+    }
+
     /// Result of Pass 1 or Pass 2 content box detection on a single page.
     public struct DetectionResult: Sendable, Equatable, Codable {
         /// Total content bounding box enclosing body text, running headers, footers, and page numbers (`nil` if blank).
@@ -88,8 +169,13 @@ public struct ContentBoxDetector: Sendable {
         public let mainBodyBox: Rect2I?
         /// Retained content clusters (each with exact foreground bounds and pixel count).
         public let retainedClusters: [Cluster]
-        /// Rejected margin noise / smudge bounding boxes (for diagnostic overlays).
-        public let rejectedBoxes: [Rect2I]
+        /// Every cluster left out of the content box, with the rule that left it out.
+        public let rejectedClusters: [RejectedCluster]
+        /// Bounding boxes of ``rejectedClusters``, in the same order (for diagnostic overlays).
+        public var rejectedBoxes: [Rect2I] { rejectedClusters.map(\.box) }
+        /// Marks at a line end that lie outside the content box (hanging punctuation, a stop after a footnote
+        /// figure): they are drawn where they stand and do not set the box. In no other list.
+        public let hangingMarks: [Rect2I]
         /// Detection confidence in `[0, 1]`.
         public let confidence: Double
 
@@ -97,14 +183,64 @@ public struct ContentBoxDetector: Sendable {
             contentBox: Rect2I?,
             mainBodyBox: Rect2I?,
             retainedClusters: [Cluster],
-            rejectedBoxes: [Rect2I],
+            rejectedClusters: [RejectedCluster],
+            hangingMarks: [Rect2I] = [],
             confidence: Double
         ) {
             self.contentBox = contentBox
             self.mainBodyBox = mainBodyBox
             self.retainedClusters = retainedClusters
-            self.rejectedBoxes = rejectedBoxes
+            self.rejectedClusters = rejectedClusters
+            self.hangingMarks = hangingMarks
             self.confidence = min(max(0.0, confidence), 1.0)
+        }
+
+        /// A result whose rejected boxes carry no reason (``RejectionReason/unspecified``).
+        public init(
+            contentBox: Rect2I?,
+            mainBodyBox: Rect2I?,
+            retainedClusters: [Cluster],
+            rejectedBoxes: [Rect2I],
+            confidence: Double
+        ) {
+            self.init(
+                contentBox: contentBox,
+                mainBodyBox: mainBodyBox,
+                retainedClusters: retainedClusters,
+                rejectedClusters: rejectedBoxes.map { RejectedCluster(box: $0, reason: .unspecified) },
+                confidence: confidence
+            )
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case contentBox, mainBodyBox, retainedClusters, rejectedBoxes, rejectedClusters, hangingMarks, confidence
+        }
+
+        /// Reads results written before reasons existed: their `rejectedBoxes` become clusters without a reason.
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            let boxes = try container.decodeIfPresent([Rect2I].self, forKey: .rejectedBoxes) ?? []
+            self.init(
+                contentBox: try container.decodeIfPresent(Rect2I.self, forKey: .contentBox),
+                mainBodyBox: try container.decodeIfPresent(Rect2I.self, forKey: .mainBodyBox),
+                retainedClusters: try container.decode([Cluster].self, forKey: .retainedClusters),
+                rejectedClusters: try container.decodeIfPresent([RejectedCluster].self, forKey: .rejectedClusters)
+                    ?? boxes.map { RejectedCluster(box: $0, reason: .unspecified) },
+                hangingMarks: try container.decodeIfPresent([Rect2I].self, forKey: .hangingMarks) ?? [],
+                confidence: try container.decode(Double.self, forKey: .confidence)
+            )
+        }
+
+        /// Writes `rejectedBoxes` beside `rejectedClusters`, for readers that know only the boxes.
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encodeIfPresent(contentBox, forKey: .contentBox)
+            try container.encodeIfPresent(mainBodyBox, forKey: .mainBodyBox)
+            try container.encode(retainedClusters, forKey: .retainedClusters)
+            try container.encode(rejectedBoxes, forKey: .rejectedBoxes)
+            try container.encode(rejectedClusters, forKey: .rejectedClusters)
+            if !hangingMarks.isEmpty { try container.encode(hangingMarks, forKey: .hangingMarks) }
+            try container.encode(confidence, forKey: .confidence)
         }
 
         /// Whether every retained cluster is shorter than `maxHeightInches`: paper fibres, dust and specks, but
@@ -126,7 +262,8 @@ public struct ContentBoxDetector: Sendable {
                 contentBox: nil,
                 mainBodyBox: nil,
                 retainedClusters: [],
-                rejectedBoxes: rejectedBoxes + retainedClusters.map(\.exactBounds),
+                rejectedClusters: rejectedClusters
+                    + retainedClusters.map { RejectedCluster(box: $0.exactBounds, reason: .blankPage) },
                 confidence: 1.0
             )
         }
@@ -188,7 +325,7 @@ public struct ContentBoxDetector: Sendable {
         }
 
         var cleaned = initialCleaned
-        var splitEdgeRejectedBoxes: [Rect2I] = []
+        var splitEdgeRejected: [RejectedCluster] = []
 
         if splitExclusionWidth > 0 {
             let stripRect: Rect2I
@@ -211,7 +348,7 @@ public struct ContentBoxDetector: Sendable {
                         maxX: stripRect.minX + comp.boundingBox.maxX,
                         maxY: stripRect.minY + comp.boundingBox.maxY
                     )
-                    splitEdgeRejectedBoxes.append(box)
+                    splitEdgeRejected.append(RejectedCluster(box: box, reason: .gutterStrip))
                 }
 
                 for y in 0..<height {
@@ -246,7 +383,7 @@ public struct ContentBoxDetector: Sendable {
                     }
                     return true
                 }
-                splitEdgeRejectedBoxes.append(contentsOf: sliverBoxes)
+                splitEdgeRejected.append(contentsOf: sliverBoxes.map { RejectedCluster(box: $0, reason: .creaseSliver) })
             }
         }
 
@@ -278,7 +415,7 @@ public struct ContentBoxDetector: Sendable {
                 for x in band.minX..<band.maxX { cleaned[x, y] = false }
             }
         }
-        splitEdgeRejectedBoxes.append(contentsOf: edgeStackBoxes)
+        splitEdgeRejected.append(contentsOf: edgeStackBoxes.map { RejectedCluster(box: $0, reason: .edgeStack) })
 
         // Extract fine connected components from the cleaned bitmap so we can compute exact bounds
         // and exact foreground pixel counts inside each morphologically fused cluster.
@@ -288,7 +425,7 @@ public struct ContentBoxDetector: Sendable {
                 contentBox: nil,
                 mainBodyBox: nil,
                 retainedClusters: [],
-                rejectedBoxes: splitEdgeRejectedBoxes,
+                rejectedClusters: splitEdgeRejected,
                 confidence: 1.0
             )
         }
@@ -333,7 +470,7 @@ public struct ContentBoxDetector: Sendable {
                 contentBox: nil,
                 mainBodyBox: nil,
                 retainedClusters: [],
-                rejectedBoxes: splitEdgeRejectedBoxes,
+                rejectedClusters: splitEdgeRejected,
                 confidence: 1.0
             )
         }
@@ -360,6 +497,7 @@ public struct ContentBoxDetector: Sendable {
         // - Its bounding box intersects the safe interior region.
         var bodyCandidates: [Cluster] = []
         var peripheralOrSmall: [Cluster] = []
+        var borderLines: [Cluster] = []
 
         for cluster in allClusters {
             let box = cluster.exactBounds
@@ -377,6 +515,7 @@ public struct ContentBoxDetector: Sendable {
                 bodyCandidates.append(cluster)
             } else {
                 peripheralOrSmall.append(cluster)
+                if isTallThinBorderLine { borderLines.append(cluster) }
             }
         }
 
@@ -394,7 +533,11 @@ public struct ContentBoxDetector: Sendable {
                 contentBox: nil,
                 mainBodyBox: nil,
                 retainedClusters: [],
-                rejectedBoxes: splitEdgeRejectedBoxes + allClusters.map(\.exactBounds),
+                rejectedClusters: splitEdgeRejected + allClusters.map { cluster in
+                    let box = cluster.exactBounds
+                    let reason: RejectionReason = max(box.width, box.height) < minSpeckSpan ? .speck : .outerEdge
+                    return RejectedCluster(box: box, reason: reason)
+                },
                 confidence: 0.9
             )
         }
@@ -430,7 +573,7 @@ public struct ContentBoxDetector: Sendable {
         let horizTol = Int((Double(width) * configuration.headerFooterHorizontalToleranceFraction).rounded())
 
         var retainedBody: [Cluster] = []
-        var rejectedBoxes: [Rect2I] = splitEdgeRejectedBoxes
+        var rejected: [RejectedCluster] = splitEdgeRejected
         var marginCandidates = peripheralOrSmall
 
         for cluster in bodyCandidates {
@@ -460,7 +603,7 @@ public struct ContentBoxDetector: Sendable {
                 && box.width < width / 6
 
             if isSmallMarginOutlier {
-                rejectedBoxes.append(box)
+                rejected.append(RejectedCluster(box: box, reason: .marginOutlier))
             } else {
                 retainedBody.append(cluster)
             }
@@ -468,7 +611,7 @@ public struct ContentBoxDetector: Sendable {
 
         if retainedBody.isEmpty {
             retainedBody = bodyCandidates
-            rejectedBoxes = splitEdgeRejectedBoxes
+            rejected = splitEdgeRejected
             marginCandidates = peripheralOrSmall
         }
 
@@ -486,8 +629,11 @@ public struct ContentBoxDetector: Sendable {
         let strictVertGap = max(2 * brickH, Int((Double(mainBodyBox.height) * configuration.strictMarginGapFraction).rounded()))
         for cluster in marginCandidates {
             let box = cluster.exactBounds
+            let isBorderLine = borderLines.contains(cluster)
             guard interiorRect.intersection(box) != nil, max(box.width, box.height) >= minSpeckSpan else {
-                rejectedBoxes.append(box)
+                let reason: RejectionReason = isBorderLine ? .borderLine
+                    : (max(box.width, box.height) < minSpeckSpan ? .speck : .outerEdge)
+                rejected.append(RejectedCluster(box: box, reason: reason))
                 continue
             }
 
@@ -505,10 +651,12 @@ public struct ContentBoxDetector: Sendable {
             }
 
             let plausibleHeaderOrPageNumber: Bool
+            var sparseLineArt = false
             if strict {
                 // The page may sit anywhere in a camera slice, so "centered" means under the body, not the slice.
                 let area = max(1, box.width * box.height)
                 let isLineArt = cluster.foregroundPixels * 100 < area * 8 && (box.width >= 4 * brickW || box.height >= 4 * brickH)
+                sparseLineArt = isLineArt
                 let underBody = centerX >= mainBodyBox.minX && centerX <= mainBodyBox.maxX
                 // Headers, footers and page numbers are horizontal type; a tall sliver is a crease or an edge.
                 plausibleHeaderOrPageNumber = !isLineArt
@@ -525,7 +673,9 @@ public struct ContentBoxDetector: Sendable {
             if plausibleHeaderOrPageNumber {
                 retainedAll.append(cluster)
             } else {
-                rejectedBoxes.append(box)
+                let reason: RejectionReason = isBorderLine ? .borderLine
+                    : (sparseLineArt ? .lineArt : (strict ? .deskResidue : .notHeaderOrFooter))
+                rejected.append(RejectedCluster(box: box, reason: reason))
             }
         }
 
@@ -542,7 +692,7 @@ public struct ContentBoxDetector: Sendable {
             + Self.marginalGlyphColumn(spareGlyphs.filter { $0.exactBounds.minX >= mainBodyBox.maxX }, besideX: mainBodyBox.maxX, scale: scale)
         if !rescued.isEmpty {
             let rescuedBoxes = Set(rescued.map { [$0.exactBounds.minX, $0.exactBounds.minY, $0.exactBounds.maxX, $0.exactBounds.maxY] })
-            rejectedBoxes.removeAll { rescuedBoxes.contains([$0.minX, $0.minY, $0.maxX, $0.maxY]) }
+            rejected.removeAll { rescuedBoxes.contains([$0.box.minX, $0.box.minY, $0.box.maxX, $0.box.maxY]) }
             retainedAll += rescued
         }
 
@@ -568,7 +718,7 @@ public struct ContentBoxDetector: Sendable {
                 kept += Self.marginalGlyphColumn(dropped.filter { $0.exactBounds.minX >= keepRange.upperBound }, besideX: keepRange.upperBound, scale: scale)
                 if !kept.isEmpty && kept.count < retainedAll.count {
                     for cluster in retainedAll where !kept.contains(cluster) {
-                        rejectedBoxes.append(cluster.exactBounds)
+                        rejected.append(RejectedCluster(box: cluster.exactBounds, reason: .isolatedColumn))
                     }
                     retainedAll = kept
                     finalContentBox = kept[0].exactBounds
@@ -581,10 +731,27 @@ public struct ContentBoxDetector: Sendable {
             }
         }
 
+        // A mark at a line end hangs with its line. A full stop after a raised footnote figure, a closing quotation
+        // mark or a hanging hyphen can stand farther from the last letter than the closing brick reaches and is
+        // then a speck by its size. Outside the box, level with a retained cluster and within 0.2 in of its side,
+        // it is taken for that line's punctuation and is drawn where it stands, in the margin; it does not widen
+        // the box, so dust beside the text cannot move the page. (Specks inside the box need no rule: they are
+        // drawn.) The lines are retained clusters larger than a speck, so specks do not chain outwards.
+        let minHangPixels = max(4, minClusterPx / 4)
+        let lines = retainedAll.map(\.exactBounds)
+        var hangingMarks: [Rect2I] = []
+        for mark in allClusters where !retainedAll.contains(mark) {
+            let box = mark.exactBounds
+            guard max(box.width, box.height) < minSpeckSpan, mark.foregroundPixels >= minHangPixels,
+                  finalContentBox.intersection(box) != box else { continue }
+            if Self.hangs(box, from: lines, scale: scale) { hangingMarks.append(box) }
+        }
+        if !hangingMarks.isEmpty { rejected.removeAll { hangingMarks.contains($0.box) } }
+
         // Line art removed outside the content box is reported as rejected (rules removed inside it are not noise).
         for box in lineArt {
             let inside = box.intersection(finalContentBox).map { $0.width * $0.height } ?? 0
-            if inside * 2 < box.width * box.height { rejectedBoxes.append(box) }
+            if inside * 2 < box.width * box.height { rejected.append(RejectedCluster(box: box, reason: .lineArt)) }
         }
 
         let retainedMass = retainedAll.reduce(0) { $0 + $1.foregroundPixels }
@@ -601,9 +768,23 @@ public struct ContentBoxDetector: Sendable {
             contentBox: finalContentBox,
             mainBodyBox: mainBodyBox,
             retainedClusters: retainedAll,
-            rejectedBoxes: rejectedBoxes,
+            rejectedClusters: rejected,
+            hangingMarks: hangingMarks,
             confidence: confidence
         )
+    }
+
+    /// Whether a speck's box is level with one of `lines` (its centre within the line's rows) and within 0.2 in of
+    /// that line's left or right side. Lines smaller than a speck do not count.
+    static func hangs(_ box: Rect2I, from lines: [Rect2I], scale: Double) -> Bool {
+        let maxGap = max(8, Int((120.0 * scale).rounded()))
+        let minSpeckSpan = max(4, Int((36.0 * scale).rounded()))
+        let centerY = box.minY + box.height / 2
+        return lines.contains { line in
+            max(line.width, line.height) >= minSpeckSpan
+                && centerY >= line.minY && centerY < line.maxY
+                && max(line.minX - box.maxX, box.minX - line.maxX) <= maxGap
+        }
     }
 
     /// Full-height column bands holding a page-edge stack, at most one per outer side: the left third of a verso,
@@ -733,10 +914,13 @@ public struct ContentBoxDetector: Sendable {
     /// due to a stray margin smudge or thumb mark, finds the optimal horizontal band of width
     /// `allowedMaxWidth` that maximizes enclosed foreground pixel mass and trims clusters outside
     /// that band while preserving headers, footers, and page numbers inside it.
+    ///
+    /// A hanging mark stays only while a cluster it can hang from is still retained (`dpi` gives the reach).
     public func refineWithCanonicalWidthPrior(
         _ detection: DetectionResult,
         canonicalWidth: Int,
-        maxWidthExcessFraction: Double = 0.10
+        maxWidthExcessFraction: Double = 0.10,
+        dpi: Int = 600
     ) -> DetectionResult {
         guard canonicalWidth > 0,
               let currentBox = detection.contentBox,
@@ -784,10 +968,10 @@ public struct ContentBoxDetector: Sendable {
             return detection
         }
 
-        var newRejected = detection.rejectedBoxes
+        var newRejected = detection.rejectedClusters
         for c in detection.retainedClusters {
             if !bestRetained.contains(c) {
-                newRejected.append(c.exactBounds)
+                newRejected.append(RejectedCluster(box: c.exactBounds, reason: .widthTrim))
             }
         }
 
@@ -800,7 +984,10 @@ public struct ContentBoxDetector: Sendable {
             contentBox: newContentBox,
             mainBodyBox: newContentBox,
             retainedClusters: bestRetained,
-            rejectedBoxes: newRejected,
+            rejectedClusters: newRejected,
+            hangingMarks: detection.hangingMarks.filter {
+                Self.hangs($0, from: bestRetained.map(\.exactBounds), scale: Double(max(72, dpi)) / 600.0)
+            },
             confidence: detection.confidence
         )
     }

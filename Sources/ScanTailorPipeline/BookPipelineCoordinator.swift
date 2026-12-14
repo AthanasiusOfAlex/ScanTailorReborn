@@ -1743,7 +1743,7 @@ public struct BookPipelineCoordinator: Sendable {
                     contentBox: customBox,
                     mainBodyBox: customBox,
                     retainedClusters: [customCluster],
-                    rejectedBoxes: detection.rejectedBoxes,
+                    rejectedClusters: detection.rejectedClusters,
                     confidence: 1.0
                 )
             }
@@ -1865,7 +1865,8 @@ public struct BookPipelineCoordinator: Sendable {
             for i in overflowOnly {
                 let refined = contentDetector.refineWithCanonicalWidthPrior(
                     pass1Pages[i].detection, canonicalWidth: prior,
-                    maxWidthExcessFraction: harmonizer.configuration.pass2OutlierWidthExcessFraction)
+                    maxWidthExcessFraction: harmonizer.configuration.pass2OutlierWidthExcessFraction,
+                    dpi: configuration.processingDPI)
                 trimmedInputs[i].contentBox = refined.contentBox
             }
             if trimmedInputs != dimensionInputs { dimensionResult = classifier.classify(pages: trimmedInputs) }
@@ -1929,6 +1930,7 @@ public struct BookPipelineCoordinator: Sendable {
                 overriddenPlans[idx].wasOutlierTrimmed = false
                 overriddenPlans[idx].sourceContentBox = customBox
                 overriddenPlans[idx].retainedClusterBoxes = [customBox]
+                overriddenPlans[idx].hangingMarkBoxes = nil
             }
         }
         var registrationRecords: [PageVerticalRegistration?] = Array(repeating: nil, count: pass1Pages.count)

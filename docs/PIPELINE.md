@@ -176,6 +176,26 @@ On Vermeersch 1932 (200 DPI, 1-bit), the outer tenth of the worst page holds 0.3
 
 **`ContentBoxDetector`** closes the cleaned bitmap (`closeBrick(64, 14)`), clusters it, and keeps the main body plus headers, folios and side notes near it. Rejected clusters go to the overlay in red.
 
+**What sets the box and what is drawn inside it are two questions.** Every rejected cluster carries the rule that rejected it (`rejectedClusters`, with a `reason`, in the detection and in the manifest's `layoutPlan`; `rejectedClusterBoxes` stays as the plain list). `MarginHarmonizer.renderPage` copies the box whole; outside it, it draws only the marks at a line end (below). Inside it, it erases only the clusters whose reason identifies them as not print (`identifiesNonPrint`), and those only where no retained cluster's rectangle covers them:
+
+| Reason | Rule | Erased inside the box |
+| :--- | :--- | :--- |
+| `creaseSliver` | A tall, thin sliver hugging the cut of a split scan | yes |
+| `edgeStack` | A band of leaf edges (below) | yes |
+| `lineArt` | Thin line art on a camera page (strict margins) | yes |
+| `borderLine` | A tall, thin line along the left or right edge of the scan | yes |
+| `marginOutlier` | A small cluster more than 8 % of the page width from the text: a smudge | yes |
+| `widthTrim` | Trimmed in pass 2 because it made the box wider than the book's text block | yes |
+| `deskResidue` | On a camera page (strict margins): a cluster larger than a speck outside the body that does not pass as a header, footer or folio. A heading that fails the test is lost with it (finding C4, open) | yes |
+| `isolatedColumn` | A column group cut off from the text by an empty gap, with little ink: an edge texture, a stamp down the margin. The same rule drops side notes (finding A3, open) | yes |
+| `gutterStrip` | Ink in the 4 % strip at the cut of a split scan | no (the strip lies outside the box) |
+| `speck` | Longer side under 0.06 in | no |
+| `outerEdge` | Larger than a speck, in the outer 3.5 % of the scan, not reaching the interior | yes, for now (`erasedInsideBox`) |
+| `notHeaderOrFooter` | Larger than a speck, outside the body, not placed like a header, footer or folio | yes, for now |
+| `blankPage` | The page was laid out blank | nothing is drawn |
+
+The last two are not identified as non-print; drawn, they brought download stamps back (a vertical stamp down the margin of boyle.1978, slivers of "Digitized by Google" at the foot of vasquez.1614), so they stay erased until the rules for folios, side notes and stamps decide them (findings A1 to A3 and 2.3). Being small is no evidence that a mark is not print: the full stop after a raised footnote figure, a quotation mark between spaces and the dot of an i are specks by their size. Up to v1.1.0 the page was drawn only from the rectangles of the retained clusters, which erased such marks on 73 pages of the test corpus.
+
 - **Split-edge exclusion:** ignores the 4 % of a split page next to the cut.
 - **Edge noise:**
   - A column group cut off from the text by a gap of at least 1 % of the width, and holding less than 20 % of the ink, is dropped (page-edge textures, scanner noise).
@@ -188,7 +208,8 @@ On Vermeersch 1932 (200 DPI, 1-bit), the outer tenth of the worst page holds 0.3
   - it is at most a quarter of the page wide, with at least half its ink in such pieces, so ruled tables are kept.
 
   The band grows over broken leaf edges within 0.15 in and is padded by 0.05 in.
-- **Specks:** marks whose longer side is under 0.06 in neither set the box edges nor count as rescued headers or folios.
+- **Specks:** marks whose longer side is under 0.06 in neither set the box edges nor count as rescued headers or folios. They are drawn when they lie inside the box.
+- **Marks at a line end** (`hangingMarks`; `layoutPlan.hangingMarkBoxes` in the manifest): a speck outside the box, level with a retained cluster larger than a speck and within 0.2 in of its left or right side, is taken for that line's punctuation (hanging punctuation, a stop after a footnote figure at the end of the longest line; the closing brick alone reaches 0.107 in). It is drawn where it stands, in the margin, and does not widen the box: on the test corpus most such specks are dust, and a box that followed them moved the text and changed the page size of whole books. A box set by hand draws no hanging marks.
 - **Strict margins** (`Configuration.strictMargins`, camera photos): drops line art and keeps only headers and folios close to the vertically merged text block.
 - **Content overflow:** a page whose only outlier kind is `contentOverflow` is trimmed to the book's text width (`canonicalWidthPrior`), and the consensus (§12) is run again.
 

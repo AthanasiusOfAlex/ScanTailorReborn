@@ -57,6 +57,31 @@ A reference PDF can itself be wrong. SLE.2's lectio openings hang from the top t
 
 When a stage misbehaves on a book, run `process … --diagnostics-dir d/ --all-diagnostics`. Then read `d/<stem>-lines.json` for the detected lines and anchors.
 
+### The local corpus and its three rings
+
+The stress test of v1.1.0 ([testing/FINDINGS.md](testing/FINDINGS.md)) left a sample library outside the repository, because its samples are cut from copyrighted or licensed scans: `~/Claude/Projects/ScanTailorReborn-samples/` (set `SCANTAILOR_CORPUS` to move it). It holds 26 samples, the baseline run of v1.1.0 (`runs/v110/`, never changed), the synthetic probes (`_probes/`, built by `tools/make-probes.py`) and the tools that run a sample (`tools/run-sample.sh`). The repository holds what checks a run:
+
+| File | What it does |
+| :--- | :--- |
+| `Tests/Corpus/confirmed-losses.v110.json` | The 125 losses of printed content confirmed by eye in v1.1.0, each with its cause (A1 to C6, as in the findings), its pages and, where the lost ink can be located on the cleaned page, the boxes to look in. Page references and coordinates only, no scans. |
+| `scripts/corpus/ring.sh 1\|2\|3 <run-id>` | Runs one ring through the release CLI into `<corpus>/runs/<run-id>/` and checks it. |
+| `scripts/corpus/check-losses.py` | `check <run-id>`: every known loss as pass, fail, manual or stale on a run, and the controls (marks that v1.1.0 kept) that must still pass. `page-ink <run-id> --against v110`: for every page, how much of the cleaned page's ink inside the content box is drawn, the pages where that fraction dropped, and the components newly drawn (near a text line, or isolated: the dust to look at). `sheet`: a contact sheet of one entry's targets. `build-targets`: rebuilds the list from the baseline. |
+| `scripts/corpus/probe-diff.py` | Compares the verdicts of `tools/probe-truth.py` (kept, damaged, lost for every planted item) with the baseline's; no item may get worse. |
+| `scripts/corpus/flags-diff.py` | Page counts, low-confidence pages and "Pages to check" against the baseline; pages whose box, placement or page size changed. A control sample must not gain a flag. |
+
+| Ring | Samples | When | Time |
+| :--- | :--- | :--- | :--- |
+| 1 | The probes `margins-grey`, `margins-bilevel`, `gutter-spread`, `edge-shadow`: items planted at known distances from the text block | After every change to the content box, the split or the render | 3 minutes |
+| 2 | Eleven samples that show the ranked causes (miranda.2014.01, flannery.2001, long.2015, vermeersch.1932, SLE.2, liguori.1905, vasquez.1631, pellegrino.1988, belmans.1979, hofstadter.1970, torrell.2015) and four controls that must stay clean (flannery.1993, timmermann.2015, EN, cajetan-ii-ii-64-7) | Before every commit of a fix | 7 minutes, up to 9.5 GB |
+| 3 | The other eleven samples; simpson.1968 last, alone (15.7 GB) | Before a release | 8 minutes |
+
+```sh
+swift build -c release -Xswiftc -enable-testing
+scripts/corpus/ring.sh 1 fix-s2 && scripts/corpus/ring.sh 2 fix-s2
+```
+
+A check that is `manual` cannot be decided from the cleaned page (the loss happens before the content box: binarization, the desk mask, the page size, pruning) and needs an eye; `stale` means the cleaned page itself changed, so the stored boxes no longer apply and the list must be rebuilt for that page. Neither counts as a pass. The audit tools need `/opt/homebrew/bin/python3.14` with numpy, PIL and scipy, and `pdftoppm`.
+
 ## Agent skill and plugin
 
 The canonical skill is [plugins/scantailor-reborn/skills/scantailor-reborn/SKILL.md](../plugins/scantailor-reborn/skills/scantailor-reborn/SKILL.md). After editing it, run [`scripts/sync-skill.sh`](../scripts/sync-skill.sh) to mirror it into `.claude/skills/` and `.agents/skills/`. `.claude/skills/` is for Claude Code and `.agents/skills/` is for Antigravity. Both mirrors are tracked, but everything else in those folders is git-ignored. `scripts/test.sh` runs `scripts/sync-skill.sh --check` first and fails if a mirror differs from the canonical file. The plugin marketplace is [.claude-plugin/marketplace.json](../.claude-plugin/marketplace.json).

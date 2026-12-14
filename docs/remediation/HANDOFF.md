@@ -1,6 +1,6 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-14, end of session 0 (setup). **Next:** session 1, the harness and fix 1.
+**Last updated:** 2026-12-14, end of session 1 (the harness and fix 1). **Next:** session 2, the warnings and R9.
 [RESUME.md](RESUME.md) holds the prompt for it.
 **Branch:** `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0). Nothing is pushed.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
@@ -129,16 +129,18 @@ Two writers never touch the same files; implementers that run side by side get t
 | Haiku 5.5 · medium operator | 83-106 | about 0.3 |
 | The arbiter | – | about 2 for a wave it launches, reads and logs; 17 to 25 in a session where it wrote scripts and a long document with a context of 340 thousand tokens |
 
-An Opus 5.5 · high implementer with tests has not been measured; plan it as a stage agent (about 2.5 points) and
-write the measured figure here.
+Measured in session 1: an Opus 5.5 · high writer of a 1,100-line Python tool with its proofs took 264 thousand
+tokens and 62 tool calls in two turns (23 minutes); an Opus 5.5 · high reviewer of a diff of four Swift files took
+133 thousand tokens and 23 tool calls (4 minutes). The two together moved the five-hour reading by about 5 points
+while the arbiter worked beside them. An Opus 5.5 · high implementer of Swift with tests is still not measured.
 
 ## The sessions
 
 | # | Session | State |
 |---|---|---|
 | 0 | Setup: branch, commits, this handoff | **Done** (2026-12-14) |
-| 1 | The harness, and fix 1 (marks erased inside the block) | Next |
-| 2 | Fix 2 (the warnings), and R9 | Open |
+| 1 | The harness, and fix 1 (marks erased inside the block) | **Done** (2026-12-14); see the session log |
+| 2 | Fix 2 (the warnings), and R9 | Next |
 | 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | Open |
 | 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model) | Open |
 | 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | Open |
@@ -335,7 +337,7 @@ stays and is listed), or left (with the reason).
 
 | Item | What | Pages / silent | Session | State |
 |---|---|---|---|---|
-| B1 | Small marks erased inside the block | 73 / 53 | 1 | Open |
+| B1 | Small marks erased inside the block | 73 / 53 | 1 (rest: 2, 3) | **Fixed for specks** (session 1, run `fix-s1`): 69 of the 78 page checks pass. Open: marks a little larger than a speck (flannery.2001 p8, p10; anscombe.1963 p6: session 2, first item); marks outside the box (anscombe.1963 p9, p11; liguori.1905 p2); belmans.1979 p1 (width trim) and p27 (canvas): session 3 |
 | Flags | Low confidence and "Pages to check" do not look at lost content (1.6, 1.7) | 78 silent | 2 | Open |
 | R9 | False low-confidence flag, singer.1994 p14 | – | 2 | Open |
 | C1 | Straight cut at the gutter of a spread half | 29 / 1 | 3 | Open |
@@ -368,7 +370,7 @@ stays and is listed), or left (with the reason).
 | 2.5 | Curl, perspective and skew left in on camera pages | 7 findings | 10 | Open |
 | 2.7 | Peak memory (15.7 GB on simpson.1968) | – | 10 | Open |
 | 2.8 | Smaller observations | – | 10 (`qpdf`: 8) | Open |
-| Corpus | The three rings, the check script, the tools in the repository (section 6) | – | 1 | Open |
+| Corpus | The three rings, the check script, the tools in the repository (section 6) | – | 1 | **Done** (session 1). Ring 1 runs through the CLI (`ring.sh 1`), not inside the fast tests; `make-probes.py`, `probe-truth.py` and `run-sample.sh` stay in `<lib>/tools` |
 
 ## Practical notes
 
@@ -411,3 +413,95 @@ No push, tag or release without asking. Nothing under `<lib>/runs/v110/` is chan
 - No code, test or skill text was changed. No run of the tool, no subagent.
 - Usage: 6% of the five-hour limit at 17:31 (window resets at 22:00 local time); the arbiter's context had reached
   240 thousand tokens.
+
+### Session 1 (2026-12-14): the harness, and fix 1
+
+**The harness** (all in the repository, proven on the baseline):
+
+- `scripts/corpus/ring.sh 1|2|3 <run-id>` runs a ring and checks it; `check-losses.py` (`check`, `page-ink`,
+  `sheet`, `sheet-new`, `build-targets`), `probe-diff.py`, `flags-diff.py`; the rings are documented in
+  `docs/DEVELOPMENT.md` ("The local corpus and its three rings").
+- `Tests/Corpus/confirmed-losses.v110.json`: the 125 entries with their cause and 304 page checks. **142 are `ink`
+  checks** (the lost ink located on the cleaned page: 1,975 target components) and **162 are `manual`** (no claim
+  box 98, no lost component because the loss happens before the content box 26, claim box too wide 31, pruned 2,
+  mapping 2, others). By cause, ink / manual: A1 5/12, A2 4/9, A3 3/24, A4 0/1, **B1 78/0**, B2 12/10, B3 5/9,
+  B4 1/7, C1 25/20, C2 0/6, C3 1/40, C4 7/20, C5 1/2, C6 0/2. A session that fixes a cause with many manual checks
+  should first give its entries targets (claim boxes, or a rule in `build-targets`), and see them fail on v110.
+- Proofs: on v110 all 142 ink checks fail and the 4 controls (80 kept specks in the control samples) pass; on the
+  proof run `report/repro/miranda-autobox` exactly the page-2 check passes (the target is the 12 × 11 px stop,
+  67 px after the last letter, as the report measured); the arbiter saw the targets of entry 83 on a sheet (printed
+  quotation marks, and three 4 × 4 px specks). No claim of the review was refuted, so there are no "refuted claim"
+  controls; the controls are kept specks.
+- Baseline results: `<lib>/runs/fix/baseline-v110/{check-losses,page-ink}.json`. Ring 1 compares with
+  `<lib>/runs/dev-audit/<probe>/default/probe-truth.json` (kept 89, 89, 25, 1 of 149, 149, 148, 26).
+- **Limits of the checker.** A pass on an ink check says the ink is on the page, not that it is legible. The B2
+  targets are incidental (a filled shape is not lost ink). "Page" selections take every lost component in the box,
+  so ink lost by another cause on the same page keeps a B1 check failing (see below).
+
+**Fix 1, as built** (`ContentBoxDetector`, `MarginHarmonizer.renderPage`; PIPELINE §8 has the table):
+
+- Every rejected cluster has a `reason` (`rejectedClusters` in the detection and in `layoutPlan`; `rejectedBoxes`
+  is derived and still written). `renderPage` copies the content box whole and erases only clusters whose reason
+  `identifiesNonPrint` (`creaseSliver`, `edgeStack`, `lineArt`, `borderLine`, `marginOutlier`, `widthTrim`,
+  `isolatedColumn`, `deskResidue`) **and, narrowed after the corpus, `outerEdge` and `notHeaderOrFooter`**
+  (`erasedInsideBox`), and those only where no retained rectangle covers them. Drawn inside the box, beyond the
+  retained rectangles: specks only. Drawn, the two reasons brought stamps back (a vertical download stamp on 7
+  pages of boyle.1978, slivers of "Digitized by Google" on 10 pages of vasquez.1614); they also brought back some
+  print (the folio 257 of hofstadter.1970, margin numbers of SLE.2), which now waits for the rules of sessions 3
+  and 4 and for the guard of session 2.
+- **`deskResidue`: on camera pages (strict margins) a cluster larger than a speck that fails the header test is
+  erased as before.** Drawn, it put page-edge and gutter streaks on torrell.2015 (one of 85 × 303 px) and the
+  bottom rows of a heading that lies outside the box (p10: C4, session 6).
+- **Marks at a line end are hanging marks, not part of the box** (`hangingMarks`, `layoutPlan.hangingMarkBoxes`):
+  a speck outside the box, level with a retained cluster larger than a speck and within 0.2 in of its side, is
+  drawn where it stands. The first version merged such marks into their line and widened the box, as this plan
+  said; the corpus showed that of 116 such marks nearly all were margin dust, and that they moved boxes on 34 pages of ring 2
+  and changed the page size of whole books (vasquez.1631 by 0.21 in). The independent review also found that a
+  widened box could trigger the pass-2 trim, which then erased the whole line. With hanging marks **the layout
+  plans of all pages of rings 2 and 3 are identical to v110's**; only drawn ink differs.
+- **`isolatedColumn` erases, against the letter of the plan.** Drawn, it brought a vertical "Downloaded from …"
+  stamp back on 7 pages of the control timmermann.2015 (the box spans it because the header is wider than the
+  body) and 646 components in all. The rule is the one that drops side notes (A3): session 4 replaces it.
+- Tests: `Tests/ScanTailorCoreTests/ErasedMarksTests.swift` (9 tests, written first and seen to fail).
+
+**Reviews and the eye.** Two independent reviews (Opus 5.5 · high, fresh context, given the diff and the intent).
+The first found the trim regression of the first version. The second found no way to lose ink that was drawn
+before, and one defect, fixed: after a pass-2 trim a mark still hung from the trimmed cluster. It also noted that
+line art lying mostly inside the box on a camera page is now drawn whole (the code's own comment calls it print;
+no case seen). The eye check (Opus 5.5 · medium, 151 thousand tokens, sheets in `<lib>/runs/fix/sheets/s1/`): the
+stops of miranda.2014.01 (24 of 24), the quotation marks of long.2015 (42 of 42) and belmans.1979 (8 of 8) and 17
+dots of i on liguori.1905 p2 are back, whole. Of the newly drawn components it saw, most are print on
+belmans.1979 and long.2015 and most are specks elsewhere; "a little junk" everywhere except **vasquez.1631:
+hundreds of small blots per page inside the block** (1,151 isolated components on 16 pages; item 2.3, session 9).
+
+**Result (run `fix-s1`, the committed binary, rings 1 to 3).** Fast tests green (293). All 30 runs succeed. The
+layout plans of all 26 samples equal v110's; flags unchanged; no page keeps less ink; the controls pass; nothing is
+worse than the baseline. Ring 1: hanging punctuation kept at every distance to 0.1 in (32 of 32 grey, 31 of 32
+bilevel; before 24); the other probe items unchanged. B1: 24 of 31 entries and **69 of 78 page checks pass**.
+Newly drawn components: 3,316 on rings 2 and 3 (1,007 beside a line, 2,309 isolated, of which 14 over 400 px of
+ink); 872 of the isolated ones are on vasquez.1631. `ring.sh` now keeps a copy of both reports for each ring
+(`check-losses.ring-N.json`, `page-ink.ring-N.json`); before, ring 3 replaced ring 2's.
+
+**Left open by the narrowing.** With `outerEdge` and `notHeaderOrFooter` erased, three B1 pages fail again that
+passed while those reasons were drawn, and what they lose is print: the folios "10" and "12" of flannery.2001 p8
+and p10 (one `outerEdge` cluster each, 70 × 44 and 65 × 44 px, at the top outer corner of the box) and the word
+"a" at the start of a line of anscombe.1963 p6 (`outerEdge`, 46 × 50 px). v1.1.0 lost them too, so nothing is
+worse than the baseline. On run `fix-s1`, 40 clusters with one of these two reasons lie inside a box and have a
+longer side of at most 90 px (0.15 in); the clusters of the stamps of boyle.1978 are all larger (35), and 16 of
+the 23 of vasquez.1614 are.
+
+**Open points for later sessions, found here:**
+
+1. Erasing is by rectangle. Inside the rectangle of a `widthTrim`, `lineArt` or `isolatedColumn` cluster the page
+   is drawn as in v1.1.0 (retained rectangles only), so a mark there is still lost (sessions 3, 4, 6).
+2. belmans.1979 p1 (contents list): the pass-2 trim cuts the right 0.6 in; 53 of 133 leader dots and the ditto
+   marks there stay lost (the width trim, session 3). belmans.1979 p27: the box is larger than the canvas (C3,
+   session 3). liguori.1905 p2: 17 of 25 targets back; the other 8 lie outside the box.
+3. Ink of the cleaned page that is in no cluster at all (removed by the detector's own border clean before
+   clustering) is now drawn when it lies inside the box. No case of harm was seen; the guard of session 2 should
+   count it.
+4. A hanging mark can fall off the canvas on a page with narrow margins: nothing warns (session 2).
+
+**Pitfalls:** `swift build` and `swift test -c release` rewrite the CLI binary: never build while a ring runs. In
+synthetic tests the border cleaner removes an edge line before the detector sees it (`cleanBordersFirst: false`),
+and a solid blob of 60 × 60 px weighs enough to count as text.
