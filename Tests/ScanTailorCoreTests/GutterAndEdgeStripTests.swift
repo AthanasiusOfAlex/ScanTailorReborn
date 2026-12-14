@@ -59,6 +59,22 @@ struct GutterAndEdgeStripTests {
         #expect(!result.rejectedBoxes.contains(speck))
     }
 
+    @Test("Pass 2 keeps a speck that meets a retained line's box when it trims something else")
+    func speckUnderALineSurvivesTheTrim() throws {
+        let line = ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 200, y: 1400, width: 800, height: 100), foregroundPixels: 20_000)
+        let block = ContentBoxDetector.Cluster(exactBounds: Rect2I(x: 200, y: 200, width: 800, height: 1100), foregroundPixels: 200_000)
+        // A tall sliver beside the text makes the page too wide; pass 2 trims it.
+        let sliver = ContentBoxDetector.Cluster(
+            exactBounds: Rect2I(x: 1400, y: 300, width: 30, height: 600), foregroundPixels: 18_000, largestComponentPixels: 18_000)
+        let speck = Rect2I(x: 700, y: 1497, width: 8, height: 8)
+        let detection = ContentBoxDetector.DetectionResult(
+            contentBox: Rect2I(x: 200, y: 200, width: 1230, height: 1300), mainBodyBox: block.exactBounds,
+            retainedClusters: [block, line, sliver], rejectedClusters: [], hangingMarks: [speck], confidence: 1)
+        let refined = ContentBoxDetector().refineWithCanonicalWidthPrior(detection, canonicalWidth: 800, dpi: 600)
+        #expect(refined.rejectedClusters.contains { $0.box == sliver.exactBounds && $0.reason == .widthTrim })
+        #expect(refined.hangingMarks == [speck])
+    }
+
     // MARK: - The strip at the cut of a split scan (finding C1)
 
     /// Width and height of a split half (4 × 6 in at 600 dpi); the strip at the cut is 4 % of the width, 96 px.

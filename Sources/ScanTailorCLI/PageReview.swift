@@ -68,7 +68,8 @@ extension ScanTailorCLI {
     /// - `trim`: the same, cut off when the box was trimmed to the book's text width;
     /// - `erased`: a print-sized cluster erased inside the box and not under a retained cluster (a lone glyph
     ///   is drawn, also under the rectangle of an erased cluster, and never counts);
-    /// - `gutter`: the gutter cut took ink of text-line height from at least three places level with the box;
+    /// - `gutter`: at least three clusters of text-line height stand in the gutter strip, level with the box and not
+    ///   wholly inside it;
     /// - `overflow`: the box runs past an edge of the canvas;
     /// - `flush`: the box touches an edge of the canvas;
     /// - `hang`: a mark at a line end is drawn past the canvas.
@@ -358,7 +359,9 @@ extension ScanTailorCLI {
             let r = cluster.box
             if cluster.reason == .gutterStrip {
                 let h = Double(r.height)
-                if LossGuard.gutterMinHeight * c <= h, h <= LossGuard.gutterMaxHeight * c, r.maxY > box.minY, r.minY < box.maxY {
+                // Inside the box it is drawn; only what sticks out of the box is not.
+                let insideBox = r.minX >= box.minX && r.minY >= box.minY && r.maxX <= box.maxX && r.maxY <= box.maxY
+                if !insideBox, LossGuard.gutterMinHeight * c <= h, h <= LossGuard.gutterMaxHeight * c, r.maxY > box.minY, r.minY < box.maxY {
                     gutter.append(r)
                 }
                 continue
@@ -411,7 +414,7 @@ extension ScanTailorCLI {
             loss.kinds.append("gutter")
             let left = gutter.filter(isLeft).count
             let side = left > gutter.count - left ? "left" : "right"
-            loss.reasons.append("the gutter cut removed \(gutter.count) pieces of ink the height of a text line at the \(side) edge of the box; "
+            loss.reasons.append("\(gutter.count) pieces of ink the height of a text line left out of the box in the gutter strip, at its \(side) edge; "
                 + "line ends or line starts may be missing")
         }
 

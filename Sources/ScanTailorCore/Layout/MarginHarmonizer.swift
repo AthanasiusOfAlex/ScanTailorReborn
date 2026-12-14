@@ -680,7 +680,7 @@ public struct MarginHarmonizer: Sendable {
     /// relative to the box). Inside it the page is copied whole, and then only the rejected clusters whose reason is
     /// ``ContentBoxDetector/RejectionReason/erasedInsideBox`` (identified as not print: a crease sliver, leaf
     /// edges, line art, a border line, a smudge, an edge texture; or larger than a speck and misplaced) are
-    /// erased, except where the rectangle of a retained cluster or of a drawn rejected one covers them. A cluster that was
+    /// erased, except where the rectangle of a retained cluster, a speck or a lone glyph covers them. A cluster that was
     /// merely too small or too isolated to set the box (a full stop after a footnote figure, a quotation mark, the
     /// dot of an i) is drawn: what sets the box and what is drawn inside it are two questions. A plan without
     /// reasons erases nothing inside the box.
@@ -715,9 +715,10 @@ public struct MarginHarmonizer: Sendable {
             )
         }
         // Where a retained cluster's rectangle crosses an erased one, the page stands as the cluster stands. So
-        // does a rejected cluster that is drawn (a speck, a lone glyph, print in the gutter strip): the rectangle of
-        // a rim or a sliver is mostly empty and would take the marks under it along.
-        let drawnRejected = (plan.rejectedClusters ?? []).filter { !$0.reason.erasedInsideBox }.map(\.box)
+        // does a speck or a lone glyph (rejected, but drawn): the rectangle of a rim or a sliver is mostly empty and
+        // would take the marks under it along. Larger drawn clusters (print in the gutter strip) do not restore:
+        // their own rectangle could bring a crease back.
+        let drawnRejected = (plan.rejectedClusters ?? []).filter { $0.reason == .speck || $0.reason == .loneGlyph }.map(\.box)
         for clusterBox in plan.retainedClusterBoxes + (erased.isEmpty ? [] : drawnRejected) {
             guard let cluster = clusterBox.clamped(to: contentBox) else { continue }
             for box in erased {

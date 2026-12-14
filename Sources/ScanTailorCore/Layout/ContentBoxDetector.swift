@@ -769,7 +769,9 @@ public struct ContentBoxDetector: Sendable {
                 let ruleC = box.height < minTextHeight && box.width >= minRuleWidth
                     && headerLines.contains { line in
                         let l = line.exactBounds
-                        return max(l.minY - box.maxY, box.minY - l.maxY) <= maxRuleGap && l.minX < box.maxX && box.minX < l.maxX
+                        // The header is a line of type, not another rule: rules do not chain (leaf edges at the head).
+                        return hasTextHeight(l) && max(l.minY - box.maxY, box.minY - l.maxY) <= maxRuleGap
+                            && l.minX < box.maxX && box.minX < l.maxX
                     }
                 if ruleA || ruleB || ruleC {
                     retainedAll.append(cluster)
@@ -1143,8 +1145,12 @@ public struct ContentBoxDetector: Sendable {
             mainBodyBox: newContentBox,
             retainedClusters: retained,
             rejectedClusters: newRejected,
-            hangingMarks: detection.hangingMarks.filter {
-                Self.hangs($0, from: retained.map(\.exactBounds), scale: scale)
+            // A mark stays while a cluster it hangs from, or whose box it meets, is still retained.
+            hangingMarks: detection.hangingMarks.filter { mark in
+                let lines = retained.map(\.exactBounds)
+                let minSpeckSpan = max(4, Int((36.0 * scale).rounded()))
+                return Self.hangs(mark, from: lines, scale: scale)
+                    || lines.contains { max($0.width, $0.height) >= minSpeckSpan && $0.intersection(mark) != nil }
             },
             confidence: detection.confidence
         )

@@ -142,14 +142,18 @@ struct PageReviewLossTests {
 
     @Test("gutter: three gutter fragments of text-line height level with the box are reported; two are not")
     func gutter() throws {
-        let strips = (0..<3).map { Cluster(box: Rect2I(x: 3550, y: 1000 + 100 * $0, width: 50, height: 40), reason: .gutterStrip) }
+        // The box ends at x = 3600; the pieces stand beyond it.
+        let strips = (0..<3).map { Cluster(box: Rect2I(x: 3610, y: 1000 + 100 * $0, width: 50, height: 40), reason: .gutterStrip) }
         let f = try #require(Self.third(Self.book { $0[2] = Self.page(2, rejected: strips) }))
         #expect(f.lossKinds == ["gutter"])
-        #expect(f.reasons.contains("the gutter cut removed 3 pieces of ink the height of a text line at the right edge of the box; "
+        #expect(f.reasons.contains("3 pieces of ink the height of a text line left out of the box in the gutter strip, at its right edge; "
                 + "line ends or line starts may be missing"),
                 "\(Self.text(f))")
 
         #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: Array(strips.prefix(2))) }).isEmpty)
+        // Inside the box they are drawn: nothing to report.
+        let insideBox = strips.map { Cluster(box: $0.box.offsetBy(dx: -60, dy: 0), reason: .gutterStrip) }
+        #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: insideBox) }).isEmpty)
         let belowBox = strips.map { Cluster(box: $0.box.offsetBy(dx: 0, dy: 4500), reason: .gutterStrip) }
         #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: belowBox) }).isEmpty)
     }
@@ -348,7 +352,7 @@ struct PageReviewLossTests {
         #expect(f.suggestion?.contains("(current box; correct it after looking at the page)") == true, "\(Self.text(f))")
     }
 
-    @Test("a box the width trim left wider than the book's is listed as wide, with the current box suggested")
+    @Test("a box wider than the book's (as the width trim now leaves a page with text beside the block) is listed as wide")
     func wideBoxAfterTrim() throws {
         let wide = Rect2I(x: 600, y: 600, width: 3450, height: 4800)
         let f = try #require(Self.third(Self.book { $0[2] = Self.page(2, box: wide) }))
