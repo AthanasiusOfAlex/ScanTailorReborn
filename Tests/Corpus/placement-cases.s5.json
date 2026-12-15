@@ -424,6 +424,100 @@
    ],
    "tol": 0.1,
    "why": "right-hand pages: text on the left edge, about 1 in of white at the right"
+  },
+  {
+   "ruling": "2.4",
+   "kind": "clear",
+   "sample": "timmermann.2015",
+   "pages": [
+    1
+   ],
+   "why": "2.4: the block was flush with a page edge (pushed in to fit, or moved there by the registration)",
+   "edges": [
+    "top",
+    "foot"
+   ],
+   "inches": 0.05
+  },
+  {
+   "ruling": "2.4",
+   "kind": "clear",
+   "sample": "liguori.1905",
+   "pages": [
+    10,
+    25
+   ],
+   "why": "2.4: the block was flush with a page edge (pushed in to fit, or moved there by the registration)",
+   "edges": [
+    "top",
+    "foot"
+   ],
+   "inches": 0.05
+  },
+  {
+   "ruling": "2.4",
+   "kind": "clear",
+   "sample": "hofstadter.1970",
+   "pages": [
+    16
+   ],
+   "why": "2.4: the block was flush with a page edge (pushed in to fit, or moved there by the registration)",
+   "edges": [
+    "top",
+    "foot"
+   ],
+   "inches": 0.05
+  },
+  {
+   "ruling": "2.4",
+   "kind": "clear",
+   "sample": "vasquez.1614",
+   "pages": [
+    1
+   ],
+   "why": "2.4: the block was flush with a page edge (pushed in to fit, or moved there by the registration)",
+   "edges": [
+    "top",
+    "foot"
+   ],
+   "inches": 0.05
+  },
+  {
+   "ruling": "2.4",
+   "kind": "clear",
+   "sample": "long.2015",
+   "pages": [
+    7,
+    26
+   ],
+   "why": "2.4: the block was flush with a page edge (pushed in to fit, or moved there by the registration)",
+   "edges": [
+    "top",
+    "foot"
+   ],
+   "inches": 0.05
+  },
+  {
+   "ruling": "2.4",
+   "kind": "left",
+   "sample": "singer.1994",
+   "pages": [
+    2
+   ],
+   "inches": 0.5,
+   "tol": 0.05,
+   "why": "2.4: the flap text stood 0.05 in from the left edge of a page of its own; it keeps its side at the frame's edge"
+  },
+  {
+   "ruling": "2.4",
+   "kind": "right",
+   "sample": "singer.1994",
+   "pages": [
+    15
+   ],
+   "inches": 0.5,
+   "tol": 0.05,
+   "why": "2.4: the flap text stood 0.05 in from the right edge; it keeps its side at the frame's edge"
   }
  ]
 }

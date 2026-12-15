@@ -17,6 +17,8 @@ the box without marginal print) and above and below the content box, in inches.
   top, foot   the content box stands `inches` from the top (foot) edge, within tol (default 0.06 in).
   left, right the text block stands `inches` from that edge, within tol.
   canvas      the page's canvas is `width` x `height` inches, within tol.
+  clear       the content box stands at least `inches` (default 0.08) from the page edges named in `edges`
+              (`boxLeft`, `boxRight`, `top`, `foot`; default all four): it does not touch an edge.
   fitted      the page's canvas is its content box plus `marginX` on each side and `marginY` at head and foot
               (defaults 0.5 and 0.25 in), within tol, and the box is centred on it.
 The corpus root is $SCANTAILOR_CORPUS (default ~/Claude/Projects/ScanTailorReborn-samples). Exit status 1 when a
@@ -124,6 +126,12 @@ def check_case(case, pages):
         bad = ['p%d %.2f' % (n, m[kind]) for n, m in ms if abs(m[kind] - case['inches']) > tol]
         got = ', '.join('p%d %.2f' % (n, m[kind]) for n, m in ms)
         return ('fail' if bad else 'pass'), '%s %s (wanted %.2f +- %.2f)' % (kind, got, case['inches'], tol)
+    if kind == 'clear':
+        least = case.get('inches', 0.08)
+        edges = case.get('edges') or ['boxLeft', 'boxRight', 'top', 'foot']
+        bad = ['p%d %s %.2f' % (n, e, m[e]) for n, m in ms for e in edges if m[e] < least - 0.005]
+        got = ', '.join('p%d %s' % (n, '/'.join('%.2f' % m[e] for e in edges)) for n, m in ms)
+        return ('fail' if bad else 'pass'), '%s of the box: %s (wanted at least %.2f)' % ('/'.join(edges), got, least)
     if kind == 'canvas':
         tol = 0.06 if tol is None else tol
         bad = [n for n, m in ms if abs(m['canvas'][0] - case['width']) > tol or abs(m['canvas'][1] - case['height']) > tol]

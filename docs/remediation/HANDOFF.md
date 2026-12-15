@@ -1,10 +1,14 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-15, end of session 4 (marginal print: number and label columns, side notes, the
-marginalia zones; the spine of a crease; and, beside the plan, lossless JBIG2 for the page images).
+**Last updated:** 2026-12-15, 19:00, session 5 stopped on the budget (83 % of the five-hour limit) with its
+fixes committed and the rings of `fix-s5b` still running: the page follows its text block (R8), openings and
+front matter keep their place (R3, R4), outlier pages are fitted (R7), the margins are pinned (R1).
 **Release v1.1.1** was made on 2026-12-15, before session 4 (tag `v1.1.1` on `498df1c`; Homebrew tap and the
-installed plugin are at 1.1.1). Everything of session 4 is unreleased. **The user decided on 2026-12-15: v1.1.2 is released after session 5.**
-**Next:** session 5 (layout rulings R8, R3, R4, R7 and placement). [RESUME.md](RESUME.md) holds the prompt for it.
+installed plugin are at 1.1.1). Everything of sessions 4 and 5 is unreleased. **The user decided on 2026-12-15:
+v1.1.2 is released after session 5**; session 5 is not closed (no page has been looked at by a reviewer), so
+the release waits for its second part.
+**Next:** session 5, second part: check `fix-s5b`, the page reviewers, the two small fixes for 2.4 (assertions
+written and red), the control cajetan-ii-ii-64-7. [RESUME.md](RESUME.md) holds the prompt for it.
 **Branch:** `fix/v110-findings`, cut from `main` at `2b50a9c` on 2026-12-15, holds session 4 and is **not pushed and
 not merged**. The worktree `.claude/worktrees/agent-aadf0aaafd4c2102e` with the branch `feature/jbig2` is left
 over from the JBIG2 work (its commits are on the fix branch as `39c4a0f`) and can be removed on the user's word.
@@ -174,7 +178,7 @@ The arbiter's context was summarized once.
 | 2 | Fix 2 (the warnings), and R9 | **Done** (2026-12-14); see the session log |
 | 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | **Done** (2026-12-15); see the session log. The user is asked about v1.1.1 |
 | 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model); the spine of a crease; JBIG2 | **Done** (2026-12-15); see the session log. Release v1.1.2 after session 5 (the user, 2026-12-15) |
-| 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | Next |
+| 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | **Built and committed** (2026-12-15), all 37 placement cases pass on `fix-s5`; **not closed**: `fix-s5b` to be checked, no page reviewed, 2.4 edge cases and the control cajetan open. See the session log |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | Open |
 | 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | Open |
 | 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | Open |
@@ -382,11 +386,11 @@ stays and is listed), or left (with the reason).
 | C3 (canvas) | Box cut at the canvas edge, belmans.1979, singer.1994 | part of 36 / 2 | 3 | **Fixed** (session 3): belmans.1979 p17-29 have true text boxes since A4 (the paper-edge line is its own cluster) and keep their footnotes; singer.1994 p2, p15 keep the flap texts (rule A); a box larger than the canvas gets a canvas of its own (`37b54ee`), which gives the 12 cut pages of pellegrino.1988 their feet (the page sizes then differ: session 6) |
 | A2 | Number or label column, a word of a title, line starts | 13 / 5 | 4 (3 for the width trim) | **Fixed** (session 4, `84ce3db`, `e584629`, `ad15309`; run `fix-s4b`): a marginal group that looks like type is kept. 12 of 13 checks pass (long.2015 p4 all six labels, pilsner.2006 p3, p4, the ladders of the probes). **Open:** gury.1866 p9 (the line starts are not on the cleaned page: lost before the box, session 9; manual check). The width trim was done in session 3 |
 | A3 | Side notes, marginal references, signature marks | 25 / 6 | 4 | **Fixed** (session 4, the same commits; run `fix-s4b`): 26 of 27 checks pass (SLE.2 p10, p11 Bekker references, liguori.1905, lugo.1893, vasquez.1631 side notes, cajetan). **Warned, open:** belmans.1979 p9 (signature mark "2", one lone small cluster far from the block) and pellegrino.1988 p4 ("14.", the same) |
-| R8 | Centring and margins with marginalia | – | 4, 5 | **Half done** (session 4, `7bcd11f`, `ad15309`): the book's marginalia zones are learnt per side and written to the manifest (`marginaliaModel`); widths, scale and the width trim are judged on the text block without marginal print (`textBlockBox`, `marginaliaBoxes`). **Open (session 5):** centring on the text block and margins sized for the notes; today a page with notes is centred on block plus notes (SLE.2 p10, p11 sit 0.19 in further left than before) |
-| R3, R4 | Openings, title pages and dedications keep their place | 12 cases | 5 | Open |
-| R7 | Fold-out or oversize table on a fitted page | 1 case | 5 | Open |
-| R1 | Default margins pinned by a test | – | 5 | Open |
-| 2.4 | Placement and page size | 20 findings | 5 | Open |
+| R8 | Centring and margins with marginalia | – | 4, 5 | **Built** (session 4: the zones, `7bcd11f`, `ad15309`; session 5: `4335bf9`, `a5c35cc`; run `fix-s5`): the frame is the text block (`textBlockBox`), a full-width page is centred on it, the side margins are the larger of the configured margin and the farther zone end plus 0.25 in (the user's choice), the same on both sides; marginal print that does not fit moves the page the least and is listed; the guard's "typical" is the text block. 15 of 15 R8 cases pass (13 failed on `fix-s4c`). **Open:** no reviewer has looked at the pages; the control cajetan-ii-ii-64-7 p2 is listed with a fit line (its text block swallows the left notes: a tie in `modeEdge`, session log) |
+| R3, R4 | Openings, title pages and dedications keep their place | 12 cases | 5 | **Built** (session 5, `ccfd59c`; run `fix-s5`): a page that is not full keeps its drop from the median head of the full pages; 15 R3 and 4 R4 cases match the sources within 0.12 in. **Open:** the page review |
+| R7 | Fold-out or oversize table on a fitted page | 1 case | 5 | **Built** (session 5, `ccfd59c`, `a5c35cc`): an outlier that fits takes the book's page (liguori.1905 has one page size), another a page fitted to its content, not under two thirds of the book's page (SLE.2 p2). **Open:** the page review; long.2015 p23, p31 (fore-edge strips alone on a page, 5.41 x 9.41 in: junk, session 9) |
+| R1 | Default margins pinned by a test | – | 5 | **Fixed** (session 5, `ccfd59c`): `defaultMarginsArePinned` |
+| 2.4 | Placement and page size | 20 findings | 5 | **Mostly fixed** (session 5, measured on `fix-s5`): own page size gone on liguori.1905 p1, 9, 13, 29, long.2015 p29, torrell.2015 p9, simpson.1968 p15, the singer.1994 covers; belmans.1979 p17-29 centred; boyle.1978 p9, SLE.2 p10-11, liguori.1905 p20/p24 centred; flannery.2001 p13 0.10 in clear; the box top (the header) at 0.25 in on flannery.2001 p3-5, keenan.1993 p13-15 and anscombe.1963 p14 (on a page of its own); on vasquez.1614 at 0.25 in on ten pages, 0.30 to 0.38 in on p5, p7, p10 (tier 3, on the foot line) and 0.17 in on p1 (it was 0.02 to 0.55 in; not looked at). **Open, assertions written and red** (`placement-cases.s5.json`, the last 7 cases): the block still touches the foot or head on timmermann.2015 p1, liguori.1905 p10, p25, hofstadter.1970 p16, vasquez.1614 p1, long.2015 p7, p26 (all listed), and the singer.1994 flaps p2, p15 stand 0.05 in from the side edge. **Left:** hofstadter.1970 p3 and anscombe.1963 p14 keep a page of their own (box larger than the page, listed); long.2015 p23, p31 |
 | C2 | The desk mask empties the page | 6 / 0 | 6 | Open |
 | C3 (pellegrino) | Wrong page size from the perspective step | 27 pages | 6 | Open |
 | C4 | Camera pages: head, foot or corner outside the box | 27 / 0 | 6 | Open |
@@ -1185,3 +1189,70 @@ margin; the page reviewers look at it); a real header page displaced by more tha
 shorter than a full page is placed where its scan has it and not registered (tier 1 pages are not affected).
 **Next:** the fixes, then rings 1 to 3 again as `fix-s5b`, the diagnosis of failing checks, the page reviewers
 (brief: `<lib>/runs/fix/sheets/s5/EYE-BRIEF.md`; point it at `fix-s5b`), the closure table, RESUME.md.
+
+**After the review fixes (19:00, the session stops here on the budget).** Commits: `a5c35cc` (the five review
+fixes; the fast suite, four debug suites and the release build exit 0; the new tests were written after the
+code and never seen red), `626908e` (the documents). Then the release build, and rings 1 to 3 started as
+`fix-s5b` at 18:50 (output: `<lib>/runs/fix/adhoc/s5/ring{1,2,3}.s5b.out`, last line `ringN exit S`); **their
+results are not read yet**.
+
+`fix-s5` (on `ccfd59c`, before the review fixes): ring 1 ok (no probe worse; kept 148 of 149, 147, 125 of 148,
+23 of 26), ring 3 ok, **ring 2 CHECK for one reason: the control cajetan-ii-ii-64-7 p2 has a new line** ("marginal
+print outside the side margin moved the text 0.24 in to the left"). Loss checks against `fix-s4c` (its results
+with the relocated targets are in `<lib>/runs/fix/adhoc/s5-stale/`): the same counts in both rings (ring 2 pass
+51, manual 21, fail 10, stale 1; ring 3 pass 29, manual 7, fail 6), no entry changed. Placement: 37 of 37 cases
+pass. Flags against `fix-s4c` in ring 2: 11 lines cleared (liguori.1905 6, flannery.2001 4, vermeersch.1932 1),
+2 new (cajetan p2; vasquez.1631 p9, a speck at the scan edge that the zone used to take in).
+
+**The diagnosis** (Opus 5.5 · high, read-only, on `fix-s5`):
+- *cajetan p2 (control).* The page has 12 retained clusters; one of them, 4654 x 5446 px, holds both columns,
+  most left notes and the right notes (inferred: the column rule chains the lines through the 64 px closing).
+  It ties 1 to 1 with the one separate wide line, and `modeEdge` gives a tie to the outer bin
+  (`ContentBoxDetector.swift` about 1151-1169): the text block starts at the notes (7.06 in wide against 6.37 on
+  p1), the frame takes that width, and the fit moves the page. The notes inside the cluster cannot be
+  `marginaliaBoxes`, so no zone is learnt. Cure 1: count only clusters at most 0.35 in tall as lines for the
+  mode edge (gives 3821 px, p1 has 3823). Alone it is worse: the frame shrinks to 6.37 in and both boxes
+  (7.75 in) become larger than the canvas. Cure 2 with it: erase long thin vertical rules before the closing, for
+  detection only (today only under `strictMargins`), so the lines and notes separate and the two pages teach
+  zones. Risk: tables and boxed text; pages whose lines all fuse fall back to the body. **Not done; the control
+  is flagged, and p2 looks worse than on `fix-s4c` (right notes 0.05 in from the edge).**
+- *vasquez.1631.* No zone since the 0.92 rule, as designed: only p4 and p12 can teach on the left (three of the
+  five pages of the old zone were narrow desk-mask pages); on p7 to p15 the notes are inside the block. p9's new
+  line is a 21 x 66 px piece at the bitmap edge: paper edge, junk. p4 (ornamented title page, edge blobs in the
+  box) is moved 0.21 in by the fit.
+- *The 16 failing loss checks* have the same numbers on `fix-s4c` and `fix-s5`. With an open item: entries 28,
+  97 (A1, session 6), 40 (A3, warned), 90 (C3 pellegrino), 96 (C4), 103, 104 (B3), 120 (B2), 66 (C5), 116 to
+  118 (B2). **Without a session:** 41 (belmans.1979 p27, 1 of 46), 93 (liguori.1905 p2, 17 of 25 dots of i, the
+  B1 remainder), 68 (anscombe.1963 p9, p11, the B1 remainder), 114 (simpson.1968, six pages, labelled C4 while
+  the plan of session 6 names only torrell.2015). They go to session 9 (marks outside the box) and session 6
+  (simpson with C4) unless decided otherwise.
+
+**What is left of 2.4, measured on `fix-s5`** (`check-placement.py table`): see the closure table. Two small
+rules are proposed, their cases written first and red on `fix-s5` (the last 7 of the 44 cases):
+- *F1.* Where a box is pushed in to fit top to bottom (the harmonizer's `clampOrigin` for y, and the clamp of
+  `VerticalRegistration` at about line 366), it keeps 0.05 in from the head and foot of the canvas (the
+  clearance the sides have); a box too tall for that is centred top to bottom. Rules 4 and 5 keep their 0.1 in.
+  The `flush` line of the guard then fires at 0.05 in plus 2 px ("stands at the edge"), so the same pages stay
+  listed. timmermann.2015 p1 has stood at 0.50 / 0.00 since v1.1.0: the registration moves its first line into
+  line and is clamped.
+- *F2.* A tier 3 page whose kept sideways offset would put the box outside the canvas or within the side
+  clearance stands at the frame's edge on that side (singer.1994 p2: left 0.50 in), not 0.05 in from the page
+  edge. An offset that fits is kept as it is (donagan.1977 p1 stays 0.40 in from the right).
+Also seen, for the reviewers: hofstadter.1970 p7, p11 are moved 0.32 and 0.30 in by the fit (print or junk at
+the right?); `a5c35cc` adds the line "box N in wide, its text block M in: it reaches ... beyond the text block",
+which may fire on pages with side notes in a book without zones (cajetan p1): count it on `fix-s5b`.
+
+**Not done in session 5:** the reading of `fix-s5b`; the page reviewers (no page of this session has been
+looked at by anyone but the arbiter: lugo.1893, liguori.1905 before and after, shown to the user, and cajetan);
+F1 and F2; the cajetan control; the debug suites beyond the four touched ones.
+
+**Measured costs (five-hour limit):** 19 % at 16:01, 46 % at 18:02, 65 % at 18:35, 83 % at 18:55 (the window
+resets at 20:00). Weekly: Fable 15 to 27 %, all models 47 to 56 %. Agents: stale targets, Opus 5.5 · high,
+227 thousand tokens, 16 min; the implementer, Opus 5.5 · high, one agent in five turns, 432 thousand at the end
+(R8 269, R3/R4/R7 to 402, the review fixes to 432); the diff review, Opus 5.5 · high, 186 thousand, 5 min; the
+documents, Sonnet 5.5 · medium, 122 thousand, 1.5 min; the diagnosis, Opus 5.5 · high, 142 thousand, 5 min.
+**The arbiter was the largest cost:** its context reached 85 %, was summarized once, and each of its turns
+re-read 100 to 170 thousand tokens; the last 18 points went in 20 minutes on the diagnosis agent and a dozen
+arbiter turns. **For the next sessions:** a session this size (five rulings, three ring runs) is two sessions;
+keep one resumed implementer for at most two turns; let agents write their tables to files and return ten
+lines; read tables with `awk` filters, not whole.
