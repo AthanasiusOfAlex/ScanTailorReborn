@@ -3,8 +3,8 @@
 **Last updated:** 2026-12-15, end of session 3 (gutter strip, edge strip, A4, width trim, canvas). **Release
 v1.1.1:** made on 2026-12-15 on the user's word ("Merge, push, tag"): the branch was merged into `main` by
 fast-forward and pushed, and the tag `v1.1.1` is on `498df1c`. The Homebrew formula in the tap points at the tag (built from
-source, `brew test` and `brew audit --strict` pass; the tap is pushed). **Still to do, by the user:** the update
-of the installed plugin (finding 3.3).
+source, `brew test` and `brew audit --strict` pass; the tap is pushed). The user updated the installed
+plugin from 1.0.1 to 1.1.1 the same day (finding 3.3).
 **Next:** session 4 (number and label columns, side notes; the marginalia model).
 [RESUME.md](RESUME.md) holds the prompt for it.
 **Branch:** `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0); `main` and `origin/main` stand at the tag
@@ -376,7 +376,7 @@ stays and is listed), or left (with the reason).
 | C6 | A printed page pruned as blank | 2 left out | 6 | Open |
 | R5, R6 | Scope: substantive pages by default, cover to cover on request | – | 6 | Open |
 | 3.2 | The skill text, problems 1 to 13 | – | 7 | Open |
-| 3.3 | The installed plugin carries the 1.0.1 text | – | 7 and the release | Open |
+| 3.3 | The installed plugin carries the 1.0.1 text | – | 7 and the release | **Fixed** (2026-12-15, release v1.1.1): `claude plugin marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`, moved it from 1.0.1 to 1.1.1. The plugin does not update itself: the two commands belong to every release (session 7 adds them to "Releasing") |
 | 3.4 | Tool leads from the operator runs | – | 7 | Open |
 | 2.1 | The text layer is stretched sideways | 21 of 26 outputs | 8 | Open |
 | 2.2 | The text layer on columns, small type, other scripts | 8 findings | 8 | Open |

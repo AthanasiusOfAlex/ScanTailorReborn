@@ -12,7 +12,7 @@ are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
   larger than the canvas gets a canvas of its own. Six reviewers saw about 60 pages better and one worse
   (torrell.2015 p7, one more line at the head on a camera page; C4, session 6).
 - **Release v1.1.1 was made on 2026-12-15** (merged into `main`, pushed, tagged; the Homebrew tap delivers
-  it). Open, on the user's side: the update of the installed plugin (finding 3.3).
+  it, and the installed plugin is at 1.1.1). Nothing of the release is open.
   Changes after the tag belong to a new "Unreleased" section of the CHANGELOG.
 - Run `fix-s3b` (rings 1 to 3, the committed binary) is the state after session 3: `<lib>/runs/fix-s3b/` with
   `check-losses.ring-2.json`, `check-losses.ring-3.json`, `page-ink.ring-*.json` and `warned.json`. Compare
