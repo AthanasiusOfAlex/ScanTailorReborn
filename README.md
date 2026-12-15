@@ -10,7 +10,7 @@ It is an independent project inspired by Scan Tailor, not a fork of it. Its exec
 
 - **Cleans each page**: removes desk, finger, scanner-bed and page-edge shadows; corrects camera perspective; deskews (±0.05°); flattens uneven lighting; binarizes adaptively (Wolf-Jolion or Sauvola); smooths the jagged contours of low-resolution and 1-bit scans without thickening the text; turns the dithered shadows of 1-bit scans back into clean paper; dewarps curved pages near the spine.
 - **Splits spreads**: finds the gutter in two-page spreads and cuts out the crease.
-- **Lays the whole book out consistently**: pages share one size, are centered, and keep their running headers on the same line (see [Layout rules](#layout-rules)).
+- **Lays the whole book out consistently**: pages share one size, are centered on their text, and keep their running headers on the same line (see [Layout rules](#layout-rules)).
 - **Handles odd pages**: drops repository cover sheets (JSTOR, Project MUSE, Google Books, Internet Archive), keeps covers, plates and foldouts on their own page size, and removes blank pages only at the start and end.
 - **Adds a searchable text layer**: Apple Vision, Tesseract, or both together (polytonic Greek, Latin and Fraktur supported).
 - **Writes compact PDFs**: 1-bit, lossless JBIG2, at 300 DPI (or 600 with `--output-dpi 600`), with one shared font for the whole invisible text layer. Pages are thresholded, smoothed and recognized at 600 DPI and only then reduced.
@@ -128,7 +128,7 @@ scantailor-reborn-cli --help
 | `--no-running-headers` | Turn off running-header detection (and with it, vertical registration). |
 | `--dimension-consensus <mode>` | `auto` (default): covers, plates and foldouts of another size stay out of the book's page size. `off`. |
 | `--outlier-pages <list\|none>` | Exact outlier pages (1-based output pages and scans, e.g. `1,45,89-91,s120L`). Replaces automatic detection completely. |
-| `--outlier-canvas <mode>` | `isolated` (default): each outlier gets its own page size. `shared`. |
+| `--outlier-canvas <mode>` | `isolated` (default): an outlier that fits takes the book's page, another gets a page fitted to its content. `shared`: outliers are placed on the book's canvas. |
 | `--outlier-tolerance <frac>` | Relative size difference that makes a page an outlier (default 0.08). |
 
 **Image cleaning**
@@ -186,12 +186,12 @@ scantailor-reborn-cli inspect d/book-layout-manifest.json --json     # machine-r
 
 These are applied to the whole book after every page has been analyzed.
 
-1. **The canvas hugs the text.** Its size is the largest clean text block in the book, plus **0.25 in top and bottom** and **0.5 in left and right** (or your `--margins`). It is not the size of the scanned paper.
-2. **Every page is centered** left to right on that canvas, whichever side of the spread it came from. Inner and outer margins add to the canvas width but pages are not shifted toward the spine.
-3. **Pages with a running header hang from the top.** Full pages are registered on their header (or first body line), so text does not jump when you page through.
-4. **Pages without a header that run to the foot sit on the bottom.** This covers chapter and section openings.
-5. **Floating pages keep their offset.** Title pages, dedications and similar pages keep their place relative to the text block.
-6. **Outliers get their own size.** Covers, plates and foldouts do not distort the book's page size.
+1. **The canvas hugs the text.** Its size is the largest clean text block in the book, plus **0.25 in top and bottom** and **0.5 in left and right** (or your `--margins`). It is not the size of the scanned paper. In a book with side notes, each side margin is at least as wide as the notes' zone plus 0.25 in, the same on both sides.
+2. **Every full-width page is centered on its text block** left to right on that canvas, whichever side of the spread it came from. Side notes, marginal numbers and stamps hang into the margins; if they would come within 0.05 in of the page edge, the page moves by the least amount that keeps them on it, and "Pages to check" lists it when that is 0.1 in or more. A narrower block (title page, contents page) is placed with its whole box. Inner and outer margins add to the canvas width but pages are not shifted toward the spine.
+3. **Pages with a running header hang from the top.** Full pages are registered on their header (or first body line), so text does not jump when you page through. A header that stands far below the head is the first line of a sunk page and does not count.
+4. **A page that is not a full page keeps its drop from the head.** Chapter and section openings keep their sinkage, and a page that ends at the foot stands on the foot line of the full pages, when it is within a snap of it (the 80th percentile of the full pages' own jitter, at least 0.08 in); any other page keeps the distance it has on the scan. In a camera book, where the scans share no frame, the older rule applies: such pages sit on the bottom or the top.
+5. **Floating pages keep their offset.** Title pages, dedications and similar pages keep their place relative to the text block, from side to side and from head to foot.
+6. **Outliers get their own page.** An outlier whose content fits the book's page is laid out on it; any other gets its content plus the margins, never under two thirds of the book's page in either direction. Covers, plates and foldouts do not distort the book's page size.
 7. **Blank pages** are dropped only before the first and after the last page with content; kept blanks stay blank.
 8. **Manual edits beat automatic detection.** Whatever the detector decides, an adjustments-file entry or an exact `--outlier-pages` list wins.
 
@@ -226,10 +226,11 @@ The end-of-run summary and `inspect --pages` end with "Pages to check": pages wh
 
 | Message starts with | What it means | What to do |
 | :--- | :--- | :--- |
-| `box N in wide`, `box N in tall` (typical M) | The box is over 8 % larger than the book's typical one: a gutter shadow or scan-edge ink was taken in, or the page holds more (side notes, a table, a line or caption wider than the block, which the width trim keeps). | Look at the overlay; set `contentBox.rect` if the box is wrong. |
+| `box N in wide`, `box N in tall` (typical M) | The box is over 8 % larger than the book's typical one: a gutter shadow or scan-edge ink was taken in, or the page holds more (a table, a line or caption wider than the block, which the width trim keeps; side notes do not count, as the width is that of the text block). `box N in wide, its text block M in: it reaches ... beyond the text block` means the box holds something beside the text farther out than side notes stand. | Look at the overlay; set `contentBox.rect` if the box is wrong. |
 | `box larger than the book's page` | The box did not fit the book's page, so the page got a page of its own: the box plus the book's margins, at the body's scale. Nothing is cut, but the page is larger than its neighbours. | Look at the overlay; if the box holds junk beside the print, set `contentBox.rect`. |
 | `box touches the top edge of the scan` | Scan-edge ink was probably taken in, or the print runs off the scan. | Same. |
 | `registration:` followed by `ambiguousTop`, `lowConfidence`, `shiftTooLarge` or `sinkage` | The page could not be lined up with its neighbours. `sinkage` is normal on a chapter opening. | Check the header and the first lines; set `contentBox` or `offset` if they are off. |
+| `marginal print outside the side margin moved the text N in to the left\|right` | Marginal print (side notes, or a speck kept beside the text) would have come within 0.05 in of the page edge, so the page was moved off centre by N in. Nothing is lost. | Usually nothing. If the print is a stray mark, erase it with `contentBox.rect`; if it is a side note, the page is as close to centre as the notes allow. |
 | `header could not be moved into line (clamped)` | The aligned position would run off the page, so the block stopped at the edge. | Check that the header is where the book puts it. |
 | `the desk mask removed N %` | Print may have been masked with the desk. | Look at the overlay; try `disableDeskMask` for the scan, or set `contentBox.rect`. |
 | `the page is drawn blank, but N print-sized pieces of ink were found` | The page has no text block, yet print-sized ink was found on it. | Look at the scan; set `contentBox.rect` if it holds print. |
