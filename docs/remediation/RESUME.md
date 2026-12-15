@@ -7,8 +7,9 @@ are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
 ## Where things stand
 
 - **The branch `fix/v110-findings`** (cut from `main` at `2b50a9c`) holds session 4 and is not pushed and not
-  merged. `main` is at release v1.1.1. The user has been asked whether session 4 becomes v1.1.2 now or after
-  session 5; look for the answer before anything is merged, pushed or tagged.
+  merged. `main` is at release v1.1.1. **The user decided on 2026-12-15: the release v1.1.2 (session 4 with
+  JBIG2, and session 5) is made after session 5**, not before; ask again at the end of session 5 before
+  anything is merged, pushed or tagged.
 - **Session 4 did:** marginal print that looks like type is kept (number and label columns, side notes, marginal
   references: A2 12 of 13 checks, A3 26 of 27); the book's marginalia zones are learnt and written to the
   manifest; widths and scale are judged on the text block without marginal print (`textBlockBox`,

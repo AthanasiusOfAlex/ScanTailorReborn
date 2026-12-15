@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-15, end of session 4 (marginal print: number and label columns, side notes, the
 marginalia zones; the spine of a crease; and, beside the plan, lossless JBIG2 for the page images).
 **Release v1.1.1** was made on 2026-12-15, before session 4 (tag `v1.1.1` on `498df1c`; Homebrew tap and the
-installed plugin are at 1.1.1). Everything of session 4 is unreleased: the user is asked about a v1.1.2.
+installed plugin are at 1.1.1). Everything of session 4 is unreleased. **The user decided on 2026-12-15: v1.1.2 is released after session 5.**
 **Next:** session 5 (layout rulings R8, R3, R4, R7 and placement). [RESUME.md](RESUME.md) holds the prompt for it.
 **Branch:** `fix/v110-findings`, cut from `main` at `2b50a9c` on 2026-12-15, holds session 4 and is **not pushed and
 not merged**. The worktree `.claude/worktrees/agent-aadf0aaafd4c2102e` with the branch `feature/jbig2` is left
@@ -173,7 +173,7 @@ The arbiter's context was summarized once.
 | 1 | The harness, and fix 1 (marks erased inside the block) | **Done** (2026-12-14); see the session log |
 | 2 | Fix 2 (the warnings), and R9 | **Done** (2026-12-14); see the session log |
 | 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | **Done** (2026-12-15); see the session log. The user is asked about v1.1.1 |
-| 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model); the spine of a crease; JBIG2 | **Done** (2026-12-15); see the session log. The user is asked about v1.1.2 |
+| 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model); the spine of a crease; JBIG2 | **Done** (2026-12-15); see the session log. Release v1.1.2 after session 5 (the user, 2026-12-15) |
 | 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | Next |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | Open |
 | 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | Open |
