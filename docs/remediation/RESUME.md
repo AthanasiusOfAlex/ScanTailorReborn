@@ -16,7 +16,12 @@ are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
   3.3: the installed plugin carries the 1.0.1 skill text), and the user's word for push, tag and release.
 - Run `fix-s3b` (rings 1 to 3, the committed binary) is the state after session 3: `<lib>/runs/fix-s3b/` with
   `check-losses.ring-2.json`, `check-losses.ring-3.json`, `page-ink.ring-*.json` and `warned.json`. Compare
-  session 4 with `v110` and with `fix-s3b`. `fix-s3` is the run the reviewers saw (two small commits older).
+  session 4 with `v110` and with `fix-s3b`. `fix-s3` is the run the six reviewers saw (two small commits older);
+  the 26 pages that differ between the two were looked at by two more reviewers (2 better, none worse).
+  In `fix-s3b` nothing is worse than v1.1.0, the controls pass, C1 fails only on torrell.2015 p7 and A1 only on
+  pilsner.2006 p15, p16 (session 4), torrell.2015 p4 and pellegrino.1988 p30 (session 6).
+- A worktree of session 3 is left at `.claude/worktrees/agent-a320cd90129554e0d` (branch `s3-trim-canvas`); its
+  two commits are on the branch as `2ad5b9c` and `37b54ee`. It can be removed with the user's word.
 - The check list has 39 more ink checks since session 3 (`Tests/Corpus/claim-boxes.s3.json`); a session that
   fixes A2 and A3 (13 manual checks of A2, 24 of A3) should give them targets the same way first.
 - Open points of session 3 that belong to the detector and should be taken first in session 4, because they are

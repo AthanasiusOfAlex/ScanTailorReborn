@@ -133,7 +133,19 @@ Two writers never touch the same files; implementers that run side by side get t
 Measured in session 1: an Opus 5.5 · high writer of a 1,100-line Python tool with its proofs took 264 thousand
 tokens and 62 tool calls in two turns (23 minutes); an Opus 5.5 · high reviewer of a diff of four Swift files took
 133 thousand tokens and 23 tool calls (4 minutes). The two together moved the five-hour reading by about 5 points
-while the arbiter worked beside them. An Opus 5.5 · high implementer of Swift with tests is still not measured.
+while the arbiter worked beside them.
+
+Measured in session 3: an Opus 5.5 · high implementer of Swift with tests, from a written spec, took 291 thousand
+tokens and 132 tool calls (45 minutes; three fixes in the detector, with corpus runs of its own) and 230 thousand
+tokens and 63 tool calls (16 minutes; pass 2 and placement in a worktree). An Opus 5.5 · high writer of 39
+target boxes took 272 thousand tokens (23 minutes); a read-only diagnosis of the failing checks 347 thousand
+tokens and 134 tool calls (16 minutes); the review of a diff of about 1,500 lines 209 thousand tokens (7
+minutes); a pruning of the target list 186 thousand tokens (5 minutes). Six Opus 5.5 · medium page reviewers took
+122 to 191 thousand tokens each (3 to 11 minutes). The two page reviewers of the final run took 106 and 132
+thousand tokens (5 and 9 minutes). The whole session moved the five-hour reading from 13 % to 59 % (46 points,
+over two context windows of the arbiter: the first was summarized at about 350 thousand tokens) and the weekly
+Fable reading from 91 % to 96 %; fourteen agents ran, all on Opus 5.5. Machine time: a full pass of rings 1 to 3
+takes about 30 minutes.
 
 ## The sessions
 
@@ -630,7 +642,9 @@ the controls as the target.
 **Commits on the branch, in order:** `9b2f7d0` (the field `Cluster.largestComponentPixels`), `05880b9` (A4),
 `6f3efa3` (corpus: targets for the manual checks), `3201c25` (fix 3), `6a045d9` (fix 4), `cb816d8` (a speck that
 meets a line's box hangs with it), `2ad5b9c` (the width trim), `37b54ee` (the canvas of its own), `88735c7` (a
-drawn mark stays under an erased rectangle), `1bd857a` (the review's points). Fast tests green (352).
+drawn mark stays under an erased rectangle), `1bd857a` (the review's points), `2147769` (a member of the number
+column is at least 0.04 in tall; no `trim` warning for a trimmed sliver or line), `5a42059` (corpus: 211 junk
+targets dropped). Fast tests green (353).
 
 **The design, from the manifests of `fix-s2` and `fix-s1b`** (the arbiter's queries; no image was needed):
 
@@ -693,7 +707,7 @@ warns; (b) on a camera page a fragment at least 0.06 in long that met a line's b
 broken descender under the last line) is now `deskResidue` and erased; (c) memory of
 `extractComponentsWithMasks` on a very large closed region (not seen: simpson.1968 ran in 66 s as before).
 
-**Result (run `fix-s3`, rings 1 to 3, the binary of `88735c7`; `1bd857a` is not yet in a ring).** All 30 runs
+**Result of the first run (`fix-s3`, rings 1 to 3, the binary of `88735c7`; the final run is below).** All 30 runs
 succeed. Nothing is worse than the baseline; the four controls pass and no control page is newly flagged
 (flannery.1993 p6 moved by 4 px, the only layout change on a control). Ring 1: the probes keep 118, 117, 121 and
 1 items (v110: 89, 89, 25, 1; `fix-s2`: 97, 96, 25, 1), none worse; the gutter ladder is whole from 0.2 in.
@@ -759,6 +773,48 @@ before and not new:** where letters touch the crease or its shadow, the strip co
 and is erased with them (the first letters of about 28 lines of gutter-spread p12, words on simpson.1968 p9, 13,
 16; 2 to 5 thousand px each); v1.1.0 blanked the whole strip there. The remedy proposed: erase only the spine of
 the crease (within about 0.04 in of its running centre); 13 corpus pages have a crease that overlaps the box.
+
+**The final run (`fix-s3b`, rings 1 to 3, the binary of `2147769`, the targets of `5a42059`).** After the
+diagnosis the 211 targets it showed to be junk were listed with their reasons in
+`Tests/Corpus/excluded-targets.v110.json` and dropped from six checks (entries 77, 101, 102, 110, 111, 112; the
+15 page checks they belong to still fail on v110 and pass on `fix-s3`; the baseline before the pruning is
+`check-losses.before-prune.json`). All 30 runs succeed; nothing is worse than the baseline; the four controls
+pass. Ring 1 is identical to `fix-s3` (118, 117, 121, 1; none worse). Loss checks, pages passing / failing /
+manual:
+
+| Cause | Ring 2 | Ring 3 | Still failing |
+|---|---|---|---|
+| A1 | 9 / 2 / 0 | 4 / 2 / 0 | pellegrino.1988 p30, torrell.2015 p4 (camera gap, session 6); pilsner.2006 p15, p16 (session 4) |
+| A4 | 1 / 0 / 0 | – | – |
+| C1 | 11 / 1 / 1 | 30 / 0 / 2 | torrell.2015 p7 (C4, session 6) |
+| C3 (canvas) | 7 / 1 / 31 | 2 / 0 / 0 | pellegrino.1988 p19 (session 6) |
+| B1 | 55 / 2 / 0 | 19 / 2 / 0 | as before: belmans.1979 p27, liguori.1905 p2, anscombe.1963 p9, p11 |
+| all | 89 / 16 / 93 | 60 / 16 / 30 | |
+
+The kept share of ink drops by more than 0.002 on two pages only: torrell.2015 p5 (0.9931 to 0.9901, the
+rescaling) and vasquez.1614 p14 (0.890 to 0.798, the box over pieces of the stamp, as in `fix-s3`). `warned.py`:
+of the pages silent in v1.1.0 and still open, 5 stay silent (lugo.1893 p8; long.2015 p1, p6; vermeersch.1932 p5;
+hofstadter.1970 p6: all lose ink before the box, session 9, or need an eye); vermeersch.1932 p4 is no longer an
+open page. Of the pages flagged in v1.1.0 and still open, 4 are silent (SLE.2 p3; lugo.1893 p6; anscombe.1963
+p11; vasquez.1631 p13: the R9 pages of session 2, and SLE.2 p3, whose A3 loss is session 4's). Against `fix-s3`
+no flag is new and none is cleared; the layout differs on torrell.2015 (p4 in box and canvas, eight pages in
+origin), simpson.1968 (all 16 pages in box and canvas) and vasquez.1631 p6 (box): the number-column rule.
+
+**The eye on the final run** (two Opus 5.5 · medium reviewers, `fix-s3b` against `fix-s3` and the source; sheets
+in `<lib>/runs/fix/sheets/s3/r7` and `r8`). All 26 pages whose layout differs were looked at: **2 better, 24 the
+same, none worse.** torrell.2015 p4: the box is back on the print (the crumbs of the page edge and the desk
+texture left it; every line start and line end is whole), and the page has the book's size again instead of a
+canvas of its own; its header and folio 435 are still missing (session 6). The eight other pages of torrell.2015
+moved up 2 px; p7 is as in `fix-s3`. simpson.1968 p3: three slivers at the outer edge left the box and the page
+has the book's scale again (header, folio [292] and the line ends at the gutter whole); the other 15 pages are
+the same ink 0.6 % smaller (the common canvas went from 6.89 × 9.87 to 6.87 × 9.81 in); pages 4, 11, 13 and 15
+still have the size of the scan half (open point 5). On p16 a fragment of the facing page ("Eap.") is no longer
+drawn. Only p3 was read letter by letter against the source; on the others the gutter line ends match `fix-s3`
+pixel for pixel. vasquez.1631 p6: a strip of loose specks at the foot left the box (195 px); the page is
+unusable in both runs (the desk mask removes 74 % of the scan: C2, session 6).
+
+**Tests at the end.** Fast suite green (353). The five touched suites also ran in a debug build, which keeps the
+pixel bounds asserts (`scripts/test.sh debug` with a filter: 64 tests, 5 minutes): green.
 
 **Open points for later sessions, found here:**
 
