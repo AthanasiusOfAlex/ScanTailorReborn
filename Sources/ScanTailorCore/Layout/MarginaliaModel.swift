@@ -1,0 +1,150 @@
+import ScanTailorContracts
+
+extension ContentBoxDetector {
+    /// Where a book sets its marginal print on one side of the text block: the band from `fromInches` to `toInches`
+    /// out from the block's edge.
+    public struct MarginaliaZone: Sendable, Equatable, Codable {
+        /// Inner limit of the band, in inches from the text block's edge.
+        public var fromInches: Double
+        /// Outer limit of the band, in inches from the text block's edge.
+        public var toInches: Double
+        /// Number of pages whose marginal print taught the band.
+        public var pageCount: Int
+
+        public init(fromInches: Double, toInches: Double, pageCount: Int) {
+            self.fromInches = fromInches
+            self.toInches = toInches
+            self.pageCount = pageCount
+        }
+    }
+
+    /// The book's marginalia zones, left and right of the text block (`nil` on a side where none was learned).
+    /// Inner and outer margins are not told apart: on the measured books the notes stand at the same distance on
+    /// both.
+    public struct MarginaliaModel: Sendable, Equatable, Codable {
+        public var left: MarginaliaZone?
+        public var right: MarginaliaZone?
+
+        public init(left: MarginaliaZone? = nil, right: MarginaliaZone? = nil) {
+            self.left = left
+            self.right = right
+        }
+
+        /// Whether a zone was learned on either side.
+        public var isEmpty: Bool { left == nil && right == nil }
+    }
+
+    /// Learns the book's marginalia zones from the pass 1 results of its pages, without the bitmaps.
+    ///
+    /// The evidence on each side is the page's ``DetectionResult/marginaliaBoxes`` whose retained cluster is
+    /// glyph-like (``isGlyphLike(_:scale:)``), of two or more pieces (``Cluster/pieceCount``), and does not stand in the column of a run down the margin (a cluster
+    /// of the page, retained or carried by a rejected candidate, that is ``isRunDownTheMargin(_:scale:)``, sharing
+    /// half its width): for each, the gap from the text block's edge and its far end (gap plus width), in inches.
+    /// Items whose far end lies more than 1.0 in out (a contents column) are left out. A zone exists on a side when
+    /// the items stand on at least 3 pages: from the 5th percentile of their gaps to the 95th percentile of their far
+    /// ends, widened by 0.03 in. Vertical download stamps recur at a steady gap too, but they are runs, never
+    /// glyph-like, and the pieces in their columns are left out.
+    /// - Parameters:
+    ///   - results: The pages' results, in their final coordinates (pages with a content box set by hand left out).
+    ///   - dpi: Resolution of the coordinates.
+    public static func learnMarginalia(from results: [DetectionResult], dpi: Int) -> MarginaliaModel {
+        let scale = Double(max(72, dpi)) / 600.0
+        let inch = 600.0 * scale
+        var items: [Bool: [(page: Int, gap: Double, far: Double)]] = [true: [], false: []]
+        for (page, result) in results.enumerated() {
+            guard let block = result.textBlockBox, !result.marginaliaBoxes.isEmpty else { continue }
+            let runs = (result.retainedClusters + result.rejectedClusters.compactMap(\.cluster))
+                .filter { isRunDownTheMargin($0, scale: scale) }
+            for box in result.marginaliaBoxes {
+                // Only items of two or more pieces teach: a side note, a reference, a number of two digits. Single
+                // specks of show-through that the page rule kept recur beside the text of some books (vasquez.1631,
+                // vasquez.1614) and would teach a zone that puts back only more of them.
+                guard let cluster = result.retainedClusters.first(where: { $0.exactBounds == box }),
+                      (cluster.pieceCount ?? 0) >= 2,
+                      isGlyphLike(cluster, scale: scale), let left = side(of: box, beside: block) else { continue }
+                let inRunColumn = runs.contains { run in
+                    let r = run.exactBounds
+                    return r != box && side(of: r, beside: block) == left
+                        && 2 * (min(r.maxX, box.maxX) - max(r.minX, box.minX)) >= box.width
+                }
+                guard !inRunColumn else { continue }
+                let gap = Double(left ? block.minX - box.maxX : box.minX - block.maxX) / inch
+                let far = gap + Double(box.width) / inch
+                guard far <= 1.0 else { continue }
+                items[left, default: []].append((page, gap, far))
+            }
+        }
+        func zone(_ side: [(page: Int, gap: Double, far: Double)]) -> MarginaliaZone? {
+            let pages = Set(side.map(\.page)).count
+            guard pages >= 3,
+                  let from = percentile(side.map(\.gap), 0.05),
+                  let to = percentile(side.map(\.far), 0.95) else { return nil }
+            return MarginaliaZone(fromInches: max(0, from - 0.03), toInches: to + 0.03, pageCount: pages)
+        }
+        return MarginaliaModel(left: zone(items[true] ?? []), right: zone(items[false] ?? []))
+    }
+
+    /// Puts back on one page the marginal print that the book's zones vouch for: a rejected marginal candidate
+    /// (one that carries its cluster) that is glyph-like, passed the positional tests of the page rule, lies
+    /// wholly inside the zone of its side and within the body's rows (with 0.2 in of slack) is retained, level
+    /// with a line or not, of one piece or many. The box, ``DetectionResult/marginaliaBoxes`` and the confidence
+    /// follow. A page with nothing to put back is returned unchanged.
+    /// - Parameters:
+    ///   - model: The book's zones (``learnMarginalia(from:dpi:)``).
+    ///   - result: The page's result, in the coordinates the model was learned in.
+    ///   - dpi: Resolution of the coordinates.
+    public static func applyMarginalia(_ model: MarginaliaModel, to result: DetectionResult, dpi: Int) -> DetectionResult {
+        guard !model.isEmpty, let block = result.textBlockBox, let contentBox = result.contentBox else { return result }
+        let scale = Double(max(72, dpi)) / 600.0
+        let inch = 600.0 * scale
+        let slack = Int((0.2 * inch).rounded())
+        var reinstated: [Cluster] = []
+        var remaining: [RejectedCluster] = []
+        for item in result.rejectedClusters {
+            guard let cluster = item.cluster, item.passesPositionalTests == true,
+                  let left = side(of: item.box, beside: block), let zone = left ? model.left : model.right,
+                  item.box.minY >= block.minY - slack, item.box.maxY <= block.maxY + slack,
+                  isGlyphLike(cluster, scale: scale) else {
+                remaining.append(item)
+                continue
+            }
+            let box = item.box
+            let gap = Double(left ? block.minX - box.maxX : box.minX - block.maxX) / inch
+            let far = gap + Double(box.width) / inch
+            if gap >= zone.fromInches && far <= zone.toInches {
+                reinstated.append(cluster)
+            } else {
+                remaining.append(item)
+            }
+        }
+        guard !reinstated.isEmpty else { return result }
+        let retained = result.retainedClusters + reinstated
+        // The confidence is the retained share of the page's clustered ink; the total is recovered from it.
+        let before = result.retainedClusters.reduce(0) { $0 + $1.foregroundPixels }
+        let added = reinstated.reduce(0) { $0 + $1.foregroundPixels }
+        let confidence = result.confidence > 0 && before > 0
+            ? Double(before + added) / (Double(before) / result.confidence)
+            : result.confidence
+        return DetectionResult(
+            contentBox: reinstated.reduce(contentBox) { $0.union($1.exactBounds) },
+            mainBodyBox: result.mainBodyBox,
+            retainedClusters: retained,
+            rejectedClusters: remaining,
+            hangingMarks: result.hangingMarks,
+            creaseJoinedPieces: result.creaseJoinedPieces,
+            textBlockBox: block,
+            marginaliaBoxes: marginaliaBoxes(of: retained.map(\.exactBounds), beside: block),
+            confidence: confidence
+        )
+    }
+
+    /// The `p` quantile of `values` with linear interpolation between the ranks (`nil` when empty).
+    static func percentile(_ values: [Double], _ p: Double) -> Double? {
+        let sorted = values.sorted()
+        guard let first = sorted.first else { return nil }
+        guard sorted.count > 1 else { return first }
+        let rank = p * Double(sorted.count - 1)
+        let lower = Int(rank.rounded(.down)), upper = min(sorted.count - 1, lower + 1)
+        return sorted[lower] + (sorted[upper] - sorted[lower]) * (rank - Double(lower))
+    }
+}

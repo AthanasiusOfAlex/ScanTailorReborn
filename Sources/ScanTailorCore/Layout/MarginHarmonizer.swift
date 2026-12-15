@@ -194,6 +194,13 @@ public struct MarginHarmonizer: Sendable {
         /// hand, and in plans written before the field existed). The page review warns when several lie level with
         /// the box.
         public var creaseJoinedPieceBoxes: [Rect2I]?
+        /// The page's text block in source page coordinates (``ContentBoxDetector/DetectionResult/textBlockBox``;
+        /// `nil` for a blank page, for a box set by hand, and in plans written before the field existed).
+        public var textBlockBox: Rect2I?
+        /// Retained clusters that stand wholly beside the text block, level with its rows: side notes, marginal
+        /// numbers and references (``ContentBoxDetector/DetectionResult/marginaliaBoxes``; `nil` when the page has
+        /// none, for a box set by hand, and in plans written before the field existed).
+        public var marginaliaBoxes: [Rect2I]?
         /// Target destination origin `(x, y)` on the canonical output canvas where `sourceContentBox.origin` is placed.
         public var destinationOrigin: Point2I
         /// Target canonical output canvas dimensions in pixels (at `dpi`, typically 600 DPI).
@@ -227,6 +234,8 @@ public struct MarginHarmonizer: Sendable {
             rejectedClusters: [ContentBoxDetector.RejectedCluster]? = nil,
             hangingMarkBoxes: [Rect2I]? = nil,
             creaseJoinedPieceBoxes: [Rect2I]? = nil,
+            textBlockBox: Rect2I? = nil,
+            marginaliaBoxes: [Rect2I]? = nil,
             destinationOrigin: Point2I,
             canvasSize: Size2I,
             verticalAnchorEdge: VerticalAnchorEdge? = nil,
@@ -237,6 +246,8 @@ public struct MarginHarmonizer: Sendable {
             self.rejectedClusters = rejectedClusters
             self.hangingMarkBoxes = hangingMarkBoxes
             self.creaseJoinedPieceBoxes = creaseJoinedPieceBoxes
+            self.textBlockBox = textBlockBox
+            self.marginaliaBoxes = marginaliaBoxes
             self.verticalAnchorEdge = verticalAnchorEdge
             self.proposedCanvasSize = proposedCanvasSize
             self.pageIndex = pageIndex
@@ -665,6 +676,8 @@ public struct MarginHarmonizer: Sendable {
                     rejectedClusters: det.rejectedClusters,
                     hangingMarkBoxes: det.hangingMarks.isEmpty ? nil : det.hangingMarks,
                     creaseJoinedPieceBoxes: det.creaseJoinedPieces.isEmpty ? nil : det.creaseJoinedPieces,
+                    textBlockBox: det.textBlockBox,
+                    marginaliaBoxes: det.marginaliaBoxes.isEmpty ? nil : det.marginaliaBoxes,
                     destinationOrigin: placedOrigin,
                     canvasSize: pageCanvas,
                     verticalAnchorEdge: anchorEdge,

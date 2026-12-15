@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import ScanTailorContracts
 @testable import ScanTailorCore
+@testable import ScanTailorPipeline
 
 /// Print beside the text block (findings A2 and A3 of the v1.1.0 stress test): side notes, marginal references and
 /// numbers, contents labels and page numbers, a word of a title that sticks out. The page rule of
@@ -217,6 +218,58 @@ struct MarginaliaTests {
         #expect(ContentBoxDetector.inkWeightedMedian([]) == nil)
     }
 
+    // MARK: - The book-level marginalia model
+
+    @Test("Side notes 0.07 in out and 0.45 in wide on four of six pages teach a zone; a mark in it is put back, one outside is not")
+    func zoneIsLearnedAndApplied() throws {
+        let notes = (0..<6).map { k -> ContentBoxDetector.DetectionResult in
+            k < 4 ? modelPage(marginal: [note(x: modelRight + 42, y: 900 + 100 * k)]) : modelPage()
+        }
+        let model = ContentBoxDetector.learnMarginalia(from: notes, dpi: 600)
+        let zone = try #require(model.right)
+        #expect(model.left == nil)
+        #expect(zone.pageCount == 4)
+        #expect(abs(zone.fromInches - 0.04) < 0.005)
+        #expect(abs(zone.toInches - 0.55) < 0.005)
+
+        // A fifth page: a one-piece mark 0.17 in out, in the paragraph break (level with no line), and one 0.67 in out.
+        let inside = Rect2I(x: modelRight + 100, y: lineY(13) + 10, width: 30, height: 40)
+        let outside = Rect2I(x: modelRight + 400, y: lineY(15) + 50, width: 30, height: 40)
+        let fifth = modelPage(rejected: [mark(inside), mark(outside)])
+        let applied = ContentBoxDetector.applyMarginalia(model, to: fifth, dpi: 600)
+        #expect(applied.retainedClusters.contains { $0.exactBounds == inside })
+        #expect(applied.marginaliaBoxes == [inside])
+        #expect(applied.contentBox?.maxX == inside.maxX)
+        #expect(!applied.rejectedClusters.contains { $0.box == inside })
+        #expect(applied.rejectedClusters.contains { $0.box == outside })
+        #expect(!applied.retainedClusters.contains { $0.exactBounds == outside })
+        #expect(applied.confidence > fifth.confidence)
+        // A mark that failed the positional tests is not put back, even inside the zone.
+        let blocked = ContentBoxDetector.applyMarginalia(model, to: modelPage(rejected: [mark(inside, positional: false)]), dpi: 600)
+        #expect(!blocked.retainedClusters.contains { $0.exactBounds == inside })
+    }
+
+    @Test("A book whose only recurring marginal items are vertical runs learns no zone")
+    func verticalRunsTeachNoZone() {
+        let pages = (0..<6).map { _ -> ContentBoxDetector.DetectionResult in
+            // A download stamp 0.52 in out, and a glyph-sized piece of it standing apart in its column.
+            let stamp = ContentBoxDetector.Cluster(
+                exactBounds: Rect2I(x: modelRight + 312, y: 800, width: 30, height: 600),
+                foregroundPixels: 9000, largestComponentPixels: 900, pieceCount: 12, pieceHeight: 40, pieceWidth: 30)
+            let piece = ContentBoxDetector.Cluster(
+                exactBounds: Rect2I(x: modelRight + 314, y: 1450, width: 26, height: 40),
+                foregroundPixels: 700, largestComponentPixels: 700, pieceCount: 1, pieceHeight: 40, pieceWidth: 26)
+            return modelPage(marginal: [stamp, piece])
+        }
+        #expect(ContentBoxDetector.learnMarginalia(from: pages, dpi: 600).isEmpty)
+    }
+
+    @Test("Side notes on two pages teach no zone")
+    func twoPagesTeachNoZone() {
+        let pages = (0..<6).map { k in k < 2 ? modelPage(marginal: [note(x: modelRight + 42, y: 900)]) : modelPage() }
+        #expect(ContentBoxDetector.learnMarginalia(from: pages, dpi: 600).isEmpty)
+    }
+
     // MARK: - Reading and writing
 
     @Test("Results and clusters written before the new fields still decode")
@@ -238,7 +291,95 @@ struct MarginaliaTests {
         #expect(result.rejectedClusters.first?.passesPositionalTests == nil)
     }
 
+    @Test("The new fields round-trip, and the scale normalizer scales them")
+    func newFieldsRoundTripAndScale() throws {
+        let inside = Rect2I(x: modelRight + 100, y: lineY(13) + 10, width: 30, height: 40)
+        let page = modelPage(marginal: [note(x: modelRight + 42, y: 900)], rejected: [mark(inside)])
+        let decoded = try JSONDecoder().decode(ContentBoxDetector.DetectionResult.self, from: JSONEncoder().encode(page))
+        #expect(decoded == page)
+        #expect(decoded.marginaliaBoxes.count == 1)
+
+        let scale = Size2D(width: 0.5, height: 2)
+        let bounds = Size2I(width: 4000, height: 9000)
+        let scaled = TextBlockScaleNormalizer.scaled(page, by: scale, within: bounds)
+        func s(_ r: Rect2I) -> Rect2I { TextBlockScaleNormalizer.scaled(r, by: scale, within: bounds) }
+        #expect(scaled.textBlockBox == page.textBlockBox.map(s))
+        #expect(scaled.marginaliaBoxes == page.marginaliaBoxes.map(s))
+        let line = try #require(scaled.retainedClusters.first)
+        #expect(line.pieceCount == 90 && line.pieceHeight == 80 && line.pieceWidth == 7)
+        #expect(line.largestComponentPixels == 560)
+        let candidate = try #require(scaled.rejectedClusters.first)
+        #expect(candidate.cluster?.exactBounds == s(inside))
+        #expect(candidate.cluster?.pieceHeight == 80 && candidate.cluster?.pieceWidth == 15)
+        #expect(candidate.passesPositionalTests == true)
+
+        let model = ContentBoxDetector.MarginaliaModel(right: .init(fromInches: 0.04, toInches: 0.55, pageCount: 4))
+        #expect(try JSONDecoder().decode(ContentBoxDetector.MarginaliaModel.self, from: JSONEncoder().encode(model)) == model)
+    }
+
+    @Test("The manifest carries the zones and each plan its text block and marginal boxes; old manifests still decode")
+    func manifestCarriesTheModel() throws {
+        var manifest = PageReviewLossTests.book { pages in
+            pages[2].layoutPlan.textBlockBox = Rect2I(x: 600, y: 600, width: 3000, height: 4800)
+            pages[2].layoutPlan.marginaliaBoxes = [Rect2I(x: 3642, y: 900, width: 270, height: 150)]
+        }
+        manifest.marginaliaModel = ContentBoxDetector.MarginaliaModel(right: .init(fromInches: 0.04, toInches: 0.55, pageCount: 4))
+        let data = try JSONEncoder().encode(manifest)
+        #expect(try JSONDecoder().decode(BookProcessingManifest.self, from: data) == manifest)
+
+        // Without the new keys (a manifest written before them) the fields read as nil.
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json["marginaliaModel"] = nil
+        var pages = try #require(json["pages"] as? [[String: Any]])
+        for i in pages.indices {
+            var plan = try #require(pages[i]["layoutPlan"] as? [String: Any])
+            plan["textBlockBox"] = nil
+            plan["marginaliaBoxes"] = nil
+            pages[i]["layoutPlan"] = plan
+        }
+        json["pages"] = pages
+        let old = try JSONDecoder().decode(BookProcessingManifest.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(old.marginaliaModel == nil)
+        #expect(old.pages[2].layoutPlan.textBlockBox == nil && old.pages[2].layoutPlan.marginaliaBoxes == nil)
+    }
+
     // MARK: - Helpers
+
+    /// Right end of the lines of ``modelPage(marginal:rejected:)``.
+    let modelRight = 2400
+
+    /// A stored result (no bitmap) of a page with lines from x = 600 to 2400, 70 px apart, with a paragraph break in
+    /// place of lines 12 to 15, its text block recorded; `marginal` clusters are retained and listed as marginalia, `rejected` are rejected.
+    func modelPage(
+        marginal: [ContentBoxDetector.Cluster] = [], rejected: [ContentBoxDetector.RejectedCluster] = []
+    ) -> ContentBoxDetector.DetectionResult {
+        let lines = (0..<30).filter { !(12..<16).contains($0) }.map { i in
+            ContentBoxDetector.Cluster(
+                exactBounds: Rect2I(x: 600, y: lineY(i), width: modelRight - 600, height: 40), foregroundPixels: 90 * 560,
+                largestComponentPixels: 560, pieceCount: 90, pieceHeight: 40, pieceWidth: 14)
+        }
+        let body = lines.dropFirst().reduce(lines[0].exactBounds) { $0.union($1.exactBounds) }
+        let retained = lines + marginal
+        let box = retained.dropFirst().reduce(retained[0].exactBounds) { $0.union($1.exactBounds) }
+        return ContentBoxDetector.DetectionResult(
+            contentBox: box, mainBodyBox: body, retainedClusters: retained, rejectedClusters: rejected,
+            textBlockBox: body, marginaliaBoxes: marginal.map(\.exactBounds), confidence: 0.9)
+    }
+
+    /// A side note of three lines, 0.45 in wide and 0.25 in tall, its left end at `x`.
+    func note(x: Int, y: Int) -> ContentBoxDetector.Cluster {
+        ContentBoxDetector.Cluster(
+            exactBounds: Rect2I(x: x, y: y, width: 270, height: 150), foregroundPixels: 6000,
+            largestComponentPixels: 300, pieceCount: 40, pieceHeight: 30, pieceWidth: 14)
+    }
+
+    /// A rejected one-piece mark of glyph size at `box` that carries its cluster.
+    func mark(_ box: Rect2I, positional: Bool = true) -> ContentBoxDetector.RejectedCluster {
+        let cluster = ContentBoxDetector.Cluster(
+            exactBounds: box, foregroundPixels: box.area, largestComponentPixels: box.area,
+            pieceCount: 1, pieceHeight: box.height, pieceWidth: box.width)
+        return ContentBoxDetector.RejectedCluster(box: box, reason: .isolatedColumn, cluster: cluster, passesPositionalTests: positional)
+    }
 
     /// Left end of the lines of ``textPage(skipping:)``.
     let textLeft = 700

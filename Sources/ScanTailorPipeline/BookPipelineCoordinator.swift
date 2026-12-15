@@ -334,6 +334,10 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// Book-wide running-header statistics (`nil` when detection is disabled or for manifests
     /// written before Substep 6.1.1).
     public var runningHeaderModel: RunningHeaderModel?
+    /// The book's marginalia zones, left and right of the text block, learned from the side notes, marginal
+    /// numbers and references kept on its pages (`nil` for manifests written before they were learned; a side
+    /// without a zone is left out).
+    public var marginaliaModel: ContentBoxDetector.MarginaliaModel?
     /// Book-wide vertical registration summary (`nil` when no anchors were available or for
     /// manifests written before Substep 6.1.2).
     public var verticalRegistration: VerticalRegistrationSummary?
@@ -437,6 +441,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case physicalScaleAmbiguous
         case sourcePageGeometry
         case runningHeaderModel
+        case marginaliaModel
         case verticalRegistration
         case dimensionConsensus
         case adjustments
@@ -465,6 +470,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.physicalScaleAmbiguous = try container.decodeIfPresent(Bool.self, forKey: .physicalScaleAmbiguous) ?? false
         self.sourcePageGeometry = try container.decodeIfPresent([SourcePageGeometryRecord].self, forKey: .sourcePageGeometry) ?? []
         self.runningHeaderModel = try container.decodeIfPresent(RunningHeaderModel.self, forKey: .runningHeaderModel)
+        self.marginaliaModel = try container.decodeIfPresent(ContentBoxDetector.MarginaliaModel.self, forKey: .marginaliaModel)
         self.verticalRegistration = try container.decodeIfPresent(VerticalRegistrationSummary.self, forKey: .verticalRegistration)
         self.dimensionConsensus = try container.decodeIfPresent(DimensionConsensusSummary.self, forKey: .dimensionConsensus)
         self.adjustments = try container.decodeIfPresent(AdjustmentReport.self, forKey: .adjustments)
@@ -1752,6 +1758,23 @@ public struct BookPipelineCoordinator: Sendable {
             scaleClock.add("pass1.textBlockScale", ContinuousClock.now - start)
         }
 
+        // 1c (continued). The automatic detections in their final coordinates, and the book's marginalia zones:
+        // learned from every page whose box is not set by hand, then applied to each (findings A2, A3).
+        var finalDetections = numbered.indices.map { k -> ContentBoxDetector.DetectionResult in
+            let slice = scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex]
+            let size = resampledBitmaps[k].map { Size2I(width: $0.width, height: $0.height) }
+                ?? Size2I(width: slice.cleaned.width, height: slice.cleaned.height)
+            return textBlockScales[k].map { TextBlockScaleNormalizer.scaled(automaticDetections[k], by: $0, within: size) }
+                ?? automaticDetections[k]
+        }
+        let learnablePages = numbered.indices.filter { numbered[$0].manualOverride?.overrideContentBox == nil }
+        let marginaliaModel = ContentBoxDetector.learnMarginalia(
+            from: learnablePages.map { finalDetections[$0] }, dpi: configuration.processingDPI
+        )
+        for k in learnablePages {
+            finalDetections[k] = ContentBoxDetector.applyMarginalia(marginaliaModel, to: finalDetections[k], dpi: configuration.processingDPI)
+        }
+
         // 1c (continued). Content-box edits, applied over the automatic detection.
         var pass1Pages: [Pass1Page] = []
         pass1Pages.reserveCapacity(numbered.count)
@@ -1762,8 +1785,7 @@ public struct BookPipelineCoordinator: Sendable {
             let finalCleaned = resampledBitmaps[k] ?? slice.cleaned
             let pageSize = Size2I(width: finalCleaned.width, height: finalCleaned.height)
             var manualOverride = page.manualOverride
-            var detection = textBlockScale.map { TextBlockScaleNormalizer.scaled(automaticDetections[k], by: $0, within: pageSize) }
-                ?? automaticDetections[k]
+            var detection = finalDetections[k]
             let tracedLines = textBlockScale.map { scale in
                 slice.tracedLines.map { line in
                     PolyLine2D(points: line.points.map { Point2D(x: $0.x * scale.width, y: $0.y * scale.height) })
@@ -1979,6 +2001,8 @@ public struct BookPipelineCoordinator: Sendable {
                 overriddenPlans[idx].retainedClusterBoxes = [customBox]
                 overriddenPlans[idx].hangingMarkBoxes = nil
                 overriddenPlans[idx].creaseJoinedPieceBoxes = nil
+                overriddenPlans[idx].textBlockBox = nil
+                overriddenPlans[idx].marginaliaBoxes = nil
             }
         }
         var registrationRecords: [PageVerticalRegistration?] = Array(repeating: nil, count: pass1Pages.count)
@@ -2305,6 +2329,7 @@ public struct BookPipelineCoordinator: Sendable {
             adjustments: adjustmentReport,
             sourceScanNumbers: scanNumbers
         )
+        manifest.marginaliaModel = marginaliaModel
 
         manifest.smoothing = configuration.binarizerConfiguration.smoothing.rawValue
         manifest.binarizeDPI = configuration.processingDPI * configuration.binarizerConfiguration.supersampling
