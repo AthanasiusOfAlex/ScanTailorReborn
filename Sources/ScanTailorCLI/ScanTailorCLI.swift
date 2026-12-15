@@ -1060,7 +1060,7 @@ public struct ScanTailorCLI {
                     guard let d = page.dimension, d.dimensionClass == .outlier else { return nil }
                     let kinds = d.kinds.map(\.rawValue).joined(separator: "/")
                     let scale = d.scaleMismatch ? " scale≠" : ""
-                    let own = d.pdfPageSizePoints.map { String(format: " own %.1f×%.1f in", $0.width / 72, $0.height / 72) } ?? ""
+                    let own = d.pdfPageSizePoints.map { String(format: " fitted to its content %.1f×%.1f in", $0.width / 72, $0.height / 72) } ?? ""
                     return "p\(page.outputPageIndex + 1) \(kinds) \(Self.percent(d.widthDeviation)) W \(Self.percent(d.heightDeviation)) H\(scale)\(own)"
                 }
                 if !described.isEmpty { text += " (" + described.prefix(6).joined(separator: "; ") + (described.count > 6 ? "; …" : "") + ")" }

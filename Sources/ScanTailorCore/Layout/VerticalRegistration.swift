@@ -126,9 +126,14 @@ public struct VerticalRegistrationSummary: Sendable, Equatable, Codable {
 ///
 /// Because the lines are medians of the pages themselves, the typical page does not move.
 ///
-/// Pages that are *meant* to sit elsewhere keep their placement: Tier 3 pages, Tier 2 pages anchored by
-/// their bottom edge (chapter openers with sinkage) or at a natural position, and pages flagged as title-like
-/// or with top sinkage. Pages whose anchor is ambiguous or weak stay on the box-top placement.
+/// Pages that are *meant* to sit elsewhere keep their placement (``PageVerticalRegistration/Method/preserved``):
+/// Tier 3 pages, Tier 1 and Tier 2 pages that the harmonizer placed on the foot line or at their natural height
+/// (``MarginHarmonizer/VerticalAnchorEdge/bottom`` or ``MarginHarmonizer/VerticalAnchorEdge/natural``: openings with
+/// sinkage, front matter; flags `registration:bottomAnchored` and `registration:naturalPosition`), and pages flagged
+/// as title-like or with top sinkage. None of them feeds the header or body line. Pages whose anchor is ambiguous or
+/// weak stay on the box-top placement, and so does a page whose running header the harmonizer refused because it
+/// stands far below the head (``MarginHarmonizer/PageLayoutPlan/runningHeaderRefused``; flag
+/// `registration:headerRefused`).
 public struct VerticalRegistration: Sendable {
     /// Tuning parameters.
     public struct Configuration: Sendable, Equatable {
@@ -222,7 +227,7 @@ public struct VerticalRegistration: Sendable {
         // Sides on which running headers were detected. A page on a side with none, in a book that has
         // headers elsewhere, may simply be a page whose header was missed, so its first line is not
         // trusted as a body baseline.
-        let sidesWithHeaders = Set(pages.filter { $0.anchor?.kind == .runningHeader }.map(\.plan.side))
+        let sidesWithHeaders = Set(pages.filter { $0.anchor?.kind == .runningHeader && $0.plan.runningHeaderRefused != true }.map(\.plan.side))
 
         // 1. Classify each page: decided now, or a candidate for registration.
         enum Kind { case header, body }
@@ -254,7 +259,8 @@ public struct VerticalRegistration: Sendable {
                 case .standaloneFloating:
                     records[i] = PageVerticalRegistration(method: .preserved, flags: ["registration:floating"])
                     continue
-                case .edgeAnchoredPartial where page.plan.verticalAnchorEdge != .top:
+                case .edgeAnchoredPartial where page.plan.verticalAnchorEdge != .top,
+                     .fullBody where page.plan.verticalAnchorEdge == .bottom || page.plan.verticalAnchorEdge == .natural:
                     let flag = page.plan.verticalAnchorEdge == .bottom ? "registration:bottomAnchored" : "registration:naturalPosition"
                     records[i] = PageVerticalRegistration(method: .preserved, flags: [flag])
                     continue
@@ -268,6 +274,11 @@ public struct VerticalRegistration: Sendable {
                 continue
             }
             if !forced {
+                if anchor.kind == .runningHeader && page.plan.runningHeaderRefused == true {
+                    // Rule V2 refused the header (it stands far below the head): the page is not a header page.
+                    records[i] = PageVerticalRegistration(method: .boxTop, flags: ["registration:headerRefused"])
+                    continue
+                }
                 if anchor.flags.contains("titleLike") {
                     records[i] = PageVerticalRegistration(method: .preserved, flags: ["registration:titleLike"])
                     continue

@@ -104,18 +104,18 @@ struct OutlierCanvasTests {
         let record = try #require(output.manifest.pages[0].dimension)
         #expect(record.pdfPageSizePoints == Size2D(width: written[0].box.width, height: written[0].box.height))
         #expect(output.manifest.pages[1].dimension?.pdfPageSizePoints == nil)
-        // The cover's page is its own scan size at the output DPI (odd 801×831 halves with rounding up or down).
-        #expect(abs(written[0].pixels.width - 401) <= 1 && abs(written[0].pixels.height - 416) <= 1, "\(written[0].pixels)")
-
         // The canvas of the book is the body's, not the cover's.
         #expect(output.manifest.canonicalCanvasSizeAtProcessingDPI.width < 801)
 
-        // The cover's text block is kept whole.
+        // R7: the cover's text block is wider than the book's, so its page is fitted to it: the box plus the
+        // margins (0.5 in = 150 px at the sides, 0.25 in = 75 px at head and foot), the box at the margins (before
+        // R7 it was the scan's size, 801 × 831 px). The proposed size stays the scan's.
         let plan = output.manifest.pages[0].layoutPlan
         let box = try #require(plan.sourceContentBox)
-        #expect(plan.canvasSize == plan.proposedCanvasSize)
-        #expect(plan.destinationOrigin.x + box.width <= plan.canvasSize.width)
-        #expect(plan.destinationOrigin.y + box.height <= plan.canvasSize.height)
+        #expect(plan.proposedCanvasSize == Size2I(width: 801, height: 831))
+        #expect(plan.canvasSize == Size2I(width: box.width + 300, height: box.height + 150), "\(plan.canvasSize) for \(box)")
+        #expect(plan.destinationOrigin == Point2I(x: 150, y: 75))
+        #expect(abs(written[0].pixels.width - plan.canvasSize.width / 2) <= 1 && abs(written[0].pixels.height - plan.canvasSize.height / 2) <= 1, "\(written[0].pixels)")
 
         // Shared mode: every page has the same size.
         let sharedLog = PageLog()
@@ -124,6 +124,41 @@ struct OutlierCanvasTests {
         #expect(Set(sharedLog.pages.map { "\($0.pixels.width)x\($0.pixels.height)" }).count == 1)
         #expect(shared.manifest.dimensionConsensus?.isolatedCanvasPages == [])
         #expect(shared.manifest.pages[0].dimension?.pdfPageSizePoints == nil)
+    }
+
+    @Test("R7: a manual origin, offset or page size on an outlier keeps the old canvas, the scan's size")
+    func manualOutlierKeepsTheOldCanvas() async throws {
+        let accelerator = PortableComputeAccelerator()
+        let pages = Self.book()
+        let first = try await Self.pipeline().processGrayscalePages(pages, writer: RecordingWriter(log: PageLog()), accelerator: accelerator)
+        let proposed = try #require(first.manifest.pages[0].layoutPlan.proposedCanvasSize)
+
+        var origin = first.manifest
+        origin.pages[0].manualOverride = PageManualOverride(overrideDestinationOrigin: Point2I(x: 20, y: 30))
+        let withOrigin = try await Self.pipeline().processGrayscalePages(
+            pages, writer: RecordingWriter(log: PageLog()), accelerator: accelerator, existingManifest: origin)
+        let plan = withOrigin.manifest.pages[0].layoutPlan
+        #expect(plan.canvasSize == proposed)
+        #expect(plan.destinationOrigin == Point2I(x: 20, y: 30))
+
+        var offset = first.manifest
+        offset.pages[0].manualOverride = PageManualOverride(destinationOffset: Point2I(x: 5, y: 0))
+        let withOffset = try await Self.pipeline().processGrayscalePages(
+            pages, writer: RecordingWriter(log: PageLog()), accelerator: accelerator, existingManifest: offset)
+        let shifted = withOffset.manifest.pages[0].layoutPlan
+        let box = try #require(shifted.sourceContentBox)
+        #expect(shifted.canvasSize == proposed)
+        #expect(shifted.destinationOrigin == Point2I(x: box.minX + 5, y: box.minY))
+
+        // A page size of the scan's shape, twice its size.
+        var sized = first.manifest
+        let wanted = Size2D(width: Double(proposed.width) / 150, height: Double(proposed.height) / 150)
+        sized.pages[0].manualOverride = PageManualOverride(pageSizeInches: wanted)
+        let log = PageLog()
+        let withSize = try await Self.pipeline().processGrayscalePages(
+            pages, writer: RecordingWriter(log: log), accelerator: accelerator, existingManifest: sized)
+        #expect(withSize.manifest.pages[0].layoutPlan.canvasSize == proposed)
+        #expect(abs(log.pages[0].box.width - wanted.width * 72) < 0.01 && abs(log.pages[0].box.height - wanted.height * 72) < 0.01)
     }
 
     @Test("The new fields survive a JSON round trip, and a manifest from before 6.2.2 still loads")

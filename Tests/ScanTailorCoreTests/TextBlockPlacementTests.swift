@@ -179,7 +179,7 @@ struct TextBlockPlacementTests {
         ]
     }
 
-    @Test("A book without marginal print gets the plans it got before R8")
+    @Test("A book without marginal print gets the plans it got before R8 (rule V adds only the anchor edges of tier 3 pages)")
     func plainBookIsUnchanged() {
         let book = MarginHarmonizer().harmonizeBook(pages: Self.plainBook())
         #expect(book.canvasSize == Size2I(width: 1800, height: 2550))
@@ -194,11 +194,11 @@ struct TextBlockPlacementTests {
             "fullBody 150,75 1800x2550 -",
             "edgeAnchoredPartial 150,75 1800x2550 top",
             "edgeAnchoredPartial 150,875 1800x2550 bottom",
-            "standaloneFloating 600,575 1800x2550 -",
-            "standaloneFloating 1150,275 1800x2550 -",
-            "standaloneFloating 400,375 1800x2550 -",
+            "standaloneFloating 600,575 1800x2550 natural",
+            "standaloneFloating 1150,275 1800x2550 natural",
+            "standaloneFloating 400,375 1800x2550 natural",
             "standaloneFloating 150,75 1800x2550 -",
-            "standaloneFloating 150,75 2200x2550 -",
+            "standaloneFloating 150,75 2200x2550 top",
         ]
         #expect(got == expected, "\(got)")
         #expect(book.pagePlans.allSatisfy { $0.marginalFitShiftPixels == nil })

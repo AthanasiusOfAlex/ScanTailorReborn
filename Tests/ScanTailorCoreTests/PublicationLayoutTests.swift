@@ -130,7 +130,7 @@ struct PublicationLayoutTests {
         #expect(endingPlan.destinationOrigin == Point2I(x: Self.side, y: Self.topBottom))
     }
 
-    @Test("A narrower headerless opening that runs to the foot sits on the frame bottom too, unless its tier was forced (fix 4)")
+    @Test("A narrower headerless opening keeps its height as on the scan (rule V); a block within snap of the head hangs from the top; a forced tier keeps the old rule")
     func narrowOpeningSitsOnBottom() {
         // A lectio opening set narrower than the body, ending 60 px above the foot of the scan's text block.
         let blockBottom = Self.blockTop + Self.blockHeight
@@ -142,17 +142,21 @@ struct PublicationLayoutTests {
         let pages = Self.bodyPages() + [Self.page(6, opening), Self.page(7, tall), Self.page(8, short)]
         let model = MarginHarmonizer().harmonizeBook(pages: pages)
 
+        // Rule V (R3): the opening ends 0.1 in above the foot line, more than the snap of 0.08 in, so it keeps its
+        // drop from the head as on the scan (before rule V it sat on the frame bottom).
         let openingPlan = model.pagePlans[6]
         #expect(openingPlan.tier == .standaloneFloating)
-        #expect(openingPlan.verticalAnchorEdge == .bottom)
-        #expect(Self.margins(openingPlan) == (Self.side + 130, Self.side + 130, Self.topBottom + Self.blockHeight - 1300, Self.topBottom))
+        #expect(openingPlan.verticalAnchorEdge == .natural)
+        #expect(Self.margins(openingPlan) == (Self.side + 130, Self.side + 130, Self.topBottom + Self.blockHeight - 60 - 1300, Self.topBottom + 60))
 
+        // It starts 40 px (less than the snap of 48 px) below the head and nearer the head than the foot: it hangs
+        // from the top (before rule V it kept its 40 px).
         let tallPlan = model.pagePlans[7]
-        #expect(tallPlan.verticalAnchorEdge == nil)
-        #expect(tallPlan.destinationOrigin.y == Self.topBottom + 40)
+        #expect(tallPlan.verticalAnchorEdge == .top)
+        #expect(tallPlan.destinationOrigin.y == Self.topBottom)
 
         let shortPlan = model.pagePlans[8]
-        #expect(shortPlan.verticalAnchorEdge == nil)
+        #expect(shortPlan.verticalAnchorEdge == .natural)
         #expect(shortPlan.destinationOrigin.y == Self.topBottom + 600)
 
         // Forcing the tier in the adjustments file keeps the scan's offset.

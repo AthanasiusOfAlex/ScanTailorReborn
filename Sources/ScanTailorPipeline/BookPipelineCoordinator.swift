@@ -348,6 +348,15 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// numbers and references kept on its pages (`nil` for manifests written before they were learned; a side
     /// without a zone is left out).
     public var marginaliaModel: ContentBoxDetector.MarginaliaModel?
+    /// Where the text block of the verso pages sits on their scans, which rule V measures each page against
+    /// (``MarginHarmonizer/BookLayoutModel/versoSourceFrame``; `nil` without full-size pages and for manifests written
+    /// before it was recorded).
+    public var versoSourceFrame: Rect2I?
+    /// As ``versoSourceFrame``, for recto and single pages.
+    public var rectoSourceFrame: Rect2I?
+    /// The snap of rule V3 in pixels (``MarginHarmonizer/BookLayoutModel/placementSnapPixels``; `nil` when rule V did
+    /// not apply and for manifests written before it was recorded).
+    public var placementSnapPixels: Int?
     /// Book-wide vertical registration summary (`nil` when no anchors were available or for
     /// manifests written before Substep 6.1.2).
     public var verticalRegistration: VerticalRegistrationSummary?
@@ -452,6 +461,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case sourcePageGeometry
         case runningHeaderModel
         case marginaliaModel
+        case versoSourceFrame
+        case rectoSourceFrame
+        case placementSnapPixels
         case verticalRegistration
         case dimensionConsensus
         case adjustments
@@ -481,6 +493,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.sourcePageGeometry = try container.decodeIfPresent([SourcePageGeometryRecord].self, forKey: .sourcePageGeometry) ?? []
         self.runningHeaderModel = try container.decodeIfPresent(RunningHeaderModel.self, forKey: .runningHeaderModel)
         self.marginaliaModel = try container.decodeIfPresent(ContentBoxDetector.MarginaliaModel.self, forKey: .marginaliaModel)
+        self.versoSourceFrame = try container.decodeIfPresent(Rect2I.self, forKey: .versoSourceFrame)
+        self.rectoSourceFrame = try container.decodeIfPresent(Rect2I.self, forKey: .rectoSourceFrame)
+        self.placementSnapPixels = try container.decodeIfPresent(Int.self, forKey: .placementSnapPixels)
         self.verticalRegistration = try container.decodeIfPresent(VerticalRegistrationSummary.self, forKey: .verticalRegistration)
         self.dimensionConsensus = try container.decodeIfPresent(DimensionConsensusSummary.self, forKey: .dimensionConsensus)
         self.adjustments = try container.decodeIfPresent(AdjustmentReport.self, forKey: .adjustments)
@@ -1980,7 +1995,9 @@ public struct BookPipelineCoordinator: Sendable {
             outlierCanvasSizes: outlierCanvasSizes,
             minimumCanonicalPages: isManualOutlierList ? 1 : 3,
             forcedTiers: forcedTiers,
-            marginaliaModel: marginaliaModel
+            marginaliaModel: marginaliaModel,
+            isolateOutliers: configuration.isolateOutlierCanvases,
+            outlierSizeTolerance: configuration.dimensionConsensusConfiguration.toleranceFraction
         )
         if let manual = configuration.dimensionConsensusConfiguration.manualOutlierPages {
             dimensionResult.summary.ignoredManualPages = manual.filter { $0 >= pass1Pages.count }.sorted().map { $0 + 1 }
@@ -2081,15 +2098,23 @@ public struct BookPipelineCoordinator: Sendable {
             var plan = overriddenPlans[idx]
             var isolatedCanvas = false
             if configuration.isolateOutlierCanvases, let size = plan.proposedCanvasSize {
-                // The outlier gets a canvas of its own: its content stays where it sits on the scan.
-                plan.canvasSize = size
-                if p1.manualOverride?.overrideDestinationOrigin == nil, let box = plan.sourceContentBox {
-                    plan.destinationOrigin = Point2I(
-                        x: min(max(0, box.minX), max(0, size.width - box.width)),
-                        y: min(max(0, box.minY), max(0, size.height - box.height))
-                    )
+                let manual = p1.manualOverride
+                if manual?.pageSizeInches != nil || manual?.overrideDestinationOrigin != nil || manual?.destinationOffset != nil {
+                    // A page placed or sized by hand keeps the canvas of its scan: its content stays where it sits
+                    // on the scan.
+                    plan.canvasSize = size
+                    if manual?.overrideDestinationOrigin == nil, let box = plan.sourceContentBox {
+                        plan.destinationOrigin = Point2I(
+                            x: min(max(0, box.minX), max(0, size.width - box.width)),
+                            y: min(max(0, box.minY), max(0, size.height - box.height))
+                        )
+                    }
+                    isolatedCanvas = true
+                } else {
+                    // Ruling R7: the harmonizer laid the outlier out on the book's page when its content fits it, and
+                    // fitted a page to its content otherwise; only the latter is a page of its own.
+                    isolatedCanvas = plan.canvasSize != bookLayout.canvasSize
                 }
-                isolatedCanvas = true
             }
 
             // A manual shift of the content (`offset`), applied after every automatic placement rule.
@@ -2353,6 +2378,9 @@ public struct BookPipelineCoordinator: Sendable {
             sourceScanNumbers: scanNumbers
         )
         manifest.marginaliaModel = marginaliaModel
+        manifest.versoSourceFrame = bookLayout.versoSourceFrame
+        manifest.rectoSourceFrame = bookLayout.rectoSourceFrame
+        manifest.placementSnapPixels = bookLayout.placementSnapPixels
 
         manifest.smoothing = configuration.binarizerConfiguration.smoothing.rawValue
         manifest.binarizeDPI = configuration.processingDPI * configuration.binarizerConfiguration.supersampling

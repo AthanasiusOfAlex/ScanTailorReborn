@@ -11,14 +11,37 @@ import ScanTailorContracts
 /// 1/2 in left and right), not the scanned paper size. In a book whose marginalia model learned a zone of side
 /// notes, each side margin is at least the zone's outer limit plus ``Configuration/marginaliaEdgeMarginInches``, the
 /// same on both sides (ruling R8): the text stays centred, and where notes stand on one side only the white space
-/// where they would stand on the other is kept. Every page is centered left to right:
-/// - **Tier 1 (`fullBody`)**: full text pages sit on the frame top, so running headers stay steady.
-/// - **Tier 2 (`edgeAnchoredPartial`)**: pages with a running header hang from the top however short;
-///   chapter openings that reach the foot of the text block sit on the frame bottom; other full-width
-///   blocks keep their natural height.
-/// - **Tier 3 (`standaloneFloating`)**: title pages, dedications, dividers and ornaments keep their
-///   offset from the scan's text block, and stay centered if they were centered. A narrower headerless
-///   opening that reaches the foot of the text block sits on the frame bottom, like a full-width one.
+/// where they would stand on the other is kept. The tiers:
+/// - **Tier 1 (`fullBody`)**: the text block has the frame's width and height.
+/// - **Tier 2 (`edgeAnchoredPartial`)**: the text block has the frame's width and is shorter, or the page has a
+///   running header near the head.
+/// - **Tier 3 (`standaloneFloating`)**: anything else: title pages, dedications, dividers, ornaments, narrow blocks.
+///   Left to right such a page keeps its offset from the scan's text block, unless it was centred on it; tier 1 and
+///   2 pages are centred.
+///
+/// Top to bottom (rule V, rulings R3 and R4: match the original, less the white space). Each page's box is measured
+/// against its side's source frame, where the full pages' text block sits on the scans: `topD` below its head,
+/// `botD` above its foot. The snap is the 80th percentile of the full pages' `|topD|` (their jitter), at least
+/// 0.08 in and at most the cap (12 % of the frame height); the reach of a header and the least sinkage of an opening
+/// are twice the snap, at least 0.25 in. In order:
+/// 1. A page with a running header within reach of the head, of tier 1 or 2, hangs from the frame top. A header
+///    farther down was the first line of a sunk page: it does not count (``PageLayoutPlan/runningHeaderRefused``).
+/// 2. A tier 1 page hangs from the frame top, unless it is an opening (dropped from the head by more than the least
+///    sinkage, nearer the foot than the head).
+/// 3. A block within the snap of the head, and nearer it than the foot, hangs from the frame top.
+/// 4. A block within the snap of the foot stands on the median foot line of the full pages.
+/// 5. Anything else keeps its drop from the head.
+/// Rules 4 and 5 keep the box 0.1 in clear of the canvas's top and foot
+/// (``Configuration/verticalEdgeClearanceInches``). When the full pages' tops stray by more than the cap (the scans
+/// share no frame: camera books), when no page is full size, and on a page whose tier was forced, the rules before
+/// rule V apply: tier 1 on the frame top; tier 2 on the top with a header, else on the frame bottom or the top
+/// within the cap, else natural; tier 3 natural, or on the frame bottom when a narrower opening reaches the foot.
+///
+/// A dimensional outlier on a canvas of its own (ruling R7, `isolateOutliers`) is laid out on the book's page when
+/// its content fits it (its text block no wider and its box no taller than the frame, plus the tolerance): centred
+/// left to right, top to bottom by rules 3 to 5 against the pooled source frame when its scan has the book's height,
+/// else centred. Otherwise its page is fitted to its content: the box plus the configured margins, but not less than
+/// two thirds of the book's page in either axis (there it takes the book's dimension, the box centred).
 ///
 /// Left to right a page is placed by its text block when that block has the frame's width (marginal print hangs
 /// into the margins), and otherwise by its whole content box (or by its text block when the box is wider than the
@@ -35,22 +58,27 @@ public struct MarginHarmonizer: Sendable {
 
     /// The 3-tier layout placement classification for a page.
     public enum PlacementTier: String, Sendable, Equatable, Codable {
-        /// Full-body text page locked to the canonical text frame.
+        /// Full-body text page: its text block has the frame's width and height. It hangs from the frame top, unless
+        /// it is an opening dropped from the head (rule V3, rule 2).
         case fullBody
-        /// Chapter opening (top sinkage) or chapter ending (short bottom) anchored to the matching canonical edges.
+        /// A block of the frame's width that is shorter (a chapter opening or ending), or a page with a running header
+        /// near the head; placed by rule V3.
         case edgeAnchoredPartial
-        /// Standalone or floating page (title page, divider, epigraph, ornament, or blank) whose natural page-relative position is preserved.
+        /// Standalone or floating page (title page, divider, epigraph, ornament, narrow block, or blank): it keeps its
+        /// offset from the scan's text block left to right, and its height by rule V3.
         case standaloneFloating
     }
 
-    /// Which vertical edge of a Tier 2 (`edgeAnchoredPartial`) page, or of a Tier 3 opening, was pinned to the
-    /// canonical frame.
+    /// How rule V3 placed a page top to bottom (rules 3 to 5, any tier; a tier 2 header page is `.top`). `nil` for
+    /// a tier 1 page that hangs from the frame top by rules 1 or 2, for blank pages, and for plans written before
+    /// Substep 6.1.2. Registration preserves a page whose edge is `.bottom` or `.natural`.
     public enum VerticalAnchorEdge: String, Sendable, Equatable, Codable {
-        /// The content top sits on the frame top (chapter ending: free space below).
+        /// The content top sits on the frame top (the block starts at the head: free space below).
         case top
-        /// The content bottom sits on the frame bottom (chapter opening: free sinkage above).
+        /// The content bottom stands on the median foot line of the full pages (an opening: free sinkage above); in
+        /// the rules before rule V, on the frame bottom.
         case bottom
-        /// Neither edge matched; the page keeps its natural vertical position.
+        /// Neither edge matched; the page keeps its drop from the head as on the scan.
         case natural
     }
 
@@ -93,15 +121,18 @@ public struct MarginHarmonizer: Sendable {
         /// largest body box within the densest window of this width, so noisy boxes above it do not inflate it.
         public var canonicalFrameClusterFraction: Double
         /// White space beyond the book's marginalia zone, in inches: in a book with a zone each side margin of the
-        /// canvas is at least the zone's outer limit plus this (ruling R8). Provisional; see
-        /// ``defaultMarginaliaEdgeMarginInches``.
+        /// canvas is at least the zone's outer limit plus this (ruling R8; default
+        /// ``defaultMarginaliaEdgeMarginInches``).
         public var marginaliaEdgeMarginInches: Double
         /// Least white space between the content box and the canvas's side edges, in inches: a box that would come
         /// closer (a kept speck far out) moves the page by the least amount that keeps it.
         public var marginalFitClearanceInches: Double
+        /// Least white space between the box and the canvas's top and foot, in inches, for a page placed by rule V3's
+        /// rules 4 and 5 (a block that keeps its drop from the head, or stands on the foot line): such a box runs
+        /// past the canvas edge no closer than this when it is short enough.
+        public var verticalEdgeClearanceInches: Double
 
-        /// The default of ``marginaliaEdgeMarginInches`` (0.25 in). Provisional: the user decides the number after
-        /// seeing samples.
+        /// The default of ``marginaliaEdgeMarginInches`` (0.25 in).
         public static let defaultMarginaliaEdgeMarginInches = 0.25
         /// The default of ``marginalFitClearanceInches`` (0.05 in).
         public static let defaultMarginalFitClearanceInches = 0.05
@@ -120,7 +151,8 @@ public struct MarginHarmonizer: Sendable {
             canonicalDimensionIQROutlierMultiplier: Double = 1.5,
             canonicalFrameClusterFraction: Double = 0.02,
             marginaliaEdgeMarginInches: Double = Configuration.defaultMarginaliaEdgeMarginInches,
-            marginalFitClearanceInches: Double = Configuration.defaultMarginalFitClearanceInches
+            marginalFitClearanceInches: Double = Configuration.defaultMarginalFitClearanceInches,
+            verticalEdgeClearanceInches: Double = 0.1
         ) {
             var m = margins
             if let h = canonicalHorizontalMarginAt600DPI {
@@ -143,6 +175,7 @@ public struct MarginHarmonizer: Sendable {
             self.canonicalFrameClusterFraction = min(max(0.0, canonicalFrameClusterFraction), 0.5)
             self.marginaliaEdgeMarginInches = max(0, marginaliaEdgeMarginInches)
             self.marginalFitClearanceInches = max(0, marginalFitClearanceInches)
+            self.verticalEdgeClearanceInches = max(0, verticalEdgeClearanceInches)
         }
     }
 
@@ -251,6 +284,11 @@ public struct MarginHarmonizer: Sendable {
         /// it. `nil` when the fit moved nothing, for a page placed by its whole box, for a box set by hand, for a
         /// dimensional outlier, for a box wider than the canvas, and in plans written before the field existed.
         public var marginalFitShiftPixels: Int?
+        /// `true` when the page carries a running header that rule V2 refused because it stands farther than the
+        /// header reach below the head of the text block (the first line of a sunk page taken for a header): the page
+        /// was placed as a page without a header, and registration does not align it on that header. `nil`
+        /// otherwise, and in plans written before the field existed.
+        public var runningHeaderRefused: Bool?
 
         /// The ``ownCanvasReason`` of a page whose box is wider or taller than the book's canvas.
         public static let boxLargerThanCanvas = "boxLargerThanCanvas"
@@ -285,8 +323,10 @@ public struct MarginHarmonizer: Sendable {
             verticalAnchorEdge: VerticalAnchorEdge? = nil,
             proposedCanvasSize: Size2I? = nil,
             ownCanvasReason: String? = nil,
-            marginalFitShiftPixels: Int? = nil
+            marginalFitShiftPixels: Int? = nil,
+            runningHeaderRefused: Bool? = nil
         ) {
+            self.runningHeaderRefused = runningHeaderRefused
             self.ownCanvasReason = ownCanvasReason
             self.marginalFitShiftPixels = marginalFitShiftPixels
             self.rejectedClusters = rejectedClusters
@@ -319,17 +359,34 @@ public struct MarginHarmonizer: Sendable {
         public let rectoCanonicalFrame: Rect2I
         /// Per-page layout plans in page order.
         public let pagePlans: [PageLayoutPlan]
+        /// Where the text block of the verso pages sits on their scans: the median edges of the full-size pages (left
+        /// to right their text blocks, top to bottom their boxes; the pooled frame of all sides when the side has
+        /// none). Rule V measures each page's drop from its head and rise from its foot against it. `nil` when the
+        /// book has no full-size page, and in models written before it was recorded.
+        public let versoSourceFrame: Rect2I?
+        /// As ``versoSourceFrame``, for the recto and single pages.
+        public let rectoSourceFrame: Rect2I?
+        /// The snap of rule V3 in pixels: how close to the head or the foot line a box must start or end to hang from
+        /// the top or stand on the foot line. `nil` when rule V did not apply (no full-size page, or full pages
+        /// whose tops stray by more than the cap: the rules before rule V), and in models written before it.
+        public let placementSnapPixels: Int?
 
         public init(
             canvasSize: Size2I,
             versoCanonicalFrame: Rect2I,
             rectoCanonicalFrame: Rect2I,
-            pagePlans: [PageLayoutPlan]
+            pagePlans: [PageLayoutPlan],
+            versoSourceFrame: Rect2I? = nil,
+            rectoSourceFrame: Rect2I? = nil,
+            placementSnapPixels: Int? = nil
         ) {
             self.canvasSize = canvasSize
             self.versoCanonicalFrame = versoCanonicalFrame
             self.rectoCanonicalFrame = rectoCanonicalFrame
             self.pagePlans = pagePlans
+            self.versoSourceFrame = versoSourceFrame
+            self.rectoSourceFrame = rectoSourceFrame
+            self.placementSnapPixels = placementSnapPixels
         }
     }
 
@@ -376,6 +433,12 @@ public struct MarginHarmonizer: Sendable {
     /// - Parameter marginaliaModel: The book's marginalia zones (``ContentBoxDetector/learnMarginalia(from:dpi:)``).
     ///   With a zone, each side margin of an automatic canvas is at least the larger zone's outer limit plus
     ///   ``Configuration/marginaliaEdgeMarginInches``; an explicit `targetPageSize` keeps its canvas and margins.
+    /// - Parameter isolateOutliers: Whether dimensional outliers get pages of their own (`--outlier-canvas isolated`).
+    ///   Then ruling R7 lays an outlier out on the book's canvas when its content fits it, and otherwise on a canvas
+    ///   fitted to its content (`canvasSize`; `proposedCanvasSize` keeps the consensus's proposal). When `false` an
+    ///   outlier is placed on the book's canvas by the rules before R7.
+    /// - Parameter outlierSizeTolerance: The consensus tolerance: an outlier scan within it of the book's median scan
+    ///   height keeps its height on the page by rule V; another is centred in the frame.
     ///
     /// A page that is not an outlier and whose box is wider or taller than the canvas gets a canvas of its own
     /// (``PageLayoutPlan/ownCanvasReason``), so the box is never cut at the canvas edge; a forced tier does not stop
@@ -387,7 +450,9 @@ public struct MarginHarmonizer: Sendable {
         outlierCanvasSizes: [Int: Size2I] = [:],
         minimumCanonicalPages: Int = 3,
         forcedTiers: [Int: PlacementTier] = [:],
-        marginaliaModel: ContentBoxDetector.MarginaliaModel? = nil
+        marginaliaModel: ContentBoxDetector.MarginaliaModel? = nil,
+        isolateOutliers: Bool = false,
+        outlierSizeTolerance: Double = 0.08
     ) -> BookLayoutModel {
         guard !pages.isEmpty else {
             if configuration.targetPageSize == nil && configuration.targetContentBoxSize == nil {
@@ -606,6 +671,26 @@ public struct MarginHarmonizer: Sendable {
         let edgeAnchorTolerance = max(24, Int((Double(canonicalTextHeight) * 0.12).rounded()))
         let centeredTolerance = max(referenceDPI * 3 / 10, canonicalTextWidth * 8 / 100)
         let clearance = Int((configuration.marginalFitClearanceInches * Double(referenceDPI)).rounded())
+        let verticalClearance = Int((configuration.verticalEdgeClearanceInches * Double(referenceDPI)).rounded())
+        let inchFraction = { (inches: Double) in Int((inches * Double(referenceDPI)).rounded()) }
+
+        // Rule V1: how far the full pages' tops stray from their side's frame on the scans (`J`, the 80th
+        // percentile). It sets the snap of rule V3 between the floor of 0.08 in and the cap of the old anchor
+        // tolerance. When the tops stray by more than the cap, the scans share no frame (camera books): every
+        // vertical rule stays as it was before rule V, and so it does when there is no full-size page.
+        var fullTopDeviations: [Int] = []
+        for (side, blocks) in fullSizeBoxesBySide {
+            guard let frame = sourceFramesBySide[side] else { continue }
+            fullTopDeviations += blocks.map { abs($0.minY - frame.minY) }
+        }
+        fullTopDeviations.sort()
+        let topJitter = fullTopDeviations.isEmpty
+            ? nil
+            : fullTopDeviations[min(fullTopDeviations.count - 1, Int(0.8 * Double(fullTopDeviations.count - 1) + 0.5))]
+        let usesRuleV = topJitter.map { $0 <= edgeAnchorTolerance } ?? false
+        let snap = min(max(inchFraction(0.08), topJitter ?? 0), edgeAnchorTolerance)
+        let headerReach = max(inchFraction(0.25), 2 * snap)
+        let sinkageMin = max(inchFraction(0.25), 2 * snap)
 
         // Step 5: Classify each page into Tier 1, Tier 2, or Tier 3 and compute its target origin. Every page is
         // centered left to right in its frame, except a floating page whose text sits off to one side.
@@ -644,7 +729,15 @@ public struct MarginHarmonizer: Sendable {
 
             let isOutlier = outlierSet.contains(page.pageIndex)
             let forcedTier = forcedTiers[page.pageIndex]
-            let hasHeader = page.hasRunningHeader && !isOutlier
+            let source = sourceFrame(for: page)
+            // Rule V: the box's drop from the head of its side's frame on the scan, and its rise from the frame's foot
+            // (negative: it runs past the foot).
+            let topD = box.minY - source.minY
+            let botD = source.maxY - box.maxY
+            // Rule V2: a running header counts only near the head; a page whose first line was taken for one far
+            // below it (the end of a letter, an article opening) is placed as a page without one.
+            let headerRefused = usesRuleV && !isOutlier && forcedTier == nil && page.hasRunningHeader && abs(topD) > headerReach
+            let hasHeader = page.hasRunningHeader && !isOutlier && !headerRefused
             let matchesCanonicalWidth = !isOutlier && widthRatioDiff <= configuration.fullWidthToleranceFraction
             let matchesCanonicalHeight = !isOutlier && heightRatioDiff <= configuration.fullHeightToleranceFraction
             let tier: PlacementTier = forcedTier ?? {
@@ -657,7 +750,6 @@ public struct MarginHarmonizer: Sendable {
                 return .standaloneFloating
             }()
 
-            let source = sourceFrame(for: page)
             // What is placed left to right: the text block when it has the frame's width (the marginal print hangs
             // into the margins); otherwise the whole box, or the text block when the box is wider than the frame.
             let tolerance = configuration.fullWidthToleranceFraction
@@ -671,74 +763,160 @@ public struct MarginHarmonizer: Sendable {
             let bottomDistance = abs(box.maxY - source.maxY)
             let reachesFoot = bottomDistance <= topDistance && bottomDistance <= edgeAnchorTolerance
             let bottomY = Self.clampOrigin(targetFrame.maxY - box.height, span: box.height, canvasSpan: canvasSize.height)
+            // Left to right: tier 1 and 2 pages are centred; a tier 3 page keeps its offset from the centre of the
+            // scan's text block unless it was centred on it.
             let placedX: Int
-            let destY: Int
-            var anchorEdge: VerticalAnchorEdge? = nil
-
-            switch tier {
-            case .fullBody:
-                // Tier 1 — full body page: centered, top on the frame top, so headers stay put across page turns.
-                placedX = centeredPlacedX
-                destY = topY
-            case .edgeAnchoredPartial:
-                // Tier 2 — partial page. A header page hangs from the top; otherwise a block that reaches the foot of
-                // the text block (a chapter opening) sits on the frame bottom, and one that starts at its head (a
-                // chapter ending) hangs from the top. Anything else keeps its natural height.
-                placedX = centeredPlacedX
-                if hasHeader {
-                    anchorEdge = .top
-                    destY = topY
-                } else if reachesFoot {
-                    anchorEdge = .bottom
-                    destY = bottomY
-                } else if topDistance <= edgeAnchorTolerance {
-                    anchorEdge = .top
-                    destY = topY
-                } else {
-                    anchorEdge = .natural
-                    destY = naturalY
-                }
-            case .standaloneFloating:
-                // Tier 3 — title pages, dedications, dividers, ornaments: keep the offset from the scan's text block.
-                // Text centered on the scan stays centered; text off to one side keeps its offset from the center.
+            if tier == .standaloneFloating {
                 let offsetFromCenter = (placed.minX + placed.width / 2) - (source.minX + source.width / 2)
                 placedX = abs(offsetFromCenter) <= centeredTolerance
                     ? centeredPlacedX
                     : targetFrame.minX + targetFrame.width / 2 + offsetFromCenter - placed.width / 2
-                // A headerless opening narrower than the text block (a lectio or section opening set in a narrower
-                // measure) that runs to its foot sits on the frame bottom, like a full-width chapter opening
-                // (Substep 7.1.2, fix 4). The test is stricter than Tier 2's: the block must end within 1/4 in of
-                // the foot and drop at least twice as far from the head, so a short opening, a title page or a
-                // header page whose header went undetected keeps its offset. A forced tier keeps it too.
-                let opensAtFoot = forcedTier == nil && !isOutlier
-                    && bottomDistance <= referenceDPI / 4 && topDistance >= 2 * bottomDistance
-                    && heightRatio >= configuration.minPartialHeightFraction && box.height < targetFrame.height
-                if opensAtFoot { anchorEdge = .bottom }
-                destY = opensAtFoot ? bottomY : naturalY
+            } else {
+                placedX = centeredPlacedX
+            }
+
+            var destY: Int
+            var anchorEdge: VerticalAnchorEdge? = nil
+            /// Rules 4 and 5 keep the box `verticalClearance` clear of the canvas's top and foot when it is short
+            /// enough; a taller box is clamped as before.
+            func clearOfTheEdges(_ y: Int) -> Int {
+                guard box.height <= canvasSize.height - 2 * verticalClearance else {
+                    return Self.clampOrigin(y, span: box.height, canvasSpan: canvasSize.height)
+                }
+                return min(max(y, verticalClearance), canvasSize.height - verticalClearance - box.height)
+            }
+
+            /// Rules 3 to 5 of rule V3, for a box `topD` below the head of its source frame and `botD` above its foot.
+            func keepsItsHeight(topD: Int, botD: Int) -> (Int, VerticalAnchorEdge) {
+                if abs(topD) <= snap && abs(topD) <= abs(botD) {
+                    // 3. A block that starts at the head hangs from the top.
+                    return (topY, .top)
+                } else if abs(botD) <= snap {
+                    // 4. A block that ends at the foot stands on the median foot line of the full pages (not on the
+                    //    frame bottom: the frame is the largest box of the cluster).
+                    return (clearOfTheEdges(targetFrame.minY + topD + botD), .bottom)
+                }
+                // 5. Anything else keeps its drop from the head.
+                return (clearOfTheEdges(targetFrame.minY + topD), .natural)
+            }
+
+            if usesRuleV && forcedTier == nil && !isOutlier {
+                // Rule V3 (rulings R3 and R4): a page keeps its height on the page as the scan has it, less the white
+                // space, unless it starts at the head of the text block.
+                if hasHeader && tier != .standaloneFloating {
+                    // 1. A header page hangs from the top.
+                    destY = topY
+                    anchorEdge = tier == .edgeAnchoredPartial ? .top : nil
+                } else if tier == .fullBody && !(topD > sinkageMin && abs(botD) < abs(topD)) {
+                    // 2. A full page hangs from the top, unless it is an opening dropped from the head, nearer the foot.
+                    destY = topY
+                } else {
+                    (destY, anchorEdge) = keepsItsHeight(topD: topD, botD: botD)
+                }
+            } else {
+                // The rules before rule V: a camera book, a forced tier, a dimensional outlier.
+                switch tier {
+                case .fullBody:
+                    // Tier 1 — full body page: centered, top on the frame top, so headers stay put across page turns.
+                    destY = topY
+                case .edgeAnchoredPartial:
+                    // Tier 2 — partial page. A header page hangs from the top; otherwise a block that reaches the foot of
+                    // the text block (a chapter opening) sits on the frame bottom, and one that starts at its head (a
+                    // chapter ending) hangs from the top. Anything else keeps its natural height.
+                    if hasHeader {
+                        anchorEdge = .top
+                        destY = topY
+                    } else if reachesFoot {
+                        anchorEdge = .bottom
+                        destY = bottomY
+                    } else if topDistance <= edgeAnchorTolerance {
+                        anchorEdge = .top
+                        destY = topY
+                    } else {
+                        anchorEdge = .natural
+                        destY = naturalY
+                    }
+                case .standaloneFloating:
+                    // Tier 3 — title pages, dedications, dividers, ornaments: keep the offset from the scan's text block.
+                    // A headerless opening narrower than the text block (a lectio or section opening set in a narrower
+                    // measure) that runs to its foot sits on the frame bottom, like a full-width chapter opening
+                    // (Substep 7.1.2, fix 4). The test is stricter than Tier 2's: the block must end within 1/4 in of
+                    // the foot and drop at least twice as far from the head, so a short opening, a title page or a
+                    // header page whose header went undetected keeps its offset. A forced tier keeps it too.
+                    let opensAtFoot = forcedTier == nil && !isOutlier
+                        && bottomDistance <= referenceDPI / 4 && topDistance >= 2 * bottomDistance
+                        && heightRatio >= configuration.minPartialHeightFraction && box.height < targetFrame.height
+                    if opensAtFoot { anchorEdge = .bottom }
+                    destY = opensAtFoot ? bottomY : naturalY
+                }
             }
 
             // The fit: the whole box lies on the canvas, `clearance` clear of its side edges, moved by the least
             // amount that achieves it; a box too wide for the clearance but not for the canvas is centred on it. A
             // box wider than the canvas starts at its left edge (and gets a canvas of its own below).
-            let boxX = placedX - (placed.minX - box.minX)
-            let fittedX: Int
-            if box.width <= canvasSize.width - 2 * clearance {
-                fittedX = min(max(boxX, clearance), canvasSize.width - clearance - box.width)
-            } else if box.width <= canvasSize.width {
-                fittedX = (canvasSize.width - box.width) / 2
-            } else {
-                fittedX = 0
+            func fitted(_ boxX: Int) -> Int {
+                if box.width <= canvasSize.width - 2 * clearance {
+                    return min(max(boxX, clearance), canvasSize.width - clearance - box.width)
+                } else if box.width <= canvasSize.width {
+                    return (canvasSize.width - box.width) / 2
+                }
+                return 0
             }
+            let boxX = placedX - (placed.minX - box.minX)
+            let fittedX = fitted(boxX)
             let placedByBlock = placed.minX != box.minX || placed.maxX != box.maxX
             var fitShift: Int? = placedByBlock && !isOutlier && fittedX != boxX && box.width <= canvasSize.width
                 ? fittedX - boxX : nil
-            let destOrigin = Point2I(x: fittedX, y: destY)
+            var destOrigin = Point2I(x: fittedX, y: destY)
+            var outlierCanvas: Size2I? = nil
+
+            // Ruling R7, for outliers on canvases of their own: an outlier whose content fits the book's page is
+            // laid out on it like a page of the book (centred left to right, never at the scan's offset, as the
+            // scan has another size); otherwise its page is fitted to its content.
+            if isOutlier && isolateOutliers {
+                let fits = Double(block.width) <= Double(canonicalTextWidth) * (1 + tolerance)
+                    && Double(box.height) <= Double(canonicalTextHeight) * (1 + tolerance)
+                    && box.width <= canvasSize.width - 2 * clearance
+                if fits {
+                    // Vertical: by rule V against the pooled source frame when the scan has the book's height,
+                    // else centred in the frame.
+                    let sameHeight = abs(Double(page.pageSize.height - medianPageHeight))
+                        <= outlierSizeTolerance * Double(max(1, medianPageHeight))
+                    if usesRuleV, sameHeight, let pooled = pooledSourceFrame {
+                        (destY, anchorEdge) = keepsItsHeight(topD: box.minY - pooled.minY, botD: pooled.maxY - box.maxY)
+                    } else {
+                        destY = Self.clampOrigin(
+                            targetFrame.minY + (targetFrame.height - box.height) / 2, span: box.height, canvasSpan: canvasSize.height)
+                        anchorEdge = nil
+                    }
+                    destOrigin = Point2I(x: fitted(centeredPlacedX - (placed.minX - box.minX)), y: destY)
+                } else {
+                    // Fitted to its content: the box plus the configured margins, the box at the leading margins. A
+                    // fitted page is not shrunk below two thirds of the book's page in either axis: there the canvas
+                    // takes the book's dimension and the box is centred (a fore-edge strip kept alone, long.2015).
+                    let sideMargins = configuration.margins.horizontalMargins(for: page.side, dpi: referenceDPI)
+                    var width = box.width + max(0, sideMargins.left) + max(0, sideMargins.right)
+                    var height = box.height + max(0, topMargin) + max(0, bottomMargin)
+                    var origin = Point2I(x: max(0, sideMargins.left), y: max(0, topMargin))
+                    if 3 * width < 2 * canvasSize.width {
+                        width = canvasSize.width
+                        origin.x = (width - box.width) / 2
+                    }
+                    if 3 * height < 2 * canvasSize.height {
+                        height = canvasSize.height
+                        origin.y = (height - box.height) / 2
+                    }
+                    outlierCanvas = Size2I(width: width, height: height)
+                    destOrigin = origin
+                    anchorEdge = nil
+                }
+            }
 
             // A box wider or taller than the book's canvas would be cut at its edge: the page gets a canvas of its
             // own, in each axis where the box does not fit the box plus the book's margins, with the box at the
             // leading margin. An explicit `--page-size` keeps the shared canvas (the page review reports the
             // overflow); a dimensional outlier has its own rule.
-            var pageCanvas = canvasSize
+            var pageCanvas = outlierCanvas ?? canvasSize
             var placedOrigin = destOrigin
             var ownCanvasReason: String? = nil
             if !isOutlier, explicitCanvasSize == nil, box.width > canvasSize.width || box.height > canvasSize.height {
@@ -774,7 +952,8 @@ public struct MarginHarmonizer: Sendable {
                     verticalAnchorEdge: anchorEdge,
                     proposedCanvasSize: isOutlier ? (outlierCanvasSizes[page.pageIndex] ?? page.pageSize) : nil,
                     ownCanvasReason: ownCanvasReason,
-                    marginalFitShiftPixels: fitShift
+                    marginalFitShiftPixels: fitShift,
+                    runningHeaderRefused: headerRefused ? true : nil
                 )
             )
         }
@@ -783,7 +962,10 @@ public struct MarginHarmonizer: Sendable {
             canvasSize: canvasSize,
             versoCanonicalFrame: versoFrame,
             rectoCanonicalFrame: rectoFrame,
-            pagePlans: plans
+            pagePlans: plans,
+            versoSourceFrame: sourceFramesBySide[.verso] ?? pooledSourceFrame,
+            rectoSourceFrame: sourceFramesBySide[.recto] ?? sourceFramesBySide[.single] ?? pooledSourceFrame,
+            placementSnapPixels: usesRuleV ? snap : nil
         )
     }
 
