@@ -1,0 +1,5 @@
+- Run the test suite with `scripts/test.sh fast`, not a bare `swift test`.
+- Write new tests with Swift Testing (`@Suite`, `@Test`, `#expect`), not XCTest.
+- In `parseProcessOptions`, every `case` must advance `i`, or the parser loops forever.
+- Decode new manifest and configuration fields with `decodeIfPresent`.
+- Edit the plugin copy of SKILL.md, then run `scripts/sync-skill.sh` to update the mirrors.
