@@ -1,7 +1,10 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-15, end of session 3 (gutter strip, edge strip, A4, width trim, canvas). **Next:** the
-user's answer about a release v1.1.1, then session 4 (number and label columns, side notes; the marginalia model).
+**Last updated:** 2026-12-15, end of session 3 (gutter strip, edge strip, A4, width trim, canvas). **Release
+v1.1.1:** asked on 2026-12-15, the user answered "Prepare v1.1.1". It is prepared on the branch (the CHANGELOG
+section "9. v1.1.1" and the plugin version, in the commit "Release v1.1.1"); the merge into `main`, the push, the
+tag and the Homebrew tap wait for the user's word (steps in [../DEVELOPMENT.md](../DEVELOPMENT.md), "Releasing").
+**Next:** session 4 (number and label columns, side notes; the marginalia model).
 [RESUME.md](RESUME.md) holds the prompt for it.
 **Branch:** `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0). Nothing is pushed.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
