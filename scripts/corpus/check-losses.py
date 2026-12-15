@@ -17,6 +17,10 @@ the supplementary box file names the entry and page, from its boxes (cleaned px)
 a 'region' check above (a strip of line ends, a foot of the page), which passes on ink rather than on every target.
 Targets that a look showed to be junk (gutter shadow, paper rim, desk) are listed with the reason in the exclusion
 file and dropped by exact box when the list is built.
+
+When a run's cleaned page moved the ink (a change of deskew or dewarp), check relocates a target whose component is no
+longer at its place: it is found by shape on the run's cleaned page against the cleaned page of the run the list was
+built from (see relocate_target), and checked there; the result records the moves. Ink that changed shape stays stale.
 """
 import argparse, glob, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter, defaultdict
@@ -46,6 +50,12 @@ REGION_INK, REGION_COUNT = 0.90, 0.80  # a region passes when the recovered targ
 SIZE_BINS = [(0, 25), (25, 100), (100, 400), (400, None)]     # ink of the retained clusters that must be black on the output to trust a page's mapping
 CONTROL_SAMPLES = ['flannery.1993', 'timmermann.2015', 'EN', 'cajetan-ii-ii-64-7']
 STRUCT8 = np.ones((3, 3), bool)
+RELOCATE_RADIUS = 240      # cleaned px a stale target is searched within (the dewarp of 36d45fe moved ink up to ~210 px)
+RELOCATE_CONTEXT = 48      # cleaned px of the page around the target that must match with it
+RELOCATE_CONTEXT_MIN = 0.85  # cosine of the context bitmaps at the match
+RELOCATE_UNIQUE = 0.95     # the best other place (more than 6 px away) must match under this fraction of the best
+RELOCATE_SHAPE = 0.75      # IoU of the components found with the target's component on the reference page, sheared
+RELOCATE_SHEARS = np.round(np.arange(-0.40, 0.401, 0.04), 2)   # vertical shears of the columns tried (dy per px of x)
 
 
 # ================================================================================================ paths
@@ -339,6 +349,226 @@ def evaluate_target(t, cl, od, geo):
     v, _ = black_at(od, X, Y)
     f = float(v.mean())
     return ('recovered' if f >= 0.5 else 'lost'), exp, f
+
+
+def target_mask(t, cl):
+    """The target's component(s) on a cleaned page, as a mask over its box: the components whose bounding box is the
+    target's (within 2 px), as in evaluate_target. None when the page has no such component."""
+    x0, y0, x1, y1, ink = t
+    H, W = cl.shape
+    a0, b0, a1, b1 = max(0, x0 - 4), max(0, y0 - 4), min(W, x1 + 4), min(H, y1 + 4)
+    if a1 <= a0 or b1 <= b0:
+        return None
+    lab, n = ndimage.label(cl[b0:b1, a0:a1], structure=STRUCT8)
+    keep = np.zeros(n + 1, bool)
+    for i, s in enumerate(ndimage.find_objects(lab), start=1):
+        bx0, by0, bx1, by1 = s[1].start + a0, s[0].start + b0, s[1].stop + a0, s[0].stop + b0
+        if abs(bx0 - x0) <= 2 and abs(by0 - y0) <= 2 and abs(bx1 - x1) <= 2 and abs(by1 - y1) <= 2:
+            keep[i] = True
+    m = keep[lab]
+    if not m.any():
+        return None
+    return m, a0, b0
+
+
+def _crop(img, x0, y0, x1, y1):
+    """img[y0:y1, x0:x1] as float32, zero outside the page."""
+    H, W = img.shape
+    out = np.zeros((y1 - y0, x1 - x0), np.float32)
+    sx0, sy0, sx1, sy1 = max(0, x0), max(0, y0), min(W, x1), min(H, y1)
+    if sx1 > sx0 and sy1 > sy0:
+        out[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0] = img[sy0:sy1, sx0:sx1]
+    return out
+
+
+def _pool(a, k):
+    if k == 1:
+        return a
+    h, w = a.shape[0] // k * k, a.shape[1] // k * k
+    return a[:h, :w].reshape(h // k, k, w // k, k).mean(axis=(1, 3))
+
+
+def _ncc(B, K):
+    """Cosine of K against every window of B that holds it (valid positions): FFT correlation over the window's
+    energy (integral image)."""
+    from scipy.fft import irfft2, next_fast_len, rfft2
+    kh, kw = K.shape
+    if kh > B.shape[0] or kw > B.shape[1]:
+        return np.zeros((0, 0))
+    sh = (next_fast_len(B.shape[0] + kh), next_fast_len(B.shape[1] + kw))
+    c = irfft2(rfft2(B, sh) * rfft2(K[::-1, ::-1], sh), sh)[kh - 1:B.shape[0], kw - 1:B.shape[1]]
+    S = np.pad(np.cumsum(np.cumsum(B * B, 0), 1), ((1, 0), (1, 0)))
+    e = S[kh:, kw:] - S[:-kh, kw:] - S[kh:, :-kw] + S[:-kh, :-kw]
+    nk = float((K * K).sum())
+    return np.where(e > 1e-6, c / np.sqrt(max(nk, 1e-6) * np.maximum(e, 1e-6)), 0.0)
+
+
+def _shear(a, s, cx):
+    """Shift column x of a down by round(s * (x - cx)), zero fill: the local form of a change of dewarp, which moves
+    the columns of a page up or down by an amount that varies along the line."""
+    H, W = a.shape
+    out = np.zeros_like(a)
+    for x, d in enumerate(np.round(s * (np.arange(W) - cx)).astype(int)):
+        if 0 <= d < H:
+            out[d:, x] = a[:H - d, x]
+        elif -H < d < 0:
+            out[:H + d, x] = a[-d:, x]
+    return out
+
+
+def relocate_target(t, ref, cl, od, geo, diag=None):
+    """Find a target whose component is no longer at its place on a run's cleaned page (a change of deskew or dewarp
+    moved the ink). The target's component on the reference cleaned page (the run the targets were built from), with
+    RELOCATE_CONTEXT px of the page around it, is matched against the run's cleaned page within RELOCATE_RADIUS px,
+    allowing a vertical shear of the columns (a dewarp moves the columns of a line by different amounts): normalised
+    correlation at half resolution over shears of -0.4..0.4, then refined at full resolution. The match is accepted
+    only when it is strict: the context matches (cosine >= RELOCATE_CONTEXT_MIN), no offset more than 6 px away
+    matches nearly as well (under RELOCATE_UNIQUE of the best), and the run has at that place one or more components
+    with the target's shape (the sheared reference component; bounding box within 3 px, IoU >= RELOCATE_SHAPE).
+    Returns (status, expected px, recovered fraction, dx, dy, shear), with (dx, dy) the move of the target's centre,
+    or None when no such match exists (the target is then evaluated in place, as before); diag, a dict, gets the
+    reason and the scores."""
+    diag = {} if diag is None else diag
+    tm = target_mask(t, ref)
+    if tm is None:
+        diag['why'] = 'not on the reference page'
+        return None
+    m0, a0, b0 = tm
+    x0, y0, x1, y1, ink = t
+    icx, icy = (x0 + x1) // 2, (y0 + y1) // 2
+    C, R, k = RELOCATE_CONTEXT, RELOCATE_RADIUS, 2
+    hw, hh = (x1 - x0) // 2 + C, (y1 - y0) // 2 + C
+    pad = int(np.ceil(max(abs(RELOCATE_SHEARS[0]), abs(RELOCATE_SHEARS[-1])) * hw)) + 2
+    A = _crop(ref, icx - hw, icy - hh - pad, icx + hw, icy + hh + pad)
+    if A.sum() == 0:
+        return None
+    M = R + max(hw, hh) + 4
+    B = _crop(cl, icx - M, icy - M, icx + M, icy + M)
+    if B.sum() == 0:
+        return None
+    Bd = _pool(B, k)
+    # coarse: every shear, the whole search window, half resolution
+    best = None
+    for s in RELOCATE_SHEARS:
+        Kd = _pool(_shear(A, s, hw)[pad:pad + 2 * hh], k)
+        cos = _ncc(Bd, Kd)
+        if cos.size == 0:
+            continue
+        iy, ix = np.unravel_index(int(np.argmax(cos)), cos.shape)
+        if best is None or cos[iy, ix] > best[0]:
+            best = (float(cos[iy, ix]), s, int(ix), int(iy), cos)
+    if best is None:
+        return None
+    _, s0, ix, iy, cos = best
+    m = cos.copy()
+    m[max(0, iy - 3):iy + 4, max(0, ix - 3):ix + 4] = -1
+    second = float(m.max()) if m.size else 0.0
+    # fine: shears around the coarse one, +-4 px around the coarse place, full resolution
+    px, py = ix * k - M + hw, iy * k - M + hh   # the move of the patch (its top-left is icx - hw, icy - hh)
+    fine = None
+    for s in np.arange(s0 - 0.04, s0 + 0.0401, 0.01):
+        K = _shear(A, s, hw)[pad:pad + 2 * hh]
+        Bf = _crop(cl, icx - hw + px - 4, icy - hh + py - 4, icx + hw + px + 5, icy + hh + py + 5)
+        c = _ncc(Bf, K)
+        if c.size == 0:
+            continue
+        jy, jx = np.unravel_index(int(np.argmax(c)), c.shape)
+        if fine is None or c[jy, jx] > fine[0]:
+            fine = (float(c[jy, jx]), float(s), px + int(jx) - 4, py + int(jy) - 4)
+    if fine is None:
+        return None
+    score, s, dx, dy = fine
+    diag.update(context=round(score, 3), second=round(second / best[0], 3), dx=int(dx), dy=int(dy), shear=round(float(s), 2))
+    if score < RELOCATE_CONTEXT_MIN:
+        diag['why'] = 'context'
+        return None
+    if second >= RELOCATE_UNIQUE * best[0]:
+        diag['why'] = 'not unique'
+        return None
+    # the target's component, sheared, at the place found: the run's components there must have its shape
+    P = _shear(_place(m0, a0, b0, icx, icy, hw, hh, pad), s, hw)[pad:pad + 2 * hh] > 0.5
+    ys, xs = np.nonzero(P)
+    if not len(ys):
+        return None
+    X0, Y0 = icx - hw + dx, icy - hh + dy           # run px of P's top-left
+    px0, py0, px1, py1 = xs.min() + X0, ys.min() + Y0, xs.max() + 1 + X0, ys.max() + 1 + Y0
+    Hc, Wc = cl.shape
+    a1, b1 = max(0, px0 - 6), max(0, py0 - 6)
+    a2, b2 = min(Wc, px1 + 6), min(Hc, py1 + 6)
+    if a2 <= a1 or b2 <= b1:
+        return None
+    lab, n = ndimage.label(cl[b1:b2, a1:a2], structure=STRUCT8)
+    Pm = np.zeros(lab.shape, bool)
+    Pm[ys + Y0 - b1, xs + X0 - a1] = True
+    # components that lie mostly on the predicted shape
+    on = np.bincount(lab[Pm], minlength=n + 1)
+    tot = np.bincount(lab.ravel(), minlength=n + 1)
+    keep = (on >= 0.5 * tot) & (tot > 0)
+    keep[0] = False
+    Q = keep[lab]
+    if not Q.any():
+        diag['why'] = 'no component'
+        return None
+    qy, qx = np.nonzero(Q)
+    iou = 0.0
+    for ey in (-1, 0, 1):
+        for ex in (-1, 0, 1):
+            S = np.roll(np.roll(Pm, ey, 0), ex, 1)
+            iou = max(iou, float((S & Q).sum()) / max(1, int((S | Q).sum())))
+    diag['iou'] = round(iou, 3)
+    # (a component that runs on out of the window ends more than 3 px from the predicted box: refused here)
+    diag['box'] = int(max(abs(qx.min() + a1 - px0), abs(qy.min() + b1 - py0), abs(qx.max() + 1 + a1 - px1),
+                          abs(qy.max() + 1 + b1 - py1)))
+    if diag['box'] > 3:
+        diag['why'] = 'box'
+        return None
+    if iou < RELOCATE_SHAPE:
+        diag['why'] = 'shape'
+        return None
+    X, Y = geo.f2o(qx + a1, qy + b1)
+    v, _ = black_at(od, X, Y)
+    f = float(v.mean())
+    return ('recovered' if f >= 0.5 else 'lost'), int(Q.sum()), f, int(dx), int(dy), round(float(s), 2)
+
+
+def _place(m0, a0, b0, icx, icy, hw, hh, pad):
+    """The reference mask m0 (top-left a0, b0) on the patch frame of relocate_target."""
+    P = np.zeros((2 * hh + 2 * pad, 2 * hw), np.float32)
+    ox, oy = a0 - (icx - hw), b0 - (icy - hh - pad)
+    ys, xs = np.nonzero(m0)
+    ys, xs = ys + oy, xs + ox
+    ok = (ys >= 0) & (xs >= 0) & (ys < P.shape[0]) & (xs < P.shape[1])
+    P[ys[ok], xs[ok]] = 1
+    return P
+
+
+class Reference:
+    """The cleaned pages of the run the targets were built from (its cache), read only to relocate targets."""
+
+    def __init__(self, vdir, cache, tmp):
+        self.V = Variant(vdir, cache, tmp) if os.path.exists(os.path.join(vdir, 'manifest.json')) else None
+        self.memo = {}
+
+    def cleaned(self, scan, side, frame):
+        key = (scan, side)
+        if key not in self.memo:
+            page = self.V.by_scan.get(key) if self.V else None
+            self.memo[key] = self.V.cleaned(page) if page is not None else None
+        cl = self.memo[key]
+        return cl if cl is not None and list(cl.shape[::-1]) == list(frame) else None
+
+
+def place_target(t, cl, od, geo, ref):
+    """evaluate_target, or relocate_target when the target's component is no longer at its place on the run's
+    cleaned page and the reference page (ref, or None) is at hand. Returns (status, expected px, fraction), the
+    move (dx, dy, shear) or None, and the reason a relocation was refused (or None)."""
+    if ref is not None and target_mask(t, cl) is None:
+        d = {}
+        r = relocate_target(t, ref, cl, od, geo, d)
+        if r is not None:
+            return r[:3], r[3:], None
+        return evaluate_target(t, cl, od, geo), None, d.get('why')
+    return evaluate_target(t, cl, od, geo), None, None
 
 
 def check_passes(sel, n_rec, n_eval, ink_rec=None, ink_eval=None):
@@ -768,11 +998,12 @@ def write_compact(doc, path):
 # ================================================================================================ check
 
 def check_sample(job):
-    sample, vdir, cache, items, tmp = job
+    sample, vdir, cache, items, tmp, ref_dirs = job
     t0 = time.time()
     if not os.path.exists(os.path.join(vdir, 'manifest.json')):
         return dict(sample=sample, missing=True)
     V = Variant(vdir, cache, tmp)
+    R = Reference(*ref_dirs, tmp) if ref_dirs else None
     memo = {}
 
     def page_state(scan, side):
@@ -803,7 +1034,11 @@ def check_sample(job):
             results[key] = dict(status='stale', why='no cleaned page', run_page=st.get('n')); continue
         if list(st['cl'].shape[::-1]) != rec['frame']:
             results[key] = dict(status='stale', why='frame size changed', run_page=st['n']); continue
-        tst = [evaluate_target(t, st['cl'], st['od'], st['geo']) for t in rec['targets']]
+        ref = None
+        if R is not None and any(target_mask(t, st['cl']) is None for t in rec['targets']):
+            ref = R.cleaned(rec['scan'], rec['side'], rec['frame'])
+        placed = [place_target(t, st['cl'], st['od'], st['geo'], ref) for t in rec['targets']]
+        tst = [p[0] for p in placed]
         n_st = sum(1 for s in tst if s[0] == 'stale')
         n_rec = sum(1 for s in tst if s[0] == 'recovered')
         n_ev = len(tst) - n_st
@@ -812,6 +1047,13 @@ def check_sample(job):
         r = dict(run_page=st['n'], targets=len(tst), recovered=n_rec, stale=n_st,
                  lost=[i for i, s in enumerate(tst) if s[0] == 'lost'][:50],
                  fractions=[round(s[2], 2) for s in tst][:200])
+        moves = [[i] + list(p[1]) for i, p in enumerate(placed) if p[1] is not None]
+        if moves:
+            # targets found moved on the run's cleaned page: [target index, dx, dy, shear] (cleaned px)
+            r.update(relocated=len(moves), moves=moves[:200])
+        refused = Counter(p[2] for p in placed if p[2] is not None)
+        if refused:
+            r['not_relocated'] = dict(refused)
         if n_st > 0.5 * len(tst) or n_ev == 0:
             r['status'] = 'stale'
         else:
@@ -868,9 +1110,13 @@ def cmd_check(a):
         for j, ch in enumerate(c['checks']):
             if c['sample'] in samples:
                 items[c['sample']].append((('c', c['id'], j), ch))
+    # the run the targets were built from: its cleaned pages locate targets that moved on the run's cleaned page
+    ref_run = T.get('run')
+    refs = {s: (os.path.join(RUNS, ref_run, s, 'default'), os.path.join(RUNS, ref_run, s, 'cache')) if ref_run else None
+            for s in samples}
     tmp = tempfile.mkdtemp(prefix='check-losses-')
     try:
-        jobs = [(s, samples[s][0], samples[s][1], items[s], tmp) for s in samples if items.get(s)]
+        jobs = [(s, samples[s][0], samples[s][1], items[s], tmp, refs[s]) for s in samples if items.get(s)]
         jobs.sort(key=lambda j: -sum(1 for _, c in j[3] if c['method'] == 'ink'))
         with ProcessPoolExecutor(max_workers=JOBS) as ex:
             res = {}
@@ -926,6 +1172,22 @@ def cmd_check(a):
     print('controls: %d, not passing: %d' % (len(out_controls), len(cf)))
     for c in cf:
         print('  %s %s: %s' % (c['id'], c['status'], [(x['page'], x['status'], x.get('recovered'), x.get('targets')) for x in c['checks'] if x['status'] != 'pass']))
+    mv = [(e['sample'], c['page'], c) for e in out_entries for c in e['checks'] if c.get('relocated')]
+    mv += [(x['sample'], c['page'], c) for x in out_controls for c in x['checks'] if c.get('relocated')]
+    nr = Counter()
+    for e in out_entries + out_controls:
+        for c in e['checks']:
+            nr.update(c.get('not_relocated', {}))
+    if mv or nr:
+        dist = [math.hypot(m[1], m[2]) for _, _, c in mv for m in c['moves']]
+        print('relocated targets (moved on the cleaned page, found by shape): %d on %d checks, move median %.0f px, '
+              'max %.0f px; not relocated: %s' % (sum(c['relocated'] for _, _, c in mv), len(mv),
+                                                   float(np.median(dist)) if dist else 0, max(dist) if dist else 0,
+                                                   dict(nr) or 0))
+        for smp, pg, c in mv:
+            d = [math.hypot(m[1], m[2]) for m in c['moves']]
+            print('  %s p%d: %d of %d targets, %.0f..%.0f px, %s' % (smp, pg, c['relocated'], c['targets'], min(d), max(d),
+                                                                   c['status']))
     worse = []
     if a.baseline:
         B = json.load(open(a.baseline))
@@ -1120,6 +1382,8 @@ def cmd_sheet(a):
     tmp = tempfile.mkdtemp(prefix='check-losses-')
     try:
         V = Variant(vdir, cache, tmp)
+        R = Reference(os.path.join(RUNS, T['run'], e['sample'], 'default'), os.path.join(RUNS, T['run'], e['sample'], 'cache'),
+                      tmp) if T.get('run') else None
         tiles = []
         CW, CH = 300, 120
         for c in e['checks']:
@@ -1135,10 +1399,14 @@ def cmd_sheet(a):
             out = V.out(n)
             geo = V.geo(page, out.shape)
             od = ndimage.binary_dilation(out, STRUCT8)
+            ref = R.cleaned(c['scan'], c['side'], c['frame']) if R is not None else None
             for k, t in enumerate(c['targets']):
                 if len(tiles) >= 40:
                     break
+                st, mv, _ = place_target(t, cl, od, geo, ref)
                 x0, y0, x1, y1, ink = t
+                if mv is not None:      # the target moved on this run's cleaned page: show it where it was found
+                    x0, y0, x1, y1 = x0 + mv[0], y0 + mv[1], x1 + mv[0], y1 + mv[1]
                 cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
                 w, h = max(CW, x1 - x0 + 40), max(CH, y1 - y0 + 40)
                 fx0, fy0 = cx - w // 2, cy - h // 2
@@ -1155,14 +1423,14 @@ def cmd_sheet(a):
                 o = np.full(X.shape, 200, np.uint8)
                 o[ok] = np.where(out[Y[ok], X[ok]], 0, 255)
                 ocrop = o.reshape(h, w)
-                st = evaluate_target(t, cl, od, geo)
                 im = Image.new('RGB', (2 * w + 30, h + 18), 'white')
                 im.paste(Image.fromarray(crop).convert('RGB'), (0, 18))
                 im.paste(Image.fromarray(ocrop).convert('RGB'), (w + 30, 18))
                 d = ImageDraw.Draw(im)
                 for off in (0, w + 30):
                     d.rectangle([off + x0 - fx0 - 3, 18 + y0 - fy0 - 3, off + x1 - fx0 + 2, 18 + y1 - fy0 + 2], outline=(220, 0, 0))
-                d.text((2, 2), 'p%d #%d  %dx%d px, ink %d  %s %.2f' % (c['page'], k, x1 - x0, y1 - y0, ink, st[0], st[2]), fill=(0, 0, 160))
+                d.text((2, 2), 'p%d #%d  %dx%d px, ink %d  %s %.2f%s' % (c['page'], k, x1 - x0, y1 - y0, ink, st[0], st[2],
+                                                                     '  moved %+d,%+d' % mv[:2] if mv else ''), fill=(0, 0, 160))
                 d.text((w + 32, 2), 'output (%s p%d)' % (os.path.basename(os.path.dirname(vdir)) if not a.dir else 'dir', n), fill=(0, 0, 160))
                 tiles.append(im)
         if not tiles:
