@@ -16,15 +16,12 @@ are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
   page images are lossless JBIG2 (files about 40 % of their size, pixel-identical). Run `fix-s4b` (rings 1 to 3
   on `ad15309`): no check that passed fails, the controls are unchanged; six reviewers saw 46 pages better, 20
   with a speck kept in the margin, none worse.
-- **One fix was in flight when this was written: the dewarp must not move print beyond the traced lines**
-  (pilsner.2006 p3: the contents numbers stood 1.8 lines above their entries). Tell its state from git: if
-  `git log --oneline main..fix/v110-findings` shows a commit "Dewarp: no extrapolation past the traced lines",
-  the code is in. Then it still needs, unless the session 4 log in the handoff says they were done: rings 1 to 3
-  as `fix-s4c` compared with `fix-s4b` (only dewarped pages with ink beyond their lines may differ; vermeersch.1932
-  must not), and a page reviewer on the pages that differ (pilsner.2006 p3, p4, p15; torrell.2015 p2;
-  simpson.1968 p14, 15, 16; SLE.2 p2; flannery.2001 p1). If the commit is not there, the diagnosis and the decided
-  fix are open point 1 of the session 4 log (files in `<lib>/runs/fix/adhoc/s4-dewarp/`): give it to an
-  Opus 5.5 · high implementer, test first.
+- **The dewarp no longer moves print beyond the traced lines** (`36d45fe`; pilsner.2006 p3 had its contents
+  numbers 1.8 lines above their entries). Rings 1 to 3 ran on it as `fix-s4c`, the state after session 4: no
+  check goes from pass to fail against `fix-s4b`. **Not done unless the session 4 log says otherwise (open
+  point 1): a page review of the 47 pages whose layout differs from `fix-s4b`** (all of keenan.1993,
+  simpson.1968 and torrell.2015; pilsner.2006 p3, 4, 15, 16; vasquez.1614 p1) and of the pages whose checks
+  went stale (flannery.2001 p1, long.2015 p4, vermeersch.1932 p3), and new targets for the 12 stale entries.
 - **What session 4 leaves to session 5:** a page with marginal print is still centred on block plus print, so a
   kept speck moves the text sideways (gury.1866 p14 by 0.41 in to the left edge; hofstadter.1970 p7, p11 by
   0.34 in; the list is in the session 4 log) and pages with notes on one side sit off-centre (liguori.1905
@@ -50,16 +47,15 @@ is organized", "Session 5: layout rulings (R8 layout, R3, R4, R7) and placement 
 section 2.4 of docs/testing/FINDINGS.md, and the cases in `<lib>/runs/v110/review/RULINGS.md`. Then run session 5
 as the handoff describes it, following "The loop of every session" and the budget rules:
 
-1. First what session 4 left: check from git whether the dewarp fix ("Dewarp: no extrapolation past the traced
-   lines") is on the branch and whether its rings (`fix-s4c`) and page review were done, as docs/remediation/RESUME.md
-   says, and finish what is missing. Then R8: centre and frame each page on its text block (`textBlockBox`),
+1. First what session 4 left, as docs/remediation/RESUME.md and open point 1 of the session 4 log say: the page
+   review of run `fix-s4c` against `fix-s4b` if it was not done, and new targets for the stale checks. Then R8: centre and frame each page on its text block (`textBlockBox`),
    with side margins sized for the book's marginalia zones, the same on both sides, and the guard's "typical"
    from the text block. Write the failing assertions first: the pages whose text a kept speck moves sideways
    (session 4 log) and the pages with notes on one side. Show me lugo.1893 and liguori.1905, before and after,
    before fixing the numbers.
 2. R3, R4, R7, R1 and what is left of 2.4, each with its assertion first.
 3. Rings 1, 2 and 3 as run id fix-s5 (`scripts/corpus/ring.sh`; simpson.1968 runs last in ring 3 and alone),
-   compared with v110 and with the last run of session 4: the R3, R4, R7 and R8 cases match the sources by
+   compared with v110 and `fix-s4c`: the R3, R4, R7 and R8 cases match the sources by
    measurement, no entry that passed fails, the controls stay clean. Have a read-only agent diagnose every check
    that still fails before tuning. Every page whose box or placement changed is looked at (contact sheets to
    page reviewers).
