@@ -1,15 +1,13 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-15, end of session 3 (gutter strip, edge strip, A4, width trim, canvas). **Release
-v1.1.1:** made on 2026-12-15 on the user's word ("Merge, push, tag"): the branch was merged into `main` by
-fast-forward and pushed, and the tag `v1.1.1` is on `498df1c`. The Homebrew formula in the tap points at the tag (built from
-source, `brew test` and `brew audit --strict` pass; the tap is pushed). The user updated the installed
-plugin from 1.0.1 to 1.1.1 the same day (finding 3.3).
-**Next:** session 4 (number and label columns, side notes; the marginalia model).
-[RESUME.md](RESUME.md) holds the prompt for it.
-**Branch:** sessions 1 to 3 ran on `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0). On 2026-12-15, on the
-user's word, it was merged into `main` (fast-forward), pushed, and deleted here and on GitHub, with the worktree
-of session 3. `main` holds everything. A session cuts the branch `fix/v110-findings` again from `main`.
+**Last updated:** 2026-12-15, end of session 4 (marginal print: number and label columns, side notes, the
+marginalia zones; the spine of a crease; and, beside the plan, lossless JBIG2 for the page images).
+**Release v1.1.1** was made on 2026-12-15, before session 4 (tag `v1.1.1` on `498df1c`; Homebrew tap and the
+installed plugin are at 1.1.1). Everything of session 4 is unreleased: the user is asked about a v1.1.2.
+**Next:** session 5 (layout rulings R8, R3, R4, R7 and placement). [RESUME.md](RESUME.md) holds the prompt for it.
+**Branch:** `fix/v110-findings`, cut from `main` at `2b50a9c` on 2026-12-15, holds session 4 and is **not pushed and
+not merged**. The worktree `.claude/worktrees/agent-aadf0aaafd4c2102e` with the branch `feature/jbig2` is left
+over from the JBIG2 work (its commits are on the fix branch as `39c4a0f`) and can be removed on the user's word.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
 and resume prompt are in git at commit `027c776` (`docs/testing/HANDOFF.md`, `docs/testing/RESUME.md`); this file
 replaces them. There is one handoff and one resume prompt, here.
@@ -154,6 +152,17 @@ over two context windows of the arbiter: the first was summarized at about 350 t
 Fable reading from 91 % to 96 %; fourteen agents ran, all on Opus 5.5. Machine time: a full pass of rings 1 to 3
 takes about 30 minutes.
 
+Measured in session 4 (all agents Opus 5.5; high unless said): the writer of 33 target boxes 248 thousand tokens
+(13 minutes); the calibration of 1,514 rejected clusters into print and junk 469 thousand (20 minutes); the
+implementer of the crease spine 268 thousand (29 minutes); the implementer of the marginal rule and the zones 659
+thousand over four turns (the first 440 thousand and 60 minutes); the JBIG2 encoder and PDF rewriter 228 thousand
+over four turns, its reviewer 159 thousand (11 minutes); the reviewer of the detector diff 207 thousand (8
+minutes); the read-only diagnosis of the failing checks 352 thousand over two turns; six page reviewers at medium
+140 to 170 thousand each (4 minutes). The read-only tracer of the dewarp defect took 224 thousand (14 minutes). Twenty-one agents ran. The five-hour
+reading: 8 % at 09:43; the first window was used up and reset by the user (8 % again at 11:22); 71 % at 13:25
+and 87 % at 13:38, when the state was saved. Weekly Fable: 98 % at the start, reset by the user, 10 % at 13:38.
+The arbiter's context was summarized once.
+
 ## The sessions
 
 | # | Session | State |
@@ -162,8 +171,8 @@ takes about 30 minutes.
 | 1 | The harness, and fix 1 (marks erased inside the block) | **Done** (2026-12-14); see the session log |
 | 2 | Fix 2 (the warnings), and R9 | **Done** (2026-12-14); see the session log |
 | 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | **Done** (2026-12-15); see the session log. The user is asked about v1.1.1 |
-| 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model) | Next |
-| 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | Open |
+| 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model); the spine of a crease; JBIG2 | **Done** (2026-12-15); see the session log. The user is asked about v1.1.2 |
+| 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | Next |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | Open |
 | 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | Open |
 | 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | Open |
@@ -265,7 +274,12 @@ All in `ContentBoxDetector.swift` and the placement code; one writer.
 
 ### Session 5: layout rulings (R8 layout, R3, R4, R7) and placement (2.4)
 
-- **R8:** frame and centring from `mainBodyBox`; side margins at least the marginal zone plus an edge margin, the
+- **From session 4, first:** if the dewarp fix of open point 1 of the session 4 log has not landed, land it. Then
+  the page is centred on `textBlockBox` (the box without marginal print, in the plan since session 4), which
+  cures the 20 pages whose text a kept speck moves sideways (the list is in the session 4 log); those pages are
+  the first assertions. Decide with data whether a lone marginal item outside the book's zones
+  (`marginaliaModel`) is dropped and listed rather than kept.
+- **R8:** frame and centring from `textBlockBox` (called `mainBodyBox` in the rulings); side margins at least the marginal zone plus an edge margin, the
   same on both sides; `PageReview`'s "typical" from the main text. **Show the user lugo.1893 and liguori.1905
   before fixing the numbers.**
 - **R3, R4:** natural placement on both axes for every page that is not a full page; snap to top, foot or centre
@@ -360,13 +374,13 @@ stays and is listed), or left (with the reason).
 | B1 | Small marks erased inside the block | 73 / 53 | 1 (rest: 3) | **Fixed** (session 1, commits `10bc9ad` and the one after it; run `fix-s1b`): 26 of 31 entries and 72 of the 78 page checks pass. Open, none of them the B1 mechanism: marks outside the box (anscombe.1963 p9, p11, one speck each beyond the hang rule; liguori.1905 p2, 8 of 25 dots of i); belmans.1979 p1 (the pass-2 width trim cuts the right 0.6 in) and p27 (box larger than the canvas): session 3 |
 | Flags | Low confidence and "Pages to check" do not look at lost content (1.6, 1.7) | 78 silent | 2 | **Fixed** (session 2, run `fix-s2`): a loss guard of nine kinds in "Pages to check". Of the 29 pages that were silent and still lose content, 20 are listed; 2 are fixed (flannery.2001 p8, p10); lugo.1893 p8 needs an eye; 6 lose ink before the box and stay silent until session 9 (long.2015 p1, p6; vermeersch.1932 p5, p15, p17; hofstadter.1970 p6). Controls: no page newly listed |
 | R9 | False low-confidence flag, singer.1994 p14 | – | 2 | **Fixed** (session 2): unflagged at 0.95. The terms are reported apart, without floors; 92 skew-only flags go, and with them the only flag of 4 pages with a loss before the box (vasquez.1631 p13, vermeersch.1932 p7, anscombe.1963 p11, lugo.1893 p6) |
-| C1 | Straight cut at the gutter of a spread half | 29 / 1 | 3 | **Fixed** (session 3, `3201c25`; run `fix-s3b`): the strip is clustered with the page. Seen whole by the reviewers: vermeersch.1932 p4, 8, 12, 14, 18 ("propter"), torrell.2015 p1, 3, 5, 11, belmans.1979 p25, p29, simpson.1968 on 9 pages. Open: simpson.1968 p1, 5, 7 (a last letter at the box edge), p13, p14 (cut at the edge of the scan half: the split, not the box); torrell.2015 p7 (C4, session 6); letters joined to a crease are erased with it (gutter-spread p12, simpson.1968 p9, 13, 16) |
-| A1 | Folio, running header or caption outside the box | 17 / 7 | 3 | **Fixed for 13 pages** (session 3, `6a045d9`, `2ad5b9c`): flannery.2001 p5, 7, 9, 11, 14, 15 (p8, p10 since session 1), keenan.1993 p5, 10, 11, 13, hofstadter.1970 p15. **Warned, open:** pilsner.2006 p15, p16 (a folio 2,000 px from the box: session 4); torrell.2015 p4, pellegrino.1988 p30 (camera pages, the strict header gap: session 6) |
+| C1 | Straight cut at the gutter of a spread half | 29 / 1 | 3 | **Fixed** (session 3, `3201c25`; run `fix-s3b`): the strip is clustered with the page. Seen whole by the reviewers: vermeersch.1932 p4, 8, 12, 14, 18 ("propter"), torrell.2015 p1, 3, 5, 11, belmans.1979 p25, p29, simpson.1968 on 9 pages. Open: simpson.1968 p1, 5, 7 (a last letter at the box edge), p13, p14 (cut at the edge of the scan half: the split, not the box); torrell.2015 p7 (C4, session 6). **Crease (session 4, `72007b4`, `ad15309`):** only the spine of a crease is erased, and a page where letters are joined to one is listed (`crease`). Better, not whole: on gutter-spread p12 8 of 12 planted words keep a third to two thirds of their first glyph and 4 lose it; on simpson.1968 p13 the letters are kept but the crease is drawn through them. Listed: gutter-spread p12, simpson.1968 p9, p13 |
+| A1 | Folio, running header or caption outside the box | 17 / 7 | 3 | **Fixed for 13 pages** (session 3, `6a045d9`, `2ad5b9c`): flannery.2001 p5, 7, 9, 11, 14, 15 (p8, p10 since session 1), keenan.1993 p5, 10, 11, 13, hofstadter.1970 p15. **Fixed in session 4:** pilsner.2006 p15 (the folio is marginal print). **Warned, open:** pilsner.2006 p16 (folio 273, one lone cluster 2,000 px from the box: no shape test keeps it without keeping lone specks; an adjustments box does); torrell.2015 p4, pellegrino.1988 p30 (camera pages, the strict header gap: session 6) |
 | A4 | Lost after the box, miranda.2014.01 p4 | 1 / 0 | 3 | **Fixed** (session 3, `05880b9`, `2ad5b9c`): folio 37 and the line end are drawn, the rim is not |
 | C3 (canvas) | Box cut at the canvas edge, belmans.1979, singer.1994 | part of 36 / 2 | 3 | **Fixed** (session 3): belmans.1979 p17-29 have true text boxes since A4 (the paper-edge line is its own cluster) and keep their footnotes; singer.1994 p2, p15 keep the flap texts (rule A); a box larger than the canvas gets a canvas of its own (`37b54ee`), which gives the 12 cut pages of pellegrino.1988 their feet (the page sizes then differ: session 6) |
-| A2 | Number or label column, a word of a title, line starts | 13 / 5 | 4 (3 for the width trim) | Open. The width trim is done (session 3): it drops no text (SLE.2 p1, gury.1866 p9, vermeersch.1932 p1 "MORALI,", belmans.1979 p1, the line-number and overlong-line ladders of the probes) |
-| A3 | Side notes, marginal references, signature marks | 25 / 6 | 4 | Open |
-| R8 | Centring and margins with marginalia | – | 4, 5 | Open |
+| A2 | Number or label column, a word of a title, line starts | 13 / 5 | 4 (3 for the width trim) | **Fixed** (session 4, `84ce3db`, `e584629`, `ad15309`; run `fix-s4b`): a marginal group that looks like type is kept. 12 of 13 checks pass (long.2015 p4 all six labels, pilsner.2006 p3, p4, the ladders of the probes). **Open:** gury.1866 p9 (the line starts are not on the cleaned page: lost before the box, session 9; manual check). The width trim was done in session 3 |
+| A3 | Side notes, marginal references, signature marks | 25 / 6 | 4 | **Fixed** (session 4, the same commits; run `fix-s4b`): 26 of 27 checks pass (SLE.2 p10, p11 Bekker references, liguori.1905, lugo.1893, vasquez.1631 side notes, cajetan). **Warned, open:** belmans.1979 p9 (signature mark "2", one lone small cluster far from the block) and pellegrino.1988 p4 ("14.", the same) |
+| R8 | Centring and margins with marginalia | – | 4, 5 | **Half done** (session 4, `7bcd11f`, `ad15309`): the book's marginalia zones are learnt per side and written to the manifest (`marginaliaModel`); widths, scale and the width trim are judged on the text block without marginal print (`textBlockBox`, `marginaliaBoxes`). **Open (session 5):** centring on the text block and margins sized for the notes; today a page with notes is centred on block plus notes (SLE.2 p10, p11 sit 0.19 in further left than before) |
 | R3, R4 | Openings, title pages and dedications keep their place | 12 cases | 5 | Open |
 | R7 | Fold-out or oversize table on a fitted page | 1 case | 5 | Open |
 | R1 | Default margins pinned by a test | – | 5 | Open |
@@ -387,9 +401,10 @@ stays and is listed), or left (with the reason).
 | B2, 2.6 | Small shapes filled in; stroke weight | 21 / 2; 6 findings | 9 | Open |
 | 2.3 | Junk kept, or drawn in black | 27 findings | 9 (covers and blank pages: 6) | Open |
 | R2 | Scale where the declared resolution is doubtful | 3 samples | 9 | Open |
-| 2.5 | Curl, perspective and skew left in on camera pages | 7 findings | 10 | Open |
+| 2.5 | Curl, perspective and skew left in on camera pages | 7 findings | 10 | Open. **Found in session 4, the first part of it:** where the traced lines cover only part of the width, the dewarp extrapolates its cubic past them and moves the ink beyond (pilsner.2006 p3: the contents numbers 1.8 lines above their entries, in v1.1.0 too but hidden there because the numbers were dropped; p4 a heading word, p15 the folio). The fix (hold the profile at the lines' ends) is in the session 4 log with its state. Still open: dewarp runs on flat pages at all (36 of 64 flat pages have less than 12 px of sag over their lines, but so have 13 of 17 pages of vermeersch.1932: no safe gate without a threshold study) |
 | 2.7 | Peak memory (15.7 GB on simpson.1968) | – | 10 | Open |
 | 2.8 | Smaller observations | – | 10 (`qpdf`: 8) | Open |
+| JBIG2 | Page images as lossless JBIG2 (the user's request of 2026-12-15; the README said CCITT G4, Quartz wrote Flate) | – | 4 | **Done** (session 4, `39c4a0f`, `30ce97b`): a generic-region encoder (template 0, MQ coder) and a rewriter of the image streams of the Quartz PDF; images a third of their size, files about 40 %; every page of rings 2 and 3 pixel-identical to the Flate output, `qpdf --check` clean; if the rewrite fails the Quartz PDF is kept and one `WARNING:` line says so. No decode of each run's output: pixel identity rests on the encoder tests (5,587 bitmaps through `jbig2dec`) and the ring comparison |
 | Corpus | The three rings, the check script, the tools in the repository (section 6) | – | 1 | **Done** (session 1). Ring 1 runs through the CLI (`ring.sh 1`), not inside the fast tests; `make-probes.py`, `probe-truth.py` and `run-sample.sh` stay in `<lib>/tools` |
 
 ## Practical notes
@@ -842,3 +857,188 @@ pixel bounds asserts (`scripts/test.sh debug` with a filter: 64 tests, 5 minutes
    point; no case seen by the reviewers).
 8. vermeersch.1932 p14 and the pages of simpson.1968 cut at the edge of the scan half lose ink at the split
    itself (the 24 px trim, the position of the cut): not the detector.
+
+### Session 4 (2026-12-15): marginal print, the spine of a crease, JBIG2
+
+**Commits on the branch `fix/v110-findings`, in order, nothing pushed:** `c0ee833` (corpus: ink targets for A2 and
+A3), `72007b4` (erase only the spine of a crease), `39c4a0f` (page images as lossless JBIG2), `30ce97b` (the
+JBIG2 rewrite tolerates xref entries that point nowhere), `84ce3db` (keep marginal print that looks like type),
+`7bcd11f` (learn the book's marginalia zones), `e584629` (lone far specks need a column; zones learn from body
+rows), `9fcc021` (corpus: the check tool takes its scale from the manifest; 17 junk targets dropped), `ad15309`
+(widths without marginal print; no trim of notes; manual boxes; creases), `fa98f09` (CHANGELOG), and the
+commits of the end of the session named in RESUME.md. Fast tests green (400).
+
+**Targets first.** 32 of the 33 manual checks of A2 and A3 became ink checks
+(`Tests/Corpus/claim-boxes.s4.json`; `check-losses.py` now reads every `claim-boxes.*.json`); all 32 fail on
+v110. gury.1866 p9 stays manual: its line starts are not on the cleaned page, so the loss lies before the box
+(session 9).
+
+**Calibration on data** (`<lib>/runs/fix/adhoc/s4-calib/`): the 1,514 marginal rejected clusters of the baseline
+manifests were labelled from crops (228 print, 1,279 junk, 7 unclear). "Looks like text" alone keeps 747 of 857
+junk clusters of the flatbed scans, so the rule is narrower: a group is kept when its pieces are glyph-sized,
+there are at least two of them or it stands in a column of such groups, and it shares rows with body lines
+(R16); on camera pages the strict form R15. Against the labels the final rule keeps 183 of 188 print and 26 of
+857 junk on flatbed pages, 37 of 38 and 16 of 273 on camera pages. The zones lie within about 0.55 in of the
+text block (cajetan 0.69 in).
+
+**The design as built.**
+
+- **Marginal print** (`ContentBoxDetector`): the rules `marginOutlier` and `isolatedColumn` still reject, but a
+  rejected group that passes the type test is taken back as marginal print: it is inside the content box, its
+  rectangle is in `marginaliaBoxes`, and `textBlockBox` is the box without it. A lone far speck needs a column of
+  its like.
+- **The book's zones** (`MarginaliaModel`): per side, the band of distances from the text block in which
+  marginal print of two or more pieces recurs on pages with body rows; written to the manifest as
+  `marginaliaModel` (`fromInches`, `toInches`, `pageCount` per side). Pass 2 takes back glyph-like candidates in
+  a zone. On this corpus the zones put back no print that the page rule had not kept; they are recorded for the
+  layout of session 5.
+- **Widths without marginal print:** the width consensus, the camera-page scale and the width trim are judged on
+  `textBlockBox` (the review found the scale of torrell.2015 computed from the box with notes: width factors
+  1.034, then 0.855, now 1.000). The width trim does not run into notes. Manual boxes of the adjustments file
+  are not touched by any of this.
+- **The spine of a crease:** in the gutter strip a tall component is no longer erased whole: the pieces that
+  stand out from its spine by a glyph's width are kept (`creaseJoinedPieces`), the spine is erased, and the page
+  is listed with the new kind `crease`. A shape rule keeps a plain shadow band from firing it.
+- **JBIG2** (the user's request, beside the plan): `JBIG2GenericRegionEncoder` (ITU-T T.88 generic region,
+  template 0, MQ coder, lossless) and `PDFImageStreamRewriter`, which replaces the Flate image streams of the
+  Quartz PDF by `/JBIG2Decode` streams and rewrites the xref. Measured with the `jbig2` tool before building:
+  flannery.1993 1,410 KB as Flate, 665 as G4, 460 as JBIG2; long.2015 2,319, 1,168, 766. Symbol mode was
+  rejected: it substitutes glyphs. The README's claim of CCITT G4 was wrong (Quartz wrote Flate) and is
+  corrected. First acceptance on ring 2: 5 of 15 samples fell back ("object N lies outside the file": Quartz
+  writes an in-use xref entry at offset 0 for an object it never wrote); fixed in `30ce97b`.
+
+**The rings.** `fix-s4` on `e584629` and, after the review's fixes, `fix-s4b` on `ad15309`: rings 1 to 3, all exit
+0, the same loss checks in both.
+
+| Cause | Ring 2 | Ring 3 |
+|---|---|---|
+| A1 | 9 pass, 2 fail | 5 pass, 1 fail |
+| A2 | 8 pass | 4 pass, 1 manual |
+| A3 | 19 pass, 1 fail | 7 pass |
+| A4 | 1 pass | – |
+| C1 | 11 pass, 1 fail, 1 manual | 30 pass, 2 manual |
+| All | 116 pass, 69 manual, 13 fail | 69 pass, 23 manual, 14 fail |
+
+No check that passed in `fix-s3b` fails; 36 checks pass for the first time; the four controls pass with their
+layout unchanged. Failing checks of the causes at work: pellegrino.1988 p30 and torrell.2015 p4 (A1, session
+6), pilsner.2006 p16 (A1, folio 273, listed), belmans.1979 p9 (A3, signature mark, listed), torrell.2015 p7
+(C1, session 6). Probes of ring 1: the ladders keep 148, 147, 125 and 23 items (118, 117, 121 and 1 before);
+none is worse. Every output of rings 2 and 3 is JBIG2 with a clean `qpdf --check` and no fallback warning.
+`crease` fires on simpson.1968 p9 and p13 and on gutter-spread p12.
+
+**The diagnosis of what still failed** (read-only, before any tuning): 43 of 48 drops in the kept ink per page
+were the check tool's own (`Geo` took the scale from the canvas width, which is odd on some pages; it now takes
+`outputDPI / processingDPI` from the manifest; `page-ink.json` of `v110` and `fix-s3b` were written by the old
+form and must be regenerated before `--against`); 17 targets were junk and are excluded (`excluded-targets`
+211 to 228), among them keenan.1993 p6 entry 79, which is a manual check now; a false `crease` on simpson.1968
+p12 and p15 led to the shape rule (p12 gone; p15 has five joined letters and is listed rightly).
+
+**The independent review of the detector diff** (Opus 5.5 · high) found four points, all fixed in `ad15309`: the
+camera scale from the box with notes, the width trim running on pages with notes, nudged pages teaching the
+zones, crease pieces matched by bounding box only. The JBIG2 review found no correctness bug (5,587 bitmaps
+encoded, decoded with `jbig2dec`, pixel-exact; every path of the coder taken) and four small points, fixed.
+
+**Layout against `fix-s3b`:** 79 pages in 19 samples have a box that differs by more than 8 px. All were looked at
+by six Opus 5.5 · medium reviewers from one brief (`<lib>/runs/fix/sheets/s4/EYE-BRIEF.md`; sheets in
+`<lib>/runs/fix/sheets/s4/r1` to `r6`):
+
+| Reviewer | Samples | Better | Same | Junk kept | Worse |
+|---|---|---|---|---|---|
+| r1 | SLE.2, lugo.1893 | 5 | 18 | 0 | 0 |
+| r2 | liguori.1905 | 15 | 16 | 0 | 0 |
+| r3 | long.2015, pilsner.2006, donagan.1977, flannery.2001, gury.1866, pellegrino.1988 | 12 | – | 2 | 0 (but see pilsner.2006 p3 below) |
+| r4 | torrell.2015, keenan.1993 | 2 | 20 | 4 | 0 |
+| r5 | simpson.1968, gutter-spread | 5 | 35 | 2 | 0 |
+| r6 | anscombe.1963, hofstadter.1970, vasquez.1631, miranda.2014.01 p22, vermeersch.1932 p4, p6, edge-shadow | 7 | 52 | 12 | 0 |
+
+**46 pages better, 20 with junk kept, none worse.**
+
+- **Better, read against the source:** every side note of liguori.1905 on its 15 loss pages (none missing, each
+  beside its line); the Bekker references of SLE.2 p10, p11 in both margins; long.2015 p4 (all six labels);
+  pilsner.2006 p3, p4 (numbers; see below for p3), p15 (folio); pellegrino.1988 on five pages; donagan.1977 on
+  two; flannery.2001 p1; the date columns of torrell.2015 p1 (21 dates) and p2 (8); simpson.1968 p9 ("genibus"
+  was erased, now "geni"; of 21 gutter line ends 14 whole, 7 shaved, none missing, before 14, 6, 1) and p13 (1
+  to 5 more letters on most of 35 lines); gutter-spread p12 (27 of 36 line starts keep half of the first letter,
+  9 still lose it), p21, p22 (gutter notes kept); miranda.2014.01 p22 (the edge sliver is gone); edge-shadow on
+  six pages (the planted paper-edge notes and line numbers whole, no shadow drawn).
+- **Junk kept (the lesser error by the user's overriding rule), and what it does to the page.** A speck, sliver or crumb in
+  the margin passes the type test, the box grows over it, and because a page is still centred on block plus
+  marginal print, **the text moves sideways**: gury.1866 p14 (a 0.05 in blot: box +0.6 in, text 0.41 in left, up
+  to the left edge), hofstadter.1970 p7, p11 (a strip of specks 0.7 in right of the text: text 0.34 in left),
+  p3 (text 0.21 in right), keenan.1993 p3 (0.28 in; not listed), p15, vasquez.1631 p3, 5, 9, 10, 11, 12, 16
+  (one speck each: 0.03 to 0.22 in), torrell.2015 p6 (edge crumbs: text 0.14 in from the left edge), p8,
+  simpson.1968 p12, p16 (four thumb-index tabs: 0.2 and 0.14 in), anscombe.1963 p1, p16 (cloth-edge blots; the
+  text did not move), donagan.1977 p16 ("Due", a sliver). The diagnosis found no shape test that drops these and
+  keeps the print of the calibration set. **Session 5 cures the movement** when it centres on `textBlockBox`
+  (R8); the specks themselves stay until a rule or the `erase` key removes them.
+- **Placement with notes:** pages with notes on one side sit off-centre (liguori.1905 about 0.27 in; SLE.2 p10,
+  p11 0.19 in further left): session 5. edge-shadow p9 to p12, p17, p18 get pages of their own (6.0 to 6.3 in
+  wide against 5.0): R7, session 5.
+- **torrell.2015, width scale:** heights are as before; widths are 2.4 % narrower on most pages, 11 % wider on
+  p6 (its line width is now 3.65 in, close to the book's 3.7 to 3.8; it was squeezed to 3.27). The pages are
+  still scaled differently from each other (`textBlockScale` 0.87 to 1.15, before 0.85 to 1.18): 2.5, session 10.
+- **False alarms in "Pages to check":** "box wide" on liguori.1905 p9, 10, 11, 14, 29, 31 and SLE.2 p1, p2 (the
+  width is the side notes: session 5 takes "typical" from the text block); miranda.2014.01 p22 ("side notes may
+  be missing": the ink is the sliver); donagan.1977 p16.
+- **Older losses the reviewers met, unchanged:** torrell.2015 p1 (header and folio 422), p2 (header), p4, p7;
+  simpson.1968 p15 (the last word of about 14 lines lies as slivers on p16: the split); vasquez.1631 p2, 5, 6,
+  16 (the desk mask, listed); pilsner.2006 p16 (273), pellegrino.1988 p4 ("14."), both listed.
+- **An older silent loss, found here:** gutter-spread p10 (text 0.02 in from the fold): all 36 line starts lose
+  their first letter, in both runs, and the page is not listed. The probe counts its planted words as kept
+  because most of each word is there. The cut of the split, not the box.
+
+**`warned.py`:** of the pages silent in v1.1.0 and still open, 4 stay silent (long.2015 p1, p6: B4;
+vermeersch.1932 p5: B3; hofstadter.1970 p6: B2; all session 9). Of the pages flagged in v1.1.0 and still open, 3
+are silent: anscombe.1963 p11 (B1), vasquez.1631 p13 (B2), and **vasquez.1631 p12, newly**: its side notes are
+kept now, so its flag went, and its B2 loss (shapes filled in, before the box) stays unlisted until session 9.
+
+**Unexplained, recorded:** liguori.1905 p20 differed by 13 pixels in one run of the JBIG2 acceptance and matched
+exactly in two reruns of the same binary (not JBIG2: 25 samples could not reproduce it). The text layer of SLE.2
+differed by a few tokens in one rerun: Vision's OCR is not fully repeatable.
+
+**Open points for later sessions, found here:**
+
+1. **The dewarp moves print beyond the traced lines** (found by reviewer r3 on pilsner.2006 p3 and traced by a
+   read-only agent; its solver port, simulations and crops are in `<lib>/runs/fix/adhoc/s4-dewarp/`).
+   `TextLineTracer` gives four lines on that page, all entries at the left (u from −0.88 to −0.15; a line must
+   span 0.15 of the width, and the numbers are never chained to an entry). The per-chain cubic bends two of them
+   by about 20 px at the end. `CylindricalDewarpSolver` fits Z = a1·u³ + a2·u² + a3·u with u over the whole page
+   and almost no regularisation: within 3 px over the lines, +195 px at u = +0.85. The sag gate
+   (`ScanProcessing.swift`, 12 px at 600 DPI, scanned over ±0.85 whatever the lines cover) passes it and the
+   mesh warp lifts the number column 198 px. Extent on flat pages: only pilsner.2006 p3 puts items beside the
+   wrong row; p4 (30 px), p15 (36 px), SLE.2 p2 (33 px in a table), anscombe.1963 p2, long.2015 p2, p30,
+   flannery.2001 p1 are slight; elsewhere the warp stays inside the lines. No quantity separates flat from
+   curled pages safely (sag over the lines: flat 1.6 to 51 px, vermeersch.1932 5 to 19, photos 14 to 208).
+   **The fix decided: no extrapolation.** Beyond the covered range of u the profile is held at its end value, so
+   ink beyond the lines moves with the nearest line end; the gate and the set of dewarped pages do not change;
+   a new manifest field `dewarpCoveredSagPixels`. Simulated: pilsner.2006 p3 211 to 6 px, p4 39 to 2, p15 40 to
+   6; vermeersch.1932 unchanged; photos within 17 px except torrell.2015 p2 (43 px, the date column) and
+   simpson.1968 p14, 15, 16 (35 to 62 px). **State at the time of writing: an Opus 5.5 · high implementer is
+   building it, test first; RESUME.md says how to tell whether it landed and what is left** (rings as
+   `fix-s4c`, the changed pages to a reviewer).
+2. **Junk kept in the margin moves the text** (20 pages, listed under the eye above). Session 5: centre on
+   `textBlockBox`. Then decide whether marginal print that stands alone on its page outside the book's zones
+   should be dropped and listed instead of kept (the zones exist for this; on this corpus they were not needed
+   to keep print, but they could be used to refuse specks).
+3. **A crease is drawn through kept letters** (simpson.1968 p13, about 87,000 px of crease) and letters crossed
+   by a spine are still shaved (gutter-spread p12, simpson.1968 p9): listed as `crease`, not cured. The
+   `crease` line understates the damage on gutter-spread p12 (r5).
+4. **Silent: gutter-spread p10.** Text 0.02 in from the fold loses the first letter of all 36 lines at the cut of
+   the split, in v1.1.0 too, and nothing lists it; `probe-diff.py` counts the words as kept. Belongs with open
+   point 8 of session 3 (the split's trim): give the probe a first-letter check and the guard a kind for ink cut
+   at the split.
+5. **Lone marginal items still lost, listed:** pilsner.2006 p16 (folio 273), belmans.1979 p9 (signature mark
+   "2"), pellegrino.1988 p4 ("14."). One small cluster far from the block cannot be told from a speck by shape;
+   the book's zone could keep it where a zone exists on that side (not tried).
+6. **gury.1866 p9:** the line starts are lost before the box (session 9); its check is manual.
+7. **vasquez.1631 p12** is silent now (B2, session 9).
+8. **False alarms of the guard** from the width of side notes (liguori.1905 on six pages, SLE.2 p1, p2) and from
+   kept slivers (miranda.2014.01 p22, donagan.1977 p16): session 5 takes the typical width from the text block.
+9. **JBIG2:** the output is not decoded and compared in each run; a decoder in the test target (or `jbig2dec` in
+   ring 2) would close that. The rewriter was only ever given Quartz's PDF 1.3 files (classic xref, no object
+   streams) and falls back with a warning on anything else.
+10. **The check tool:** `page-ink.json` of `v110` and `fix-s3b` use the old scale; regenerate before
+    `page-ink --against`.
+11. **Leftovers:** the worktree `.claude/worktrees/agent-aadf0aaafd4c2102e` and the branch `feature/jbig2`; the
+    run folders `fix-s4`, `fix-s4-dev`, `jbig2-dev`, `jbig2-accept` under `<lib>/runs/` (`fix-s4b`, or `fix-s4c`
+    once it exists, is the state after session 4).

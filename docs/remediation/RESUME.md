@@ -1,36 +1,42 @@
-# Resume: session 4 of the remediation (number and label columns, side notes, the marginalia model)
+# Resume: session 5 of the remediation (layout rulings and placement), after the end of session 4
 
 The findings of the v1.1.0 stress test ([../testing/FINDINGS.md](../testing/FINDINGS.md)) are being remedied in
-twelve sessions. Sessions 0 to 3 are done; **session 4 is next**. The plan, the rulings, the rules and the state
+twelve sessions. Sessions 0 to 4 are done; **session 5 is next**. The plan, the rulings, the rules and the state
 are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
 
 ## Where things stand
 
-- `main` holds everything and is pushed; the branch `fix/v110-findings` was merged into it and deleted after the
-  release. Session 4 cuts it again from `main`. Session 3 moved the content boxes for the first time: the strip at
-  the cut of a split scan is clustered with the page (C1), headers and folios in the outer edge strip are kept
-  (A1), each glyph belongs to the cluster it is connected to (A4), the pass-2 width trim drops no text, and a box
-  larger than the canvas gets a canvas of its own. Six reviewers saw about 60 pages better and one worse
-  (torrell.2015 p7, one more line at the head on a camera page; C4, session 6).
-- **Release v1.1.1 was made on 2026-12-15** (merged into `main`, pushed, tagged; the Homebrew tap delivers
-  it, and the installed plugin is at 1.1.1). Nothing of the release is open.
-  Changes after the tag belong to a new "Unreleased" section of the CHANGELOG.
-- Run `fix-s3b` (rings 1 to 3, the committed binary) is the state after session 3: `<lib>/runs/fix-s3b/` with
-  `check-losses.ring-2.json`, `check-losses.ring-3.json`, `page-ink.ring-*.json` and `warned.json`. Compare
-  session 4 with `v110` and with `fix-s3b`. `fix-s3` is the run the six reviewers saw (two small commits older);
-  the 26 pages that differ between the two were looked at by two more reviewers (2 better, none worse).
-  In `fix-s3b` nothing is worse than v1.1.0, the controls pass, C1 fails only on torrell.2015 p7 and A1 only on
-  pilsner.2006 p15, p16 (session 4), torrell.2015 p4 and pellegrino.1988 p30 (session 6).
-- The check list has 39 more ink checks since session 3 (`Tests/Corpus/claim-boxes.s3.json`); a session that
-  fixes A2 and A3 (13 manual checks of A2, 24 of A3) should give them targets the same way first.
-- Open points of session 3 that belong to the detector and should be taken first in session 4, because they are
-  silent: letters joined to a crease in the gutter strip are erased with it (erase only the spine of the crease);
-  see "Open points" at the end of the session 3 log.
-- What worked in session 3 and should be repeated: the arbiter designs from the manifests and writes a spec;
-  two Opus 5.5 · high implementers work test first (one in a worktree, cut from a named commit); a read-only
-  Opus 5.5 · high agent diagnoses failing checks before anything is tuned (most failures were junk in the
-  targets, not losses); six Opus 5.5 · medium reviewers look at the changed pages from one shared brief
-  (`<lib>/runs/fix/sheets/s3/EYE-BRIEF.md`).
+- **The branch `fix/v110-findings`** (cut from `main` at `2b50a9c`) holds session 4 and is not pushed and not
+  merged. `main` is at release v1.1.1. The user has been asked whether session 4 becomes v1.1.2 now or after
+  session 5; look for the answer before anything is merged, pushed or tagged.
+- **Session 4 did:** marginal print that looks like type is kept (number and label columns, side notes, marginal
+  references: A2 12 of 13 checks, A3 26 of 27); the book's marginalia zones are learnt and written to the
+  manifest; widths and scale are judged on the text block without marginal print (`textBlockBox`,
+  `marginaliaBoxes` in the plan); only the spine of a crease is erased and the page is listed (`crease`); the
+  page images are lossless JBIG2 (files about 40 % of their size, pixel-identical). Run `fix-s4b` (rings 1 to 3
+  on `ad15309`): no check that passed fails, the controls are unchanged; six reviewers saw 46 pages better, 20
+  with a speck kept in the margin, none worse.
+- **One fix was in flight when this was written: the dewarp must not move print beyond the traced lines**
+  (pilsner.2006 p3: the contents numbers stood 1.8 lines above their entries). Tell its state from git: if
+  `git log --oneline main..fix/v110-findings` shows a commit "Dewarp: no extrapolation past the traced lines",
+  the code is in. Then it still needs, unless the session 4 log in the handoff says they were done: rings 1 to 3
+  as `fix-s4c` compared with `fix-s4b` (only dewarped pages with ink beyond their lines may differ; vermeersch.1932
+  must not), and a page reviewer on the pages that differ (pilsner.2006 p3, p4, p15; torrell.2015 p2;
+  simpson.1968 p14, 15, 16; SLE.2 p2; flannery.2001 p1). If the commit is not there, the diagnosis and the decided
+  fix are open point 1 of the session 4 log (files in `<lib>/runs/fix/adhoc/s4-dewarp/`): give it to an
+  Opus 5.5 · high implementer, test first.
+- **What session 4 leaves to session 5:** a page with marginal print is still centred on block plus print, so a
+  kept speck moves the text sideways (gury.1866 p14 by 0.41 in to the left edge; hofstadter.1970 p7, p11 by
+  0.34 in; the list is in the session 4 log) and pages with notes on one side sit off-centre (liguori.1905
+  0.27 in). Centring on `textBlockBox` is R8 and comes first. The guard's "box wide" is a false alarm on pages
+  with side notes until "typical" is taken from the text block.
+- **Silent losses known and open:** gutter-spread p10 (the first letter of every line at the cut of the split);
+  long.2015 p1, p6, vermeersch.1932 p5, hofstadter.1970 p6, vasquez.1631 p12, p13, anscombe.1963 p11 (before
+  the box, session 9).
+- What worked in session 4 and should be repeated: targets before the fix; a calibration on labelled data before
+  the rule (it overturned the arbiter's first rule); a read-only diagnosis of failing checks before tuning (43
+  of 48 were the check tool's own); six page reviewers from one brief (`<lib>/runs/fix/sheets/s4/EYE-BRIEF.md`),
+  and a tracer for the one defect they found.
 
 ## To continue
 
@@ -39,23 +45,26 @@ Start a fresh session in `~/Claude/Projects/ScanTailorReborn` with **model Fable
 ---
 
 We are remedying the findings of the v1.1.0 stress test. Read docs/remediation/HANDOFF.md: the top, "How the work
-is organized", "Session 4: fix 5, part 1 (number and label columns, side notes)", "Practical notes", "Standing
-constraints" and the log of session 3 with its open points; read the sections on A2 and A3 in 1.4 of
-docs/testing/FINDINGS.md and ruling R8. Then run session 4 as the handoff describes it, following "The loop of every session" and the budget
-rules:
+is organized", "Session 5: layout rulings (R8 layout, R3, R4, R7) and placement (2.4)", "Practical notes",
+"Standing constraints" and the log of session 4 with its open points; read rulings R1, R3, R4, R7 and R8 and
+section 2.4 of docs/testing/FINDINGS.md, and the cases in `<lib>/runs/v110/review/RULINGS.md`. Then run session 5
+as the handoff describes it, following "The loop of every session" and the budget rules:
 
-1. First the silent open point of session 3: letters joined to a crease in the gutter strip are erased with the
-   crease (gutter-spread p12, simpson.1968 p9, 13, 16); erase only the spine of the crease, or warn. Then fix 5,
-   part 1: number and label columns and line starts (A2), side notes, marginal references and signature marks
-   (A3), and the book-level marginalia model of R8 that replaces the `isolatedColumn` and `marginOutlier` rules.
-   Give the manual checks of A2 and A3 their targets first and see them fail on v110; write each failing
-   assertion first (a synthetic bitmap, and the corpus entries of the cause).
-2. Rings 1, 2 and 3 as run id fix-s4 (`scripts/corpus/ring.sh`; simpson.1968 runs last in ring 3 and alone),
-   compared with v110 and fix-s3b: the A2 and A3 entries pass, no entry that passed fails, the controls stay
-   clean. Have a read-only agent diagnose every check that still fails before tuning. Every page whose box or
-   placement changed is looked at (contact sheets to page reviewers).
-3. An independent review of the diff, the documents (PIPELINE, README, skill) where behaviour changed, and one
-   commit per fix on the branch fix/v110-findings (cut it from main first; it was merged and deleted after v1.1.1).
+1. First what session 4 left: check from git whether the dewarp fix ("Dewarp: no extrapolation past the traced
+   lines") is on the branch and whether its rings (`fix-s4c`) and page review were done, as docs/remediation/RESUME.md
+   says, and finish what is missing. Then R8: centre and frame each page on its text block (`textBlockBox`),
+   with side margins sized for the book's marginalia zones, the same on both sides, and the guard's "typical"
+   from the text block. Write the failing assertions first: the pages whose text a kept speck moves sideways
+   (session 4 log) and the pages with notes on one side. Show me lugo.1893 and liguori.1905, before and after,
+   before fixing the numbers.
+2. R3, R4, R7, R1 and what is left of 2.4, each with its assertion first.
+3. Rings 1, 2 and 3 as run id fix-s5 (`scripts/corpus/ring.sh`; simpson.1968 runs last in ring 3 and alone),
+   compared with v110 and with the last run of session 4: the R3, R4, R7 and R8 cases match the sources by
+   measurement, no entry that passed fails, the controls stay clean. Have a read-only agent diagnose every check
+   that still fails before tuning. Every page whose box or placement changed is looked at (contact sheets to
+   page reviewers).
+4. An independent review of the diff, the documents (PIPELINE §13-14, README, skill) where behaviour changed, and
+   one commit per fix on the branch fix/v110-findings.
 
 You are the arbiter (Fable 5.2 at high); choose the model and effort for each delegated task from the table in the
 handoff, and give implementation from a written spec and long tuning loops to Opus agents instead of running them
