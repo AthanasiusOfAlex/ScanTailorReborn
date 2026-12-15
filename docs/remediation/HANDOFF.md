@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-15, end of session 3 (gutter strip, edge strip, A4, width trim, canvas). **Release
 v1.1.1:** made on 2026-12-15 on the user's word ("Merge, push, tag"): the branch was merged into `main` by
 fast-forward and pushed, and the tag `v1.1.1` is on this commit. **Still to do, each with the user's word:** the
-Homebrew formula in the tap (`~/Claude/Projects/homebrew-scantailor-reborn`; steps 3 to 5 of "Releasing" in
+Homebrew formula in the tap (`/opt/homebrew/Library/Taps/athanasiusofalex/homebrew-scantailor-reborn`; steps 3 to 5 of "Releasing" in
 [../DEVELOPMENT.md](../DEVELOPMENT.md)) and the update of the installed plugin (finding 3.3).
 **Next:** session 4 (number and label columns, side notes; the marginalia model).
 [RESUME.md](RESUME.md) holds the prompt for it.
