@@ -1,7 +1,7 @@
 #!/opt/homebrew/bin/python3.14
 """check-losses.py: turn the confirmed losses of printed content of v1.1.0 into pass/fail on a run of the CLI.
 
-  check-losses.py build-targets [--run v110] [--boxes Tests/Corpus/claim-boxes.s3.json]
+  check-losses.py build-targets [--run v110] [--boxes Tests/Corpus/claim-boxes.*.json ...]
                        [--exclude Tests/Corpus/excluded-targets.v110.json] -o Tests/Corpus/confirmed-losses.v110.json
   check-losses.py check <run-id> [--variant default] [--baseline <check result>] [--only-cause B1] [--samples a,b]
                        [--targets <list>] [--dir <variant dir> --sample <book> --cache <cache dir>] [-o <result>]
@@ -33,7 +33,7 @@ import clipkit as ck  # noqa: E402
 RUNS = os.path.join(CORPUS, 'runs')
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_TARGETS = os.path.join(REPO, 'Tests', 'Corpus', 'confirmed-losses.v110.json')
-DEFAULT_BOXES = os.path.join(REPO, 'Tests', 'Corpus', 'claim-boxes.s3.json')
+DEFAULT_BOXES = sorted(glob.glob(os.path.join(REPO, 'Tests', 'Corpus', 'claim-boxes.*.json')))
 DEFAULT_EXCLUDE = os.path.join(REPO, 'Tests', 'Corpus', 'excluded-targets.v110.json')
 JOBS = 4
 LOST = 0.30            # a component is lost when under 30 % of its pixels are black on the output
@@ -41,7 +41,7 @@ MIN_TARGET_PX = 12    # smaller lost components (dust, dither crumbs) never beco
 MAPPING_MIN = 0.97
 MAX_CLAIM_TARGETS = 60  # a claim box selecting more lost components than this is a region, not a check
 MAX_REGION_TARGETS = 1000  # a supplementary box may select a region (line ends, the foot of a page) up to this
-REGION_CAUSES = {'A1', 'A4', 'C1', 'C3'}  # causes whose loss is a region of print cut off by the box or the canvas
+REGION_CAUSES = {'A1', 'A2', 'A3', 'A4', 'C1', 'C3'}  # causes whose loss is a region of print (lines, side notes) cut off by the box or the canvas
 REGION_INK, REGION_COUNT = 0.90, 0.80  # a region passes when the recovered targets hold 90 % of the ink and 80 % of the targets
 SIZE_BINS = [(0, 25), (25, 100), (100, 400), (400, None)]     # ink of the retained clusters that must be black on the output to trust a page's mapping
 CONTROL_SAMPLES = ['flannery.1993', 'timmermann.2015', 'EN', 'cajetan-ii-ii-64-7']
@@ -574,10 +574,10 @@ def cmd_build(a):
     entries = []
     per_sample = defaultdict(list)
     supp = {}
-    if a.boxes and os.path.exists(a.boxes):
-        B = json.load(open(a.boxes))
+    for bp in [b for b in (a.boxes or []) if os.path.exists(b)]:
+        B = json.load(open(bp))
         if B.get('run', run) != run:
-            sys.exit('%s holds boxes of run %s, not %s' % (a.boxes, B.get('run'), run))
+            sys.exit('%s holds boxes of run %s, not %s' % (bp, B.get('run'), run))
         for r in B['records']:
             k = (r['entry'], r['page'])
             if k in supp:
@@ -710,7 +710,7 @@ def cmd_build(a):
     for s, n, v in mp:
         print('  %s p%d: %s' % (s, n, v[0]))
     if supp:
-        print('supplementary boxes: %d records from %s' % (len(supp), a.boxes))
+        print('supplementary boxes: %d records from %s' % (len(supp), ', '.join(os.path.basename(b) for b in a.boxes)))
     sel = Counter(c.get('selection') for e in out_entries for c in e['checks'] if c['method'] == 'ink')
     nt = sum(len(c['targets']) for e in out_entries for c in e['checks'] if c['method'] == 'ink')
     print('ink checks by selection: %s; %d targets' % (dict(sel), nt))
@@ -1243,7 +1243,7 @@ def main():
     b.add_argument('--run', default='v110')
     b.add_argument('-o', required=True)
     b.add_argument('--samples', help='only these samples (for trials; the list is then partial)')
-    b.add_argument('--boxes', default=DEFAULT_BOXES, help='supplementary boxes (cleaned px) that replace the claim boxes of a page')
+    b.add_argument('--boxes', nargs='*', default=DEFAULT_BOXES, help='supplementary box files (cleaned px) that replace the claim boxes of a page (default: every Tests/Corpus/claim-boxes.*.json)')
     b.add_argument('--exclude', default=DEFAULT_EXCLUDE, help='targets that are not print, dropped by exact box (entry, page, box, why)')
     c = sub.add_parser('check')
     c.add_argument('run', nargs='?')
