@@ -77,11 +77,30 @@ public struct ContentBoxDetector: Sendable {
         /// Ink of the cluster's largest connected component (`nil` in results written before it was recorded).
         /// In text no glyph holds much of its line or paragraph; a rim, a crease or a smudge is one component.
         public let largestComponentPixels: Int?
+        /// Number of the cluster's connected components that hold at least 20 px at 600 dpi (dither crumbs are not
+        /// counted); `nil` in results written before it was recorded.
+        public let pieceCount: Int?
+        /// Ink-weighted median height of the boxes of the cluster's connected components: the height `h` such that
+        /// the components no taller than `h` hold at least half the cluster's ink. Dither crumbs carry little ink,
+        /// so they do not move it as they move the plain median. `nil` in results written before it was recorded.
+        public let pieceHeight: Int?
+        /// Ink-weighted median width of the boxes of the cluster's connected components, as ``pieceHeight``.
+        public let pieceWidth: Int?
 
-        public init(exactBounds: Rect2I, foregroundPixels: Int, largestComponentPixels: Int? = nil) {
+        public init(
+            exactBounds: Rect2I,
+            foregroundPixels: Int,
+            largestComponentPixels: Int? = nil,
+            pieceCount: Int? = nil,
+            pieceHeight: Int? = nil,
+            pieceWidth: Int? = nil
+        ) {
             self.exactBounds = exactBounds
             self.foregroundPixels = foregroundPixels
             self.largestComponentPixels = largestComponentPixels
+            self.pieceCount = pieceCount
+            self.pieceHeight = pieceHeight
+            self.pieceWidth = pieceWidth
         }
     }
 
@@ -167,10 +186,21 @@ public struct ContentBoxDetector: Sendable {
         public let box: Rect2I
         /// The rule that left it out.
         public let reason: RejectionReason
+        /// For a marginal candidate (a cluster beside the text block, level with its rows, left out as a smudge, an
+        /// edge texture, a misplaced cluster or a speck of at least 0.03 in), the cluster itself, so the book-level
+        /// marginalia model can judge it and put it back without the bitmap. `nil` for every other rejected cluster
+        /// and in results written before it was recorded.
+        public let cluster: Cluster?
+        /// For a marginal candidate, whether it passed the positional tests of the page rule: not wholly inside
+        /// the strip at the cut, not touching the bitmap border, not in the column of a run down the margin.
+        /// `nil` when ``cluster`` is.
+        public let passesPositionalTests: Bool?
 
-        public init(box: Rect2I, reason: RejectionReason) {
+        public init(box: Rect2I, reason: RejectionReason, cluster: Cluster? = nil, passesPositionalTests: Bool? = nil) {
             self.box = box
             self.reason = reason
+            self.cluster = cluster
+            self.passesPositionalTests = passesPositionalTests
         }
     }
 
@@ -195,6 +225,14 @@ public struct ContentBoxDetector: Sendable {
         /// lost, so the page review warns when there are several (loss kind `crease`). Freed pieces that join no
         /// retained cluster (slivers of a shadow flank) are judged like any cluster of the strip and not listed.
         public let creaseJoinedPieces: [Rect2I]
+        /// The text block of the page: its columns are the commonest left and right ends of the wide retained lines
+        /// (the outermost column on each side), its rows the body's (``mainBodyBox``). The body box when the page
+        /// has fewer than three wide lines. `nil` for a blank page and in results written before it was recorded.
+        public let textBlockBox: Rect2I?
+        /// Boxes of the retained clusters that stand wholly beside the text block's columns, level with its rows:
+        /// side notes, marginal numbers and references, contents labels and page numbers. Empty when there are
+        /// none and in results written before it was recorded.
+        public let marginaliaBoxes: [Rect2I]
         /// Detection confidence in `[0, 1]`.
         public let confidence: Double
 
@@ -205,6 +243,8 @@ public struct ContentBoxDetector: Sendable {
             rejectedClusters: [RejectedCluster],
             hangingMarks: [Rect2I] = [],
             creaseJoinedPieces: [Rect2I] = [],
+            textBlockBox: Rect2I? = nil,
+            marginaliaBoxes: [Rect2I] = [],
             confidence: Double
         ) {
             self.contentBox = contentBox
@@ -213,6 +253,8 @@ public struct ContentBoxDetector: Sendable {
             self.rejectedClusters = rejectedClusters
             self.hangingMarks = hangingMarks
             self.creaseJoinedPieces = creaseJoinedPieces
+            self.textBlockBox = textBlockBox
+            self.marginaliaBoxes = marginaliaBoxes
             self.confidence = min(max(0.0, confidence), 1.0)
         }
 
@@ -234,7 +276,8 @@ public struct ContentBoxDetector: Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case contentBox, mainBodyBox, retainedClusters, rejectedBoxes, rejectedClusters, hangingMarks, creaseJoinedPieces, confidence
+            case contentBox, mainBodyBox, retainedClusters, rejectedBoxes, rejectedClusters, hangingMarks, creaseJoinedPieces
+            case textBlockBox, marginaliaBoxes, confidence
         }
 
         /// Reads results written before reasons existed: their `rejectedBoxes` become clusters without a reason.
@@ -249,6 +292,8 @@ public struct ContentBoxDetector: Sendable {
                     ?? boxes.map { RejectedCluster(box: $0, reason: .unspecified) },
                 hangingMarks: try container.decodeIfPresent([Rect2I].self, forKey: .hangingMarks) ?? [],
                 creaseJoinedPieces: try container.decodeIfPresent([Rect2I].self, forKey: .creaseJoinedPieces) ?? [],
+                textBlockBox: try container.decodeIfPresent(Rect2I.self, forKey: .textBlockBox),
+                marginaliaBoxes: try container.decodeIfPresent([Rect2I].self, forKey: .marginaliaBoxes) ?? [],
                 confidence: try container.decode(Double.self, forKey: .confidence)
             )
         }
@@ -263,6 +308,8 @@ public struct ContentBoxDetector: Sendable {
             try container.encode(rejectedClusters, forKey: .rejectedClusters)
             if !hangingMarks.isEmpty { try container.encode(hangingMarks, forKey: .hangingMarks) }
             if !creaseJoinedPieces.isEmpty { try container.encode(creaseJoinedPieces, forKey: .creaseJoinedPieces) }
+            try container.encodeIfPresent(textBlockBox, forKey: .textBlockBox)
+            if !marginaliaBoxes.isEmpty { try container.encode(marginaliaBoxes, forKey: .marginaliaBoxes) }
             try container.encode(confidence, forKey: .confidence)
         }
 
@@ -513,6 +560,7 @@ public struct ContentBoxDetector: Sendable {
         var clusterBounds = [Rect2I?](repeating: nil, count: coarseComponents.count)
         var clusterPixels = [Int](repeating: 0, count: coarseComponents.count)
         var clusterLargest = [Int](repeating: 0, count: coarseComponents.count)
+        var clusterPieces = [[Piece]](repeating: [], count: coarseComponents.count)
         var coarseMasks: [Int: BinaryBitmap] = [:]
 
         for fine in fineComponents {
@@ -520,14 +568,25 @@ public struct ContentBoxDetector: Sendable {
                 clusterBounds[idx] = clusterBounds[idx]?.union(fine.boundingBox) ?? fine.boundingBox
                 clusterPixels[idx] += fine.pixelCount
                 clusterLargest[idx] = max(clusterLargest[idx], fine.pixelCount)
+                clusterPieces[idx].append(Piece(height: fine.boundingBox.height, width: fine.boundingBox.width, ink: fine.pixelCount))
             }
         }
 
+        // A piece counts when it holds at least 20 px at 600 dpi; smaller ones are dither crumbs.
+        let minPieceInk = max(1, Int((20.0 * scale * scale).rounded()))
         var allClusters: [Cluster] = []
         allClusters.reserveCapacity(coarseComponents.count)
         for idx in 0..<coarseComponents.count {
             if let exact = clusterBounds[idx], clusterPixels[idx] > 0 {
-                allClusters.append(Cluster(exactBounds: exact, foregroundPixels: clusterPixels[idx], largestComponentPixels: clusterLargest[idx]))
+                let pieces = clusterPieces[idx]
+                allClusters.append(Cluster(
+                    exactBounds: exact,
+                    foregroundPixels: clusterPixels[idx],
+                    largestComponentPixels: clusterLargest[idx],
+                    pieceCount: pieces.filter { $0.ink >= minPieceInk }.count,
+                    pieceHeight: Self.inkWeightedMedian(pieces.map { ($0.height, $0.ink) }),
+                    pieceWidth: Self.inkWeightedMedian(pieces.map { ($0.width, $0.ink) })
+                ))
             }
         }
 
@@ -909,6 +968,20 @@ public struct ContentBoxDetector: Sendable {
             }
         }
 
+        // Step 5: marginal print (findings A2, A3). Steps 2 to 4 judge a cluster beside the text by its distance and
+        // its ink, which drops side notes, marginal references and numbers, contents labels and page numbers, and a
+        // word that sticks out of a title. A rejected cluster beside the text block that looks like type and stands
+        // level with a retained line, or in a column of such clusters, is taken back (see `keepMarginalPrint`).
+        let marginal = Self.keepMarginalPrint(
+            retained: retainedAll, rejected: rejected, clusters: allClusters, body: mainBodyBox,
+            width: width, height: height, scale: scale, strict: strict, inSplitStrip: inSplitStrip
+        )
+        rejected = marginal.rejected
+        if !marginal.kept.isEmpty {
+            retainedAll += marginal.kept
+            finalContentBox = marginal.kept.reduce(finalContentBox) { $0.union($1.exactBounds) }
+        }
+
         // A mark at a line end hangs with its line. A full stop after a raised footnote figure, a closing quotation
         // mark or a hanging hyphen can stand farther from the last letter than the closing brick reaches and is
         // then a speck by its size. Outside the box, level with a retained cluster and within 0.2 in of its side,
@@ -957,8 +1030,246 @@ public struct ContentBoxDetector: Sendable {
             rejectedClusters: rejected,
             hangingMarks: hangingMarks,
             creaseJoinedPieces: joinedPrint,
+            textBlockBox: marginal.textBlock,
+            marginaliaBoxes: Self.marginaliaBoxes(of: retainedAll.map(\.exactBounds), beside: marginal.textBlock),
             confidence: confidence
         )
+    }
+
+    /// A connected component of a cluster, by the size of its box and its ink.
+    struct Piece {
+        var height: Int
+        var width: Int
+        var ink: Int
+    }
+
+    /// The ink-weighted median of `values`: the smallest value `v` such that the entries no larger than `v` hold
+    /// at least half the ink. `nil` when there are none or they hold no ink.
+    static func inkWeightedMedian(_ values: [(value: Int, ink: Int)]) -> Int? {
+        let total = values.reduce(0) { $0 + $1.ink }
+        guard total > 0 else { return nil }
+        var sum = 0
+        for entry in values.sorted(by: { $0.value < $1.value }) {
+            sum += entry.ink
+            if 2 * sum >= total { return entry.value }
+        }
+        return values.map(\.value).max()
+    }
+
+    /// Reasons of the clusters the marginal rules may take back: what was left out for its distance, its ink or
+    /// its place, not what was identified as a crease, leaf edges, a border line or line art.
+    static let marginalCandidateReasons: Set<RejectionReason> = [
+        .marginOutlier, .isolatedColumn, .notHeaderOrFooter, .outerEdge, .loneGlyph, .deskResidue, .speck,
+    ]
+
+    /// Whether a cluster has the shape of type, by itself (lengths at 600 dpi, times `scale`):
+    /// - it is text-like (``isTextLike(_:scale:)``);
+    /// - its pieces are glyph-sized: their ink-weighted median height (``Cluster/pieceHeight``) is 0.04 to 0.3 in;
+    /// - it is not thin: its box is at least 0.015 in wide and the ink-weighted median width of its pieces at least
+    ///   0.012 in (a streak, a paper fibre);
+    /// - it is not a vertical run: two or more pieces, taller than 1.5 times its width and taller than 0.15 in
+    ///   (text or marks running down the margin, a download stamp).
+    ///
+    /// A cluster without piece statistics (results written before they were recorded) is not glyph-like.
+    static func isGlyphLike(_ cluster: Cluster, scale: Double) -> Bool {
+        let inch = 600.0 * scale
+        guard let pieceHeight = cluster.pieceHeight, let pieceWidth = cluster.pieceWidth, let pieces = cluster.pieceCount,
+              isTextLike(cluster, scale: scale) else { return false }
+        let w = Double(cluster.exactBounds.width), h = Double(cluster.exactBounds.height)
+        guard Double(pieceHeight) >= 0.04 * inch, Double(pieceHeight) <= 0.3 * inch else { return false }
+        guard w >= 0.015 * inch, Double(pieceWidth) >= 0.012 * inch else { return false }
+        if pieces >= 2 && h > 1.5 * w && h > 0.15 * inch { return false }
+        return true
+    }
+
+    /// Whether a cluster is a run down the margin: at least 0.3 in tall, three times as tall as wide, of three or
+    /// more pieces (a vertical stamp line, a streak). Glyph-like clusters in its columns are not taken for print.
+    static func isRunDownTheMargin(_ cluster: Cluster, scale: Double) -> Bool {
+        let box = cluster.exactBounds
+        return Double(box.height) >= 0.3 * 600.0 * scale && box.height >= 3 * box.width && (cluster.pieceCount ?? 0) >= 3
+    }
+
+    /// The text block of a page: the columns of its wide lines, the rows of `body`.
+    ///
+    /// The wide lines are the retained clusters at least 0.8 in wide (and a quarter of the body's width) whose rows
+    /// meet the body's. On each side the outermost column counts (lines that start within 30 % of the body's width of
+    /// the leftmost start, or end within it of the rightmost end): its edge is the commonest end, by bins of
+    /// 0.02 in (ties: the outer bin), so a marginal number fused with one line does not move it. With fewer than
+    /// three wide lines it is `body`.
+    static func textBlockBox(retained: [Rect2I], body: Rect2I, scale: Double) -> Rect2I {
+        let minWide = max(0.8 * 600.0 * scale, 0.25 * Double(body.width))
+        let wide = retained.filter { Double($0.width) >= minWide && $0.maxY > body.minY && $0.minY < body.maxY }
+        guard wide.count >= 3, let lo = wide.map(\.minX).min(), let hi = wide.map(\.maxX).max() else { return body }
+        let reach = 0.3 * Double(body.width)
+        let bin = max(1, Int((12.0 * scale).rounded()))
+        let left = modeEdge(wide.map(\.minX).filter { Double($0) <= Double(lo) + reach }, low: true, bin: bin)
+        let right = modeEdge(wide.map(\.maxX).filter { Double($0) >= Double(hi) - reach }, low: false, bin: bin)
+        guard right > left else { return body }
+        return Rect2I(minX: left, minY: body.minY, maxX: right, maxY: body.maxY)
+    }
+
+    /// The commonest of `values` by bins of `bin` (ties: the lowest bin when `low`, else the highest): the smallest
+    /// value in it when `low`, else the largest.
+    static func modeEdge(_ values: [Int], low: Bool, bin: Int) -> Int {
+        var counts: [Int: Int] = [:]
+        for v in values { counts[v / bin, default: 0] += 1 }
+        let top = counts.values.max() ?? 0
+        let bins = counts.filter { $0.value == top }.map(\.key)
+        guard let chosen = low ? bins.min() : bins.max() else { return 0 }
+        let inBin = values.filter { $0 / bin == chosen }
+        return (low ? inBin.min() : inBin.max()) ?? 0
+    }
+
+    /// Whether a box stands left (`true`) or right (`false`) of a text block's columns, by its centre; `nil` when
+    /// its centre lies between them.
+    static func side(of box: Rect2I, beside block: Rect2I) -> Bool? {
+        let centre2 = box.minX + box.maxX
+        if centre2 < 2 * block.minX { return true }
+        if centre2 > 2 * block.maxX { return false }
+        return nil
+    }
+
+    /// The boxes among `retained` that stand wholly beside the columns of `block`, their rows meeting its rows.
+    static func marginaliaBoxes(of retained: [Rect2I], beside block: Rect2I?) -> [Rect2I] {
+        guard let block else { return [] }
+        return retained.filter { box in
+            (box.maxX <= block.minX || box.minX >= block.maxX) && box.maxY > block.minY && box.minY < block.maxY
+        }
+    }
+
+    /// What the page rule for marginal print takes back.
+    struct MarginalPrint {
+        /// The clusters taken back, to be retained.
+        var kept: [Cluster]
+        /// The rejected clusters without them; each marginal candidate carries its cluster and whether it passed
+        /// the positional tests.
+        var rejected: [RejectedCluster]
+        /// The page's text block (``textBlockBox(retained:body:scale:)``).
+        var textBlock: Rect2I
+    }
+
+    /// The page rule for marginal print (findings A2 and A3): "does it look like type" in place of "little ink
+    /// behind a gap".
+    ///
+    /// The candidates are the rejected clusters whose reason is in ``marginalCandidateReasons`` (a speck only when
+    /// its longer side is at least 0.03 in), whose centre lies left or right of the text block's columns and whose
+    /// rows meet the block's rows. A candidate is taken back when it is glyph-like (``isGlyphLike(_:scale:)``),
+    /// passes the positional tests (not wholly inside the strip at the cut, not touching the bitmap border within
+    /// 3 px, not in the column of a run down the margin on its side: sharing half its width with a candidate that
+    /// is ``isRunDownTheMargin(_:scale:)``), and
+    /// - is level with a retained line: its vertical centre within 0.06 in of the rows of a retained cluster at most
+    ///   0.35 in tall. (Being level with a taller cluster, a paragraph whose lines fused, does not count: on the
+    ///   calibration table of session 4 it kept 17 more junk clusters on flatbed pages and no more print.)
+    /// - or stands in a stack of three or more such candidates on its side whose left or right ends agree within
+    ///   0.05 in and that follow one another at vertical gaps of at most 0.5 in (a column of page or line numbers).
+    ///
+    /// On a camera page (`strict`) only the level rule counts, and only within 1.0 in of the text block: a photo's
+    /// margins hold desk residue and show-through, which stack as readily as numbers do.
+    static func keepMarginalPrint(
+        retained: [Cluster],
+        rejected: [RejectedCluster],
+        clusters: [Cluster],
+        body: Rect2I,
+        width: Int,
+        height: Int,
+        scale: Double,
+        strict: Bool,
+        inSplitStrip: (Rect2I) -> Bool
+    ) -> MarginalPrint {
+        let inch = 600.0 * scale
+        let block = textBlockBox(retained: retained.map(\.exactBounds), body: body, scale: scale)
+        var byBox: [Rect2I: Cluster] = [:]
+        for cluster in clusters where byBox[cluster.exactBounds] == nil { byBox[cluster.exactBounds] = cluster }
+
+        struct Candidate {
+            var index: Int
+            var cluster: Cluster
+            var left: Bool
+        }
+        var candidates: [Candidate] = []
+        for (index, item) in rejected.enumerated() where marginalCandidateReasons.contains(item.reason) {
+            let box = item.box
+            if item.reason == .speck && Double(max(box.width, box.height)) < 0.03 * inch { continue }
+            guard let cluster = byBox[box], let left = side(of: box, beside: block),
+                  box.maxY > block.minY, box.minY < block.maxY else { continue }
+            candidates.append(Candidate(index: index, cluster: cluster, left: left))
+        }
+        guard !candidates.isEmpty else { return MarginalPrint(kept: [], rejected: rejected, textBlock: block) }
+
+        let runs = candidates.filter { isRunDownTheMargin($0.cluster, scale: scale) }
+        let positional = candidates.map { candidate -> Bool in
+            let box = candidate.cluster.exactBounds
+            let touchesBorder = box.minX <= 3 || box.minY <= 3 || box.maxX >= width - 3 || box.maxY >= height - 3
+            let inRunColumn = runs.contains { run in
+                let r = run.cluster.exactBounds
+                return run.left == candidate.left && r != box && 2 * (min(r.maxX, box.maxX) - max(r.minX, box.minX)) >= box.width
+            }
+            return !inSplitStrip(box) && !touchesBorder && !inRunColumn
+        }
+        let eligible = candidates.indices.map { positional[$0] && isGlyphLike(candidates[$0].cluster, scale: scale) }
+
+        let lineHeight = Int((0.35 * inch).rounded())
+        let slack = Int((0.06 * inch).rounded())
+        let lines = retained.map(\.exactBounds)
+        func isLevel(_ box: Rect2I) -> Bool {
+            let centre2 = box.minY + box.maxY
+            return lines.contains { line in
+                line.height <= lineHeight && 2 * (line.minY - slack) <= centre2 && centre2 < 2 * (line.maxY + slack)
+            }
+        }
+
+        // Stacks: for each eligible candidate, those on its side whose left (or right) end is within 0.05 in of its
+        // own, chained top to bottom while the vertical gap is at most 0.5 in; a chain of three or more is a column.
+        var stacked = Set<Int>()
+        if !strict {
+            let endTolerance = Int((30.0 * scale).rounded())
+            let maxGap = Int((300.0 * scale).rounded())
+            for left in [true, false] {
+                let pool = candidates.indices.filter { eligible[$0] && candidates[$0].left == left }
+                for end in [\Rect2I.minX, \Rect2I.maxX] {
+                    for k in pool {
+                        let key = candidates[k].cluster.exactBounds[keyPath: end]
+                        let column = pool.filter { abs(candidates[$0].cluster.exactBounds[keyPath: end] - key) <= endTolerance }
+                            .sorted { candidates[$0].cluster.exactBounds.minY < candidates[$1].cluster.exactBounds.minY }
+                        var chain: [Int] = []
+                        for j in column {
+                            if let last = chain.last,
+                               candidates[j].cluster.exactBounds.minY - candidates[last].cluster.exactBounds.maxY > maxGap {
+                                if chain.count >= 3 { stacked.formUnion(chain) }
+                                chain = []
+                            }
+                            chain.append(j)
+                        }
+                        if chain.count >= 3 { stacked.formUnion(chain) }
+                    }
+                }
+            }
+        }
+
+        var annotated = rejected
+        var keptIndices = Set<Int>()
+        var kept: [Cluster] = []
+        for (k, candidate) in candidates.enumerated() {
+            let box = candidate.cluster.exactBounds
+            annotated[candidate.index] = RejectedCluster(
+                box: box, reason: rejected[candidate.index].reason,
+                cluster: candidate.cluster, passesPositionalTests: positional[k]
+            )
+            guard eligible[k] else { continue }
+            let keep: Bool
+            if strict {
+                let gap = candidate.left ? block.minX - box.maxX : box.minX - block.maxX
+                keep = isLevel(box) && Double(gap) <= inch
+            } else {
+                keep = isLevel(box) || stacked.contains(k)
+            }
+            if keep {
+                keptIndices.insert(candidate.index)
+                kept.append(candidate.cluster)
+            }
+        }
+        let remaining = annotated.indices.filter { !keptIndices.contains($0) }.map { annotated[$0] }
+        return MarginalPrint(kept: kept, rejected: remaining, textBlock: block)
     }
 
     /// Index of the coarse component of `closed` that holds the seed pixel of `fine`. The bounding boxes decide
@@ -1388,6 +1699,8 @@ public struct ContentBoxDetector: Sendable {
                     || lines.contains { max($0.width, $0.height) >= minSpeckSpan && $0.intersection(mark) != nil }
             },
             creaseJoinedPieces: detection.creaseJoinedPieces,
+            textBlockBox: detection.textBlockBox,
+            marginaliaBoxes: detection.marginaliaBoxes.filter { box in retained.contains { $0.exactBounds == box } },
             confidence: detection.confidence
         )
     }

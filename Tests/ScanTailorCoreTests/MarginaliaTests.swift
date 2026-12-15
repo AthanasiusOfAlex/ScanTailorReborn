@@ -1,0 +1,289 @@
+import Foundation
+import Testing
+import ScanTailorContracts
+@testable import ScanTailorCore
+
+/// Print beside the text block (findings A2 and A3 of the v1.1.0 stress test): side notes, marginal references and
+/// numbers, contents labels and page numbers, a word of a title that sticks out. The page rule of
+/// `ContentBoxDetector.detect` keeps a rejected cluster beside the block that looks like type and stands level with
+/// a line or in a column of such clusters; junk (stamps, slivers, webs, gutter dots, blots) stays out.
+@Suite("Marginal print is kept when it looks like type; junk beside the text stays out")
+struct MarginaliaTests {
+
+    // MARK: - Print that is kept (flatbed)
+
+    @Test("A contents page keeps its six labels 0.23 in left of the titles, five of them wider than 0.75 in")
+    func contentsLabelsAreKept() throws {
+        var page = BinaryBitmap(width: 3000, height: 4200, initialBlack: false)
+        let titleX = 1300
+        var labels: [Rect2I] = []
+        var y = 500
+        for labelWidth in [500, 520, 300, 560, 480, 470] {
+            // Three title lines per entry, the label level with the first, 0.23 in (138 px) left of it.
+            for line in 0..<3 { glyphs(&page, x: titleX, y: y + 70 * line, width: 1200) }
+            labels.append(glyphs(&page, right: titleX - 138, y: y, width: labelWidth))
+            y += 3 * 70 + 120
+        }
+        #expect(labels.filter { $0.width > 450 }.count == 5)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        for label in labels {
+            #expect(result.retainedClusters.contains { $0.exactBounds == label }, "label \(label) is retained")
+        }
+        let box = try #require(result.contentBox)
+        #expect(box.minX == labels.map(\.minX).min())
+    }
+
+    @Test("Two references a side 0.15 in from the text and a number of 34 × 27 px, all level with lines, are kept")
+    func referencesAndLineNumberAreKept() throws {
+        var page = textPage()
+        let right = textRight
+        // Bekker references, about 0.4 in wide, two on each side, 0.15 in (90 px) from the text.
+        let refs = [
+            glyphs(&page, right: textLeft - 90, y: lineY(5), width: 240, height: 35),
+            glyphs(&page, right: textLeft - 90, y: lineY(30), width: 240, height: 35),
+            glyphs(&page, x: right + 90, y: lineY(12), width: 240, height: 35),
+            glyphs(&page, x: right + 90, y: lineY(38), width: 240, height: 35),
+        ]
+        // The line number "75": two digits of 15 × 27 px, 4 px apart, 0.25 in right of the text.
+        let numberX = right + 150, numberY = lineY(20) + 7
+        fill(&page, Rect2I(x: numberX, y: numberY, width: 15, height: 27))
+        fill(&page, Rect2I(x: numberX + 19, y: numberY, width: 15, height: 27))
+        let number = Rect2I(x: numberX, y: numberY, width: 34, height: 27)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        for ref in refs {
+            #expect(result.retainedClusters.contains { $0.exactBounds == ref }, "reference \(ref) is retained")
+        }
+        #expect(result.retainedClusters.contains { $0.exactBounds == number }, "the line number is retained")
+    }
+
+    @Test("A column of thirteen page numbers 2.9 in right of short titles is kept, also the two not level with a line; a word 71 px right of the widest title is kept")
+    func contentsPageNumbersAndAWordAreKept() throws {
+        var page = BinaryBitmap(width: 4000, height: 4200, initialBlack: false)
+        let widths = [700, 820, 900, 760, 980, 640, 860, 720, 940, 800, 680, 880, 750]
+        // Entries 0 and 1: the title line above, the number between it and the next title (not level with a line).
+        // The others: the number level with the title.
+        var titles: [Rect2I] = []
+        var numberRows: [Int] = []
+        for (k, width) in widths.enumerated() {
+            let titleY = k < 2 ? 600 + 180 * k : 960 + 180 * (k - 2)
+            titles.append(glyphs(&page, x: 500, y: titleY, width: width))
+            numberRows.append(k < 2 ? titleY + 90 : titleY)
+        }
+        let widest = try #require(titles.max { $0.maxX < $1.maxX })
+        let numberRight = widest.maxX + 1740
+        let numbers = numberRows.map { glyphs(&page, right: numberRight, y: $0, width: 38, glyphWidth: 16, pitch: 22) }
+        let word = glyphs(&page, x: widest.maxX + 71, y: widest.minY, width: 94)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        for number in numbers {
+            #expect(result.retainedClusters.contains { $0.exactBounds == number }, "page number \(number) is retained")
+        }
+        #expect(result.retainedClusters.contains { $0.exactBounds == word }, "the word beside the widest title is retained")
+    }
+
+    // MARK: - Junk that stays out (flatbed)
+
+    @Test("A vertical stamp of many pieces down the margin, and a glyph-like speck in its column, stay out")
+    func verticalStampAndItsColumnStayOut() throws {
+        var page = textPage()
+        let x = textRight + 180
+        // Twelve letters 30 × 36 px, 8 px apart: one cluster 30 px wide and 520 px tall.
+        for k in 0..<12 { fill(&page, Rect2I(x: x, y: 1000 + 44 * k, width: 30, height: 36)) }
+        let stamp = Rect2I(x: x, y: 1000, width: 30, height: 12 * 44 - 8)
+        let speck = Rect2I(x: x + 3, y: stamp.maxY + 60, width: 24, height: 40)
+        fill(&page, speck)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        #expect(!result.retainedClusters.contains { $0.exactBounds == stamp })
+        #expect(!result.retainedClusters.contains { $0.exactBounds == speck })
+        #expect(result.contentBox?.maxX == textRight)
+    }
+
+    @Test("A tall sliver level with the lines stays out")
+    func tallSliverStaysOut() throws {
+        var page = textPage()
+        let sliver = Rect2I(x: textLeft - 112, y: lineY(10), width: 12, height: 250)
+        fill(&page, sliver)
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        #expect(!result.retainedClusters.contains { $0.exactBounds == sliver })
+        #expect(result.contentBox?.minX == textLeft)
+    }
+
+    @Test("A sparse web beside the text stays out")
+    func sparseWebStaysOut() throws {
+        var page = textPage()
+        // The outline of a square 300 px a side, 2 px thick: 2.7 % of its box inked.
+        let web = Rect2I(x: textLeft - 400, y: lineY(8), width: 300, height: 300)
+        fill(&page, Rect2I(x: web.minX, y: web.minY, width: 300, height: 2))
+        fill(&page, Rect2I(x: web.minX, y: web.maxY - 2, width: 300, height: 2))
+        fill(&page, Rect2I(x: web.minX, y: web.minY, width: 2, height: 300))
+        fill(&page, Rect2I(x: web.maxX - 2, y: web.minY, width: 2, height: 300))
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        #expect(!result.retainedClusters.contains { $0.exactBounds == web })
+        #expect(result.contentBox?.minX == textLeft)
+    }
+
+    @Test("Glyph-sized dots stacked in the strip at the cut of a split page stay out")
+    func gutterDotsStayOut() throws {
+        var page = BinaryBitmap(width: 2400, height: 3600, initialBlack: false)
+        let strip = 96
+        for i in 0..<40 { glyphs(&page, x: strip + 300, y: 500 + 70 * i, width: 1600) }
+        let dots = (0..<5).map { Rect2I(x: strip - 32, y: 570 + 140 * $0, width: 30, height: 40) }
+        for dot in dots { fill(&page, dot) }
+        let result = ContentBoxDetector().detect(in: page, dpi: 600, splitSide: .rightRecto)
+        for dot in dots { #expect(!result.retainedClusters.contains { $0.exactBounds == dot }) }
+        #expect(result.contentBox?.minX == strip + 300)
+    }
+
+    @Test("A glyph-sized blot that touches the border of the bitmap stays out")
+    func blotAtTheBorderStaysOut() throws {
+        var page = textPage()
+        let blot = Rect2I(x: 0, y: lineY(10), width: 40, height: 40)
+        fill(&page, blot)
+        let result = ContentBoxDetector(configuration: .init(cleanBordersFirst: false)).detect(in: page, dpi: 600)
+        #expect(!result.retainedClusters.contains { $0.exactBounds == blot })
+        #expect(result.contentBox?.minX == textLeft)
+    }
+
+    @Test("A glyph-like cluster level with no line and in no column stays out")
+    func lonelyGlyphStaysOut() throws {
+        // A paragraph break of four lines; the cluster stands in it, 100 px right of the text.
+        var page = textPage(skipping: 20..<24)
+        let glyph = Rect2I(x: textRight + 100, y: lineY(21) + 20, width: 30, height: 40)
+        fill(&page, glyph)
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        #expect(!result.retainedClusters.contains { $0.exactBounds == glyph })
+        #expect(result.contentBox?.maxX == textRight)
+    }
+
+    // MARK: - Camera pages (strict margins)
+
+    @Test("Camera page: the list number '13.' 0.07 in left of the block, level with its line, is kept")
+    func cameraListNumberIsKept() throws {
+        var page = BinaryBitmap(width: 2000, height: 2800, initialBlack: false)
+        // The item's own line is indented 60 px, so the number does not fuse with it.
+        for i in 0..<30 { glyphs(&page, x: i == 12 ? 460 : 400, y: 400 + 70 * i, width: i == 12 ? 1140 : 1200) }
+        let y = 400 + 70 * 12
+        fill(&page, Rect2I(x: 310, y: y, width: 12, height: 40))
+        fill(&page, Rect2I(x: 326, y: y, width: 18, height: 40))
+        fill(&page, Rect2I(x: 348, y: y + 32, width: 8, height: 8))
+        let number = Rect2I(x: 310, y: y, width: 46, height: 40)
+
+        let result = ContentBoxDetector(configuration: .init(strictMargins: true)).detect(in: page, dpi: 600)
+        #expect(result.retainedClusters.contains { $0.exactBounds == number })
+    }
+
+    @Test("Camera page: a glyph-like cluster 1.5 in from the block stays desk residue; three stacked ones 1.5 in away stay out")
+    func cameraFarClustersStayOut() throws {
+        var page = BinaryBitmap(width: 4000, height: 2800, initialBlack: false)
+        for i in 0..<30 { glyphs(&page, x: 1400, y: 400 + 70 * i, width: 1200) }
+        let left = Rect2I(x: 1400 - 900 - 40, y: 400 + 70 * 5, width: 40, height: 40)
+        fill(&page, left)
+        let right = 1400 + 1194 + 900
+        let stack = [10, 12, 14].map { glyphs(&page, x: right, y: 400 + 70 * $0, width: 38, glyphWidth: 16, pitch: 22) }
+
+        let result = ContentBoxDetector(configuration: .init(strictMargins: true)).detect(in: page, dpi: 600)
+        #expect(result.rejectedClusters.first { $0.box == left }?.reason == .deskResidue)
+        for item in stack { #expect(!result.retainedClusters.contains { $0.exactBounds == item }) }
+    }
+
+    // MARK: - What the page rule records
+
+    @Test("The text block and the marginal boxes are recorded; the candidates carry their cluster")
+    func textBlockAndMarginaliaAreRecorded() throws {
+        var page = textPage()
+        let ref = glyphs(&page, x: textRight + 90, y: lineY(12), width: 240, height: 35)
+        let sliver = Rect2I(x: textLeft - 112, y: lineY(10), width: 12, height: 250)
+        fill(&page, sliver)
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        let block = try #require(result.textBlockBox)
+        #expect(block.minX == textLeft && block.maxX == textRight)
+        #expect(block.minY == result.mainBodyBox?.minY && block.maxY == result.mainBodyBox?.maxY)
+        #expect(result.marginaliaBoxes == [ref])
+        let line = try #require(result.retainedClusters.first { $0.exactBounds.minX == textLeft })
+        #expect(line.pieceCount == 80 && line.pieceHeight == 40 && line.pieceWidth == 14)
+        let rejected = try #require(result.rejectedClusters.first { $0.box == sliver })
+        #expect(rejected.cluster?.exactBounds == sliver)
+        #expect(rejected.passesPositionalTests == true)
+    }
+
+    @Test("The ink-weighted median piece height is not moved by dither crumbs")
+    func inkWeightedMedianIgnoresCrumbs() {
+        // Ten crumbs of 2 px, three letters of 40 px height and 500 px ink.
+        let pieces = Array(repeating: (value: 2, ink: 3), count: 10) + Array(repeating: (value: 40, ink: 500), count: 3)
+        #expect(ContentBoxDetector.inkWeightedMedian(pieces) == 40)
+        #expect(ContentBoxDetector.inkWeightedMedian([]) == nil)
+    }
+
+    // MARK: - Reading and writing
+
+    @Test("Results and clusters written before the new fields still decode")
+    func oldResultsDecode() throws {
+        let old = """
+        {"contentBox":{"x":10,"y":20,"width":300,"height":400},"mainBodyBox":{"x":10,"y":20,"width":300,"height":400},
+         "retainedClusters":[{"exactBounds":{"x":10,"y":20,"width":300,"height":40},"foregroundPixels":900}],
+         "rejectedBoxes":[{"x":400,"y":30,"width":20,"height":20}],
+         "rejectedClusters":[{"box":{"x":400,"y":30,"width":20,"height":20},"reason":"marginOutlier"}],
+         "confidence":0.9}
+        """
+        let result = try JSONDecoder().decode(ContentBoxDetector.DetectionResult.self, from: Data(old.utf8))
+        #expect(result.textBlockBox == nil)
+        #expect(result.marginaliaBoxes.isEmpty)
+        let cluster = try #require(result.retainedClusters.first)
+        #expect(cluster.pieceCount == nil && cluster.pieceHeight == nil && cluster.pieceWidth == nil)
+        #expect(!ContentBoxDetector.isGlyphLike(cluster, scale: 1))
+        #expect(result.rejectedClusters.first?.cluster == nil)
+        #expect(result.rejectedClusters.first?.passesPositionalTests == nil)
+    }
+
+    // MARK: - Helpers
+
+    /// Left end of the lines of ``textPage(skipping:)``.
+    let textLeft = 700
+    /// Right end of the ink of the lines of ``textPage(skipping:)`` (80 glyphs from x = 700).
+    let textRight = 700 + 79 * 20 + 14
+
+    /// Top of line `i` of ``textPage(skipping:)``.
+    func lineY(_ i: Int) -> Int { 500 + 70 * i }
+
+    /// A page 3000 × 4200 px (5 × 7 in at 600 dpi) with 44 lines of glyphs 14 × 40 px from x = 700 to 2294, 70 px
+    /// apart, leaving out the lines in `skipping`.
+    func textPage(skipping: Range<Int> = 0..<0) -> BinaryBitmap {
+        var page = BinaryBitmap(width: 3000, height: 4200, initialBlack: false)
+        for i in 0..<44 where !skipping.contains(i) { glyphs(&page, x: textLeft, y: lineY(i), width: 1600) }
+        return page
+    }
+
+    /// Glyphs `glyphWidth` × `height` px, `pitch` apart, from `x` over `width` px; returns the box of their ink.
+    @discardableResult
+    func glyphs(
+        _ page: inout BinaryBitmap, x: Int, y: Int, width: Int, height: Int = 40, glyphWidth: Int = 14, pitch: Int = 20
+    ) -> Rect2I {
+        var gx = x
+        var maxX = x
+        while gx + glyphWidth <= x + width {
+            fill(&page, Rect2I(x: gx, y: y, width: glyphWidth, height: height))
+            maxX = gx + glyphWidth
+            gx += pitch
+        }
+        return Rect2I(minX: x, minY: y, maxX: maxX, maxY: y + height)
+    }
+
+    /// Glyphs as ``glyphs(_:x:y:width:height:glyphWidth:pitch:)`` whose ink ends at `right`.
+    @discardableResult
+    func glyphs(
+        _ page: inout BinaryBitmap, right: Int, y: Int, width: Int, height: Int = 40, glyphWidth: Int = 14, pitch: Int = 20
+    ) -> Rect2I {
+        let count = max(1, (width - glyphWidth) / pitch + 1)
+        return glyphs(&page, x: right - (count - 1) * pitch - glyphWidth, y: y, width: width, height: height,
+                      glyphWidth: glyphWidth, pitch: pitch)
+    }
+
+    func fill(_ page: inout BinaryBitmap, _ rect: Rect2I) {
+        for y in max(0, rect.minY)..<min(page.height, rect.maxY) {
+            for x in max(0, rect.minX)..<min(page.width, rect.maxX) { page.setPixel(x: x, y: y, isBlack: true) }
+        }
+    }
+}

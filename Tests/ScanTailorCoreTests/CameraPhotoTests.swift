@@ -92,8 +92,10 @@ struct CameraPhotoTests {
         text(Rect2I(x: 600, y: 250, width: 200, height: 22))        // running header, 28 px above the body
         text(Rect2I(x: 680, y: 1530, width: 40, height: 22))        // folio
         solid(Rect2I(x: 350, y: 20, width: 350, height: 140))       // mug rim on the desk, 90 px above the header
-        solid(Rect2I(x: 1180, y: 500, width: 50, height: 100))      // thumb tabs
-        solid(Rect2I(x: 1180, y: 900, width: 50, height: 100))
+        // Thumb tabs, 0.13 × 0.42 in. (Blocks of glyph size, 0.08 × 0.17 in, level with the lines and 0.14 in from
+        // them, are kept by the rule for marginal print since session 4: by shape they are a glyph.)
+        solid(Rect2I(x: 1180, y: 500, width: 80, height: 250))
+        solid(Rect2I(x: 1180, y: 900, width: 80, height: 250))
         solid(Rect2I(x: 280, y: 240, width: 4, height: 1300))       // rim of the paper, touching the text
         solid(Rect2I(x: 280, y: 285, width: 870, height: 4))
 

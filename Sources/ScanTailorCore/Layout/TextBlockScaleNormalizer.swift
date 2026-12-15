@@ -122,20 +122,34 @@ public enum TextBlockScaleNormalizer {
         _ detection: ContentBoxDetector.DetectionResult, by scale: Size2D, within bounds: Size2I
     ) -> ContentBoxDetector.DetectionResult {
         let area = scale.width * scale.height
+        func pixels(_ count: Int) -> Int { max(1, Int((Double(count) * area).rounded())) }
+        func length(_ value: Int, _ factor: Double) -> Int { max(1, Int((Double(value) * factor).rounded())) }
+        // Every measure of a cluster follows the page: boxes and the sizes of its pieces by the scale of their
+        // axis, ink by the scale of the area. The number of pieces stays.
+        func cluster(_ c: ContentBoxDetector.Cluster) -> ContentBoxDetector.Cluster {
+            ContentBoxDetector.Cluster(
+                exactBounds: scaled(c.exactBounds, by: scale, within: bounds),
+                foregroundPixels: pixels(c.foregroundPixels),
+                largestComponentPixels: c.largestComponentPixels.map(pixels),
+                pieceCount: c.pieceCount,
+                pieceHeight: c.pieceHeight.map { length($0, scale.height) },
+                pieceWidth: c.pieceWidth.map { length($0, scale.width) }
+            )
+        }
         return ContentBoxDetector.DetectionResult(
             contentBox: detection.contentBox.map { scaled($0, by: scale, within: bounds) },
             mainBodyBox: detection.mainBodyBox.map { scaled($0, by: scale, within: bounds) },
-            retainedClusters: detection.retainedClusters.map {
-                ContentBoxDetector.Cluster(
-                    exactBounds: scaled($0.exactBounds, by: scale, within: bounds),
-                    foregroundPixels: max(1, Int((Double($0.foregroundPixels) * area).rounded()))
-                )
-            },
+            retainedClusters: detection.retainedClusters.map(cluster),
             rejectedClusters: detection.rejectedClusters.map {
-                ContentBoxDetector.RejectedCluster(box: scaled($0.box, by: scale, within: bounds), reason: $0.reason)
+                ContentBoxDetector.RejectedCluster(
+                    box: scaled($0.box, by: scale, within: bounds), reason: $0.reason,
+                    cluster: $0.cluster.map(cluster), passesPositionalTests: $0.passesPositionalTests
+                )
             },
             hangingMarks: detection.hangingMarks.map { scaled($0, by: scale, within: bounds) },
             creaseJoinedPieces: detection.creaseJoinedPieces.map { scaled($0, by: scale, within: bounds) },
+            textBlockBox: detection.textBlockBox.map { scaled($0, by: scale, within: bounds) },
+            marginaliaBoxes: detection.marginaliaBoxes.map { scaled($0, by: scale, within: bounds) },
             confidence: detection.confidence
         )
     }
