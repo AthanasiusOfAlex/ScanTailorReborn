@@ -13,7 +13,7 @@ It is an independent project inspired by Scan Tailor, not a fork of it. Its exec
 - **Lays the whole book out consistently**: pages share one size, are centered, and keep their running headers on the same line (see [Layout rules](#layout-rules)).
 - **Handles odd pages**: drops repository cover sheets (JSTOR, Project MUSE, Google Books, Internet Archive), keeps covers, plates and foldouts on their own page size, and removes blank pages only at the start and end.
 - **Adds a searchable text layer**: Apple Vision, Tesseract, or both together (polytonic Greek, Latin and Fraktur supported).
-- **Writes compact PDFs**: 1-bit, CCITT Group 4, at 300 DPI (or 600 with `--output-dpi 600`), with one shared font for the whole invisible text layer. Pages are thresholded, smoothed and recognized at 600 DPI and only then reduced.
+- **Writes compact PDFs**: 1-bit, lossless JBIG2, at 300 DPI (or 600 with `--output-dpi 600`), with one shared font for the whole invisible text layer. Pages are thresholded, smoothed and recognized at 600 DPI and only then reduced.
 - **Is built for iteration**: a fast layout-only run, per-page reports, contact sheets, and an adjustments file for the cases automatic detection cannot settle. Repeat runs reuse a cache.
 
 ---

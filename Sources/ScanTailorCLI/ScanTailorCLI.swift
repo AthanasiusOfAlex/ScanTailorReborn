@@ -695,6 +695,8 @@ public struct ScanTailorCLI {
         print("Processing '\(inputURL.lastPathComponent)' (\(reader.pageCount) source page(s))...")
 
         let result: BookPipelineCoordinator.PipelineOutput
+        // The writer is consumed by the pipeline; its report says afterwards whether the JBIG2 rewrite fell back.
+        var writeReport: ApplePDFWriteReport?
         do {
             if options.stopAfter != nil {
                 result = try await coordinator.processBook(
@@ -713,6 +715,7 @@ public struct ScanTailorCLI {
                 } catch {
                     throw CLIError.executionFailed("Failed to initialize output PDF '\(outputURL.path)': \(error)")
                 }
+                writeReport = writer.report
                 result = try await coordinator.processBook(
                     reader: reader,
                     writer: writer,
@@ -731,6 +734,9 @@ public struct ScanTailorCLI {
 
         if let report = result.manifest.adjustments {
             print(Self.formatAdjustmentReport(report))
+        }
+        if let reason = writeReport?.jbig2FallbackReason {
+            fputs("WARNING: the page images were left Flate-compressed, not JBIG2 (the PDF is valid but larger): \(reason)\n", stderr)
         }
         if let run = result.manifest.run {
             if let line = Self.formatCacheLine(run) { print(line) }

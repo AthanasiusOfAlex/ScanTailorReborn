@@ -2,12 +2,19 @@ import CoreGraphics
 import CoreText
 import Foundation
 import ScanTailorContracts
+import ScanTailorCore
 
 /// Apple CoreGraphics / CoreText implementation of `PDFDocumentWriter` (`~Copyable`).
 ///
 /// Writes 1-bit monochrome (`BitsPerComponent = 1`, `DeviceGray`) page rasters at 300 DPI
 /// along with an invisible, selectable, searchable OCR text layer (`CGTextDrawingMode.invisible`)
 /// positioned accurately over the page glyphs.
+///
+/// The pages are drawn through Quartz, which compresses the images with Flate. Each page's bitmap is also
+/// encoded as a lossless JBIG2 generic region, and `finalize()` swaps the Quartz image streams for those
+/// (`PDFImageStreamRewriter`). The page images then take about a third of the space; the whole file comes
+/// to about 40 % of its Quartz size, since the text layer and its font stay as they are. If that rewrite fails, the
+/// Quartz file stays as the output (valid, only larger) and `report` says why.
 public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
 
     /// Output file URL where the PDF is written.
@@ -19,6 +26,16 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
     private let pdfContext: CGContext
     private let baseOCRFont: CTFont
     private var isFinalized: Bool = false
+
+    /// Each appended page's image as JBIG2, in page order.
+    private var jbig2Pages: [PDFImageStreamRewriter.Replacement] = []
+
+    /// Leaves the Quartz images in place (for tests that compare with the rewritten file).
+    var skipsJBIG2Rewrite = false
+
+    /// What `finalize()` did with the page images. Keep a reference before handing the writer on:
+    /// `finalize()` consumes the writer, and the report outlives it.
+    public let report = ApplePDFWriteReport()
 
     /// Creates a new PDF document writer targeting `destinationURL`.
     /// - Parameters:
@@ -120,10 +137,19 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
         }
 
         pdfContext.endPDFPage()
+        if !skipsJBIG2Rewrite {
+            jbig2Pages.append(PDFImageStreamRewriter.Replacement(
+                data: JBIG2GenericRegionEncoder.encodeEmbeddedPage(bitmap, dpi: dpi),
+                width: bitmap.width,
+                height: bitmap.height
+            ))
+        }
         pageCount += 1
     }
 
-    /// Finalizes the PDF document, closes streams, and writes the trailer dictionary.
+    /// Finalizes the PDF document, closes streams, and writes the trailer dictionary, then replaces the
+    /// page images with their JBIG2 encodings. If that replacement fails, the Quartz file is kept and
+    /// `report.jbig2FallbackReason` says why; it is not an error.
     /// Consumes `self` so no further operations can occur on this document writer.
     /// - Throws: `PDFWriteError` if final disk write fails.
     public consuming func finalize() throws(PDFWriteError) {
@@ -133,6 +159,13 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
 
         guard FileManager.default.fileExists(atPath: destinationURL.path) else {
             throw .finalizationFailed(reason: "Output PDF file was not written to \(destinationURL.path)")
+        }
+
+        guard !skipsJBIG2Rewrite, pageCount > 0 else { return }
+        do {
+            try PDFImageStreamRewriter.rewrite(fileAt: destinationURL, replacements: jbig2Pages)
+        } catch {
+            report.recordFallback(error.reason)
         }
     }
 
@@ -224,5 +257,23 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
         }
 
         pdfContext.restoreGState()
+    }
+}
+
+/// What `ApplePDFDocumentWriter.finalize()` did with the page images, readable after the writer is gone.
+public final class ApplePDFWriteReport: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fallbackReason: String?
+
+    public init() {}
+
+    /// Why the page images were left as Quartz wrote them (Flate) instead of JBIG2; `nil` when the
+    /// rewrite succeeded or has not run.
+    public var jbig2FallbackReason: String? {
+        lock.withLock { fallbackReason }
+    }
+
+    func recordFallback(_ reason: String) {
+        lock.withLock { fallbackReason = reason }
     }
 }

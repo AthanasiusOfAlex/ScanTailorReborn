@@ -490,7 +490,7 @@ public enum PipelineStop: String, Sendable, Equatable, Codable {
 /// - **Pass 2**: Book-wide statistical outlier rejection and 3-tier margin harmonization
 ///   (`fullBody`, `edgeAnchoredPartial`, and `standaloneFloating`).
 /// - **Pass 3**: Canonical canvas rendering, 600 $\rightarrow$ 300 DPI area-thresholded downsampling,
-///   OCR recognition, and 1-bit CCITT Group 4 PDF assembly.
+///   OCR recognition, and 1-bit PDF assembly (lossless JBIG2 page images).
 public struct BookPipelineCoordinator: Sendable {
     public struct Configuration: Sendable, Equatable {
         /// Internal processing resolution in DPI (default: `600`).
