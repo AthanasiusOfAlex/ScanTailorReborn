@@ -37,7 +37,8 @@ extension ContentBoxDetector {
     /// Learns the book's marginalia zones from the pass 1 results of its pages, without the bitmaps.
     ///
     /// The evidence on each side is the page's ``DetectionResult/marginaliaBoxes`` whose retained cluster is
-    /// glyph-like (``isGlyphLike(_:scale:)``), of two or more pieces (``Cluster/pieceCount``), and does not stand in the column of a run down the margin (a cluster
+    /// glyph-like (``isGlyphLike(_:scale:)``), of two or more pieces (``Cluster/pieceCount``), shares rows with a
+    /// line of the body rather than a running header (``bodyLineRows(of:block:scale:)``), and does not stand in the column of a run down the margin (a cluster
     /// of the page, retained or carried by a rejected candidate, that is ``isRunDownTheMargin(_:scale:)``, sharing
     /// half its width): for each, the gap from the text block's edge and its far end (gap plus width), in inches.
     /// Items whose far end lies more than 1.0 in out (a contents column) are left out. A zone exists on a side when
@@ -55,6 +56,7 @@ extension ContentBoxDetector {
             guard let block = result.textBlockBox, !result.marginaliaBoxes.isEmpty else { continue }
             let runs = (result.retainedClusters + result.rejectedClusters.compactMap(\.cluster))
                 .filter { isRunDownTheMargin($0, scale: scale) }
+            let bodyLines = bodyLineRows(of: result.retainedClusters.map(\.exactBounds), block: block, scale: scale)
             for box in result.marginaliaBoxes {
                 // Only items of two or more pieces teach: a side note, a reference, a number of two digits. Single
                 // specks of show-through that the page rule kept recur beside the text of some books (vasquez.1631,
@@ -67,7 +69,9 @@ extension ContentBoxDetector {
                     return r != box && side(of: r, beside: block) == left
                         && 2 * (min(r.maxX, box.maxX) - max(r.minX, box.minX)) >= box.width
                 }
-                guard !inRunColumn else { continue }
+                // It must share rows with a line of the body, not with a header: a folio beside the running header
+                // recurs at a steady gap too (long.2015).
+                guard !inRunColumn, bodyLines.contains(where: { min($0.maxY, box.maxY) > max($0.minY, box.minY) }) else { continue }
                 let gap = Double(left ? block.minX - box.maxX : box.minX - block.maxX) / inch
                 let far = gap + Double(box.width) / inch
                 guard far <= 1.0 else { continue }
@@ -85,10 +89,12 @@ extension ContentBoxDetector {
     }
 
     /// Puts back on one page the marginal print that the book's zones vouch for: a rejected marginal candidate
-    /// (one that carries its cluster) that is glyph-like, passed the positional tests of the page rule, lies
-    /// wholly inside the zone of its side and within the body's rows (with 0.2 in of slack) is retained, level
-    /// with a line or not, of one piece or many. The box, ``DetectionResult/marginaliaBoxes`` and the confidence
-    /// follow. A page with nothing to put back is returned unchanged.
+    /// (one that carries its cluster) of two or more pieces that is glyph-like, passed the positional tests of the
+    /// page rule, and lies wholly inside the zone of its side and within the body's rows (with 0.2 in of slack) is
+    /// retained, level with a line or not. A candidate of one piece is not: on the test corpus the zones put back
+    /// only specks of show-through and paper-edge dots, and the page rule already keeps the print of one piece. The
+    /// box, ``DetectionResult/marginaliaBoxes`` and the confidence follow. A page with nothing to put back is
+    /// returned unchanged.
     /// - Parameters:
     ///   - model: The book's zones (``learnMarginalia(from:dpi:)``).
     ///   - result: The page's result, in the coordinates the model was learned in.
@@ -101,7 +107,7 @@ extension ContentBoxDetector {
         var reinstated: [Cluster] = []
         var remaining: [RejectedCluster] = []
         for item in result.rejectedClusters {
-            guard let cluster = item.cluster, item.passesPositionalTests == true,
+            guard let cluster = item.cluster, item.passesPositionalTests == true, (cluster.pieceCount ?? 0) >= 2,
                   let left = side(of: item.box, beside: block), let zone = left ? model.left : model.right,
                   item.box.minY >= block.minY - slack, item.box.maxY <= block.maxY + slack,
                   isGlyphLike(cluster, scale: scale) else {
@@ -136,6 +142,22 @@ extension ContentBoxDetector {
             marginaliaBoxes: marginaliaBoxes(of: retained.map(\.exactBounds), beside: block),
             confidence: confidence
         )
+    }
+
+    /// The rows of the body's lines on a page: the retained clusters inside the text block's columns (0.033 in of
+    /// slack) at most 0.35 in tall, top to bottom, without the top one when it stands apart from the next by more
+    /// than one and a half times the commonest gap between lines and by 0.05 in more than it (a running header).
+    static func bodyLineRows(of retained: [Rect2I], block: Rect2I, scale: Double) -> [Rect2I] {
+        let inch = 600.0 * scale
+        let slack = Int((20.0 * scale).rounded())
+        let lines = retained.filter {
+            $0.minX >= block.minX - slack && $0.maxX <= block.maxX + slack && Double($0.height) <= 0.35 * inch
+        }.sorted { $0.minY < $1.minY }
+        guard lines.count >= 3 else { return lines }
+        let gaps = (0..<(lines.count - 1)).map { Double(lines[$0 + 1].minY - lines[$0].maxY) }.sorted()
+        let median = gaps[gaps.count / 2]
+        let topGap = Double(lines[1].minY - lines[0].maxY)
+        return topGap > max(1.5 * median, median + 0.05 * inch) ? Array(lines.dropFirst()) : lines
     }
 
     /// The `p` quantile of `values` with linear interpolation between the ranks (`nil` when empty).

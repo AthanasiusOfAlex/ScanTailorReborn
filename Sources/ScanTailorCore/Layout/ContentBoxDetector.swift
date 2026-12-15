@@ -1159,7 +1159,9 @@ public struct ContentBoxDetector: Sendable {
     /// is ``isRunDownTheMargin(_:scale:)``), and
     /// - is level with a retained line: its vertical centre within 0.06 in of the rows of a retained cluster at most
     ///   0.35 in tall. (Being level with a taller cluster, a paragraph whose lines fused, does not count: on the
-    ///   calibration table of session 4 it kept 17 more junk clusters on flatbed pages and no more print.)
+    ///   calibration table of session 4 it kept 17 more junk clusters on flatbed pages and no more print.) A
+    ///   candidate of one piece more than 0.75 in from the block counts as level only when another level candidate
+    ///   on its side shares its left or right end within 0.05 in (on the table: 7 junk clusters fewer, no print);
     /// - or stands in a stack of three or more such candidates on its side whose left or right ends agree within
     ///   0.05 in and that follow one another at vertical gaps of at most 0.5 in (a column of page or line numbers).
     ///
@@ -1218,11 +1220,11 @@ public struct ContentBoxDetector: Sendable {
             }
         }
 
+        let endTolerance = Int((30.0 * scale).rounded())
         // Stacks: for each eligible candidate, those on its side whose left (or right) end is within 0.05 in of its
         // own, chained top to bottom while the vertical gap is at most 0.5 in; a chain of three or more is a column.
         var stacked = Set<Int>()
         if !strict {
-            let endTolerance = Int((30.0 * scale).rounded())
             let maxGap = Int((300.0 * scale).rounded())
             for left in [true, false] {
                 let pool = candidates.indices.filter { eligible[$0] && candidates[$0].left == left }
@@ -1246,6 +1248,27 @@ public struct ContentBoxDetector: Sendable {
             }
         }
 
+        // Level, with the reach of a lone mark: a candidate of one piece more than 0.75 in from the block is level
+        // only when another eligible candidate level with a line on its side shares its left or right end within
+        // 0.05 in (a page number of one digit in a column of numbers too far apart to stack). Single specks far out
+        // in the margin are paper-edge dots and show-through far more often than print.
+        let farReach = 0.75 * inch
+        let levelWithLine = candidates.indices.map { eligible[$0] && isLevel(candidates[$0].cluster.exactBounds) }
+        func gap(_ k: Int) -> Int {
+            let box = candidates[k].cluster.exactBounds
+            return candidates[k].left ? block.minX - box.maxX : box.minX - block.maxX
+        }
+        let level = candidates.indices.map { k -> Bool in
+            guard levelWithLine[k] else { return false }
+            guard (candidates[k].cluster.pieceCount ?? 0) <= 1, Double(gap(k)) > farReach else { return true }
+            let box = candidates[k].cluster.exactBounds
+            return candidates.indices.contains { j in
+                j != k && levelWithLine[j] && candidates[j].left == candidates[k].left
+                    && (abs(candidates[j].cluster.exactBounds.minX - box.minX) <= endTolerance
+                        || abs(candidates[j].cluster.exactBounds.maxX - box.maxX) <= endTolerance)
+            }
+        }
+
         var annotated = rejected
         var keptIndices = Set<Int>()
         var kept: [Cluster] = []
@@ -1258,10 +1281,9 @@ public struct ContentBoxDetector: Sendable {
             guard eligible[k] else { continue }
             let keep: Bool
             if strict {
-                let gap = candidate.left ? block.minX - box.maxX : box.minX - block.maxX
-                keep = isLevel(box) && Double(gap) <= inch
+                keep = level[k] && Double(gap(k)) <= inch
             } else {
-                keep = isLevel(box) || stacked.contains(k)
+                keep = level[k] || stacked.contains(k)
             }
             if keep {
                 keptIndices.insert(candidate.index)

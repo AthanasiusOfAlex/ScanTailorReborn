@@ -84,6 +84,24 @@ struct MarginaliaTests {
         #expect(result.retainedClusters.contains { $0.exactBounds == word }, "the word beside the widest title is retained")
     }
 
+    @Test("A one-digit page number 0.95 in out, in a column of numbers too sparse to stack, is kept; a lone speck 1.3 in out is not")
+    func farOnePieceMarksNeedAColumn() throws {
+        var page = BinaryBitmap(width: 4200, height: 4200, initialBlack: false)
+        for i in 0..<44 { glyphs(&page, x: 1500, y: lineY(i), width: 1600) }
+        let right = 1500 + 79 * 20 + 14
+        // Contents numbers 3, 25 and 50, right-aligned 0.95 in right of the text, too far apart to stack.
+        let end = right + 570 + 38
+        let numbers = [(5, 16), (18, 38), (35, 38)].map { glyphs(&page, right: end, y: lineY($0.0), width: $0.1, glyphWidth: 16, pitch: 22) }
+        // A speck of glyph size, level with a line, 1.3 in left of the text.
+        let speck = Rect2I(x: 1500 - 780 - 24, y: lineY(10), width: 24, height: 40)
+        fill(&page, speck)
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        for number in numbers { #expect(result.retainedClusters.contains { $0.exactBounds == number }, "number \(number) is retained") }
+        #expect(!result.retainedClusters.contains { $0.exactBounds == speck })
+        #expect(result.contentBox?.minX == 1500)
+    }
+
     // MARK: - Junk that stays out (flatbed)
 
     @Test("A vertical stamp of many pieces down the margin, and a glyph-like speck in its column, stay out")
@@ -232,10 +250,13 @@ struct MarginaliaTests {
         #expect(abs(zone.fromInches - 0.04) < 0.005)
         #expect(abs(zone.toInches - 0.55) < 0.005)
 
-        // A fifth page: a one-piece mark 0.17 in out, in the paragraph break (level with no line), and one 0.67 in out.
+        // A fifth page: a two-piece mark 0.17 in out, in the paragraph break (level with no line), one 0.67 in out,
+        // and a one-piece mark inside the zone, which the zones do not put back (on the corpus such marks were all
+        // show-through and paper-edge dots).
         let inside = Rect2I(x: modelRight + 100, y: lineY(13) + 10, width: 30, height: 40)
         let outside = Rect2I(x: modelRight + 400, y: lineY(15) + 50, width: 30, height: 40)
-        let fifth = modelPage(rejected: [mark(inside), mark(outside)])
+        let speck = Rect2I(x: modelRight + 100, y: lineY(20), width: 30, height: 40)
+        let fifth = modelPage(rejected: [mark(inside), mark(outside), mark(speck, pieces: 1)])
         let applied = ContentBoxDetector.applyMarginalia(model, to: fifth, dpi: 600)
         #expect(applied.retainedClusters.contains { $0.exactBounds == inside })
         #expect(applied.marginaliaBoxes == [inside])
@@ -244,6 +265,7 @@ struct MarginaliaTests {
         #expect(applied.rejectedClusters.contains { $0.box == outside })
         #expect(!applied.retainedClusters.contains { $0.exactBounds == outside })
         #expect(applied.confidence > fifth.confidence)
+        #expect(!applied.retainedClusters.contains { $0.exactBounds == speck })
         // A mark that failed the positional tests is not put back, even inside the zone.
         let blocked = ContentBoxDetector.applyMarginalia(model, to: modelPage(rejected: [mark(inside, positional: false)]), dpi: 600)
         #expect(!blocked.retainedClusters.contains { $0.exactBounds == inside })
@@ -260,6 +282,26 @@ struct MarginaliaTests {
                 exactBounds: Rect2I(x: modelRight + 314, y: 1450, width: 26, height: 40),
                 foregroundPixels: 700, largestComponentPixels: 700, pieceCount: 1, pieceHeight: 40, pieceWidth: 26)
             return modelPage(marginal: [stamp, piece])
+        }
+        #expect(ContentBoxDetector.learnMarginalia(from: pages, dpi: 600).isEmpty)
+    }
+
+    @Test("Folios beside the running header, on every page, teach no zone; only items level with the body's lines do")
+    func headerRowTeachesNoZone() {
+        // A running header line 160 px above the body, and beside it, 0.07 in out, a folio of three digits.
+        let header = ContentBoxDetector.Cluster(
+            exactBounds: Rect2I(x: 1200, y: 300, width: 600, height: 40), foregroundPixels: 30 * 560,
+            largestComponentPixels: 560, pieceCount: 30, pieceHeight: 40, pieceWidth: 14)
+        let folio = ContentBoxDetector.Cluster(
+            exactBounds: Rect2I(x: modelRight + 42, y: 300, width: 60, height: 40), foregroundPixels: 1500,
+            largestComponentPixels: 500, pieceCount: 3, pieceHeight: 40, pieceWidth: 18)
+        let pages = (0..<6).map { _ -> ContentBoxDetector.DetectionResult in
+            let page = modelPage(marginal: [header, folio])
+            // The header is retained, not marginal; the text block spans its rows.
+            let block = Rect2I(minX: 600, minY: 300, maxX: modelRight, maxY: page.textBlockBox!.maxY)
+            return ContentBoxDetector.DetectionResult(
+                contentBox: page.contentBox, mainBodyBox: block, retainedClusters: page.retainedClusters,
+                rejectedClusters: [], textBlockBox: block, marginaliaBoxes: [folio.exactBounds], confidence: 0.9)
         }
         #expect(ContentBoxDetector.learnMarginalia(from: pages, dpi: 600).isEmpty)
     }
@@ -310,7 +352,7 @@ struct MarginaliaTests {
         #expect(line.largestComponentPixels == 560)
         let candidate = try #require(scaled.rejectedClusters.first)
         #expect(candidate.cluster?.exactBounds == s(inside))
-        #expect(candidate.cluster?.pieceHeight == 80 && candidate.cluster?.pieceWidth == 15)
+        #expect(candidate.cluster?.pieceHeight == 80 && candidate.cluster?.pieceWidth == 8)
         #expect(candidate.passesPositionalTests == true)
 
         let model = ContentBoxDetector.MarginaliaModel(right: .init(fromInches: 0.04, toInches: 0.55, pageCount: 4))
@@ -373,11 +415,11 @@ struct MarginaliaTests {
             largestComponentPixels: 300, pieceCount: 40, pieceHeight: 30, pieceWidth: 14)
     }
 
-    /// A rejected one-piece mark of glyph size at `box` that carries its cluster.
-    func mark(_ box: Rect2I, positional: Bool = true) -> ContentBoxDetector.RejectedCluster {
+    /// A rejected mark of glyph size at `box`, of `pieces` pieces side by side, that carries its cluster.
+    func mark(_ box: Rect2I, pieces: Int = 2, positional: Bool = true) -> ContentBoxDetector.RejectedCluster {
         let cluster = ContentBoxDetector.Cluster(
-            exactBounds: box, foregroundPixels: box.area, largestComponentPixels: box.area,
-            pieceCount: 1, pieceHeight: box.height, pieceWidth: box.width)
+            exactBounds: box, foregroundPixels: box.area, largestComponentPixels: box.area / pieces,
+            pieceCount: pieces, pieceHeight: box.height, pieceWidth: box.width / pieces)
         return ContentBoxDetector.RejectedCluster(box: box, reason: .isolatedColumn, cluster: cluster, passesPositionalTests: positional)
     }
 
