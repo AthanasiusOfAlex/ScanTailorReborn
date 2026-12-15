@@ -4,6 +4,11 @@ import ScanTailorCore
 
 /// User-editable per-page overrides stored in a `BookProcessingManifest`.
 public struct PageManualOverride: Sendable, Equatable, Codable {
+    /// Whether the content box is set or nudged by hand. Such a page neither teaches the book's marginalia zones
+    /// nor gets them: a nudge becomes an absolute box in the stored manifest, and the zones must not change between
+    /// a run and the next run from that manifest.
+    public var setsContentBox: Bool { overrideContentBox != nil || contentBoxNudge != nil }
+
     /// Optional manual skew angle in degrees (overrides automatic `SkewEstimator`).
     public var overrideSkewDegrees: Double?
     /// When `true`, forces 3D cubic-sheet dewarping to be bypassed on this page.
@@ -906,7 +911,7 @@ public struct BookPipelineCoordinator: Sendable {
                                     let probeBinary = binarizer.binarize(nominalGray, accelerator: accelerator)
                                     let cleanedProbe = cleaner.clean(probeBinary)
                                     let det = contentDetector.detect(in: cleanedProbe, dpi: nominalDPI, splitSide: slice.side)
-                                    if let cBox = det.contentBox,
+                                    if let cBox = det.contentBoxWithoutMarginalia,
                                        !cBox.isEmpty,
                                        Double(cBox.height) >= Double(cleanedProbe.height) * 0.25,
                                        Double(cBox.width) >= Double(cleanedProbe.width) * 0.25
@@ -1107,6 +1112,12 @@ public struct BookPipelineCoordinator: Sendable {
         )
     }
 
+    /// The pages (by index) that teach the book's marginalia zones and get them: those whose content box is not
+    /// set or nudged by hand.
+    static func marginaliaModelPages(_ overrides: [PageManualOverride?]) -> [Int] {
+        overrides.indices.filter { !(overrides[$0]?.setsContentBox ?? false) }
+    }
+
     private struct Pass1Page {
         let outputPageIndex: Int
         let sourcePageIndex: Int
@@ -1284,7 +1295,7 @@ public struct BookPipelineCoordinator: Sendable {
                                 let probeBinary = binarizer.binarize(nominalGray, accelerator: accelerator)
                                 let cleanedProbe = cleaner.clean(probeBinary)
                                 let det = contentDetector.detect(in: cleanedProbe, dpi: nominalDPI, splitSide: slice.side)
-                                if let cBox = det.contentBox,
+                                if let cBox = det.contentBoxWithoutMarginalia,
                                    !cBox.isEmpty,
                                    Double(cBox.height) >= Double(cleanedProbe.height) * 0.25,
                                    Double(cBox.width) >= Double(cleanedProbe.width) * 0.25
@@ -1737,7 +1748,7 @@ public struct BookPipelineCoordinator: Sendable {
                     let page = numbered[k]
                     return TextBlockScaleNormalizer.PageInput(
                         group: page.sourceIndex,
-                        contentBox: automaticDetections[k].contentBox,
+                        contentBox: automaticDetections[k].contentBoxWithoutMarginalia,
                         isEligible: scanResults[page.sourceIndex].header.geometry.looksLikeCameraPhoto
                     )
                 },
@@ -1767,7 +1778,7 @@ public struct BookPipelineCoordinator: Sendable {
             return textBlockScales[k].map { TextBlockScaleNormalizer.scaled(automaticDetections[k], by: $0, within: size) }
                 ?? automaticDetections[k]
         }
-        let learnablePages = numbered.indices.filter { numbered[$0].manualOverride?.overrideContentBox == nil }
+        let learnablePages = Self.marginaliaModelPages(numbered.map(\.manualOverride))
         let marginaliaModel = ContentBoxDetector.learnMarginalia(
             from: learnablePages.map { finalDetections[$0] }, dpi: configuration.processingDPI
         )
@@ -1858,6 +1869,8 @@ public struct BookPipelineCoordinator: Sendable {
             let profiles = pass1Pages.map { p in
                 headerDetector.profilePage(
                     p.cleanedBitmap,
+                    // The whole box: a folio beside the running header can be listed as marginal print, and the
+                    // header's line needs it (long.2015 p32 lost its header line without it).
                     region: p.manualOverride?.overrideContentBox ?? p.detection.contentBox,
                     pageIndex: p.outputPageIndex,
                     side: p.bookSide
@@ -1890,7 +1903,7 @@ public struct BookPipelineCoordinator: Sendable {
             DimensionConsensus.PageInput(
                 pageIndex: p.outputPageIndex,
                 pageSize: Size2I(width: p.cleanedBitmap.width, height: p.cleanedBitmap.height),
-                contentBox: p.manualOverride?.overrideContentBox ?? p.detection.contentBox,
+                contentBox: p.manualOverride?.overrideContentBox ?? p.detection.contentBoxWithoutMarginalia,
                 bodyLinePitch: idx < lineProfiles.count ? lineProfiles[idx].bodyLinePitch : nil,
                 forcedClass: p.manualOverride?.dimensionClass
             )
@@ -1936,7 +1949,7 @@ public struct BookPipelineCoordinator: Sendable {
                     pass1Pages[i].detection, canonicalWidth: prior,
                     maxWidthExcessFraction: harmonizer.configuration.pass2OutlierWidthExcessFraction,
                     dpi: configuration.processingDPI)
-                trimmedInputs[i].contentBox = refined.contentBox
+                trimmedInputs[i].contentBox = refined.contentBoxWithoutMarginalia
             }
             if trimmedInputs != dimensionInputs { dimensionResult = classifier.classify(pages: trimmedInputs) }
         }

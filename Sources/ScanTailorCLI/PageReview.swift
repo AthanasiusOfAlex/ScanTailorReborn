@@ -100,8 +100,9 @@ extension ScanTailorCLI {
             $0.dimension?.pdfPageSizePoints == nil && $0.layoutPlan.tier != .standaloneFloating
                 && ($0.layoutPlan.sourceContentBox.map { !$0.isEmpty } ?? false)
         }
-        let typicalWidth = median(ordinary.compactMap { $0.layoutPlan.sourceContentBox.map { inches($0.width) } })
-        let typicalHeight = median(ordinary.compactMap { $0.layoutPlan.sourceContentBox.map { inches($0.height) } })
+        // Box sizes without the marginal print: a page that keeps its side notes is not "wide" for them.
+        let typicalWidth = median(ordinary.compactMap { $0.layoutPlan.sourceContentBoxWithoutMarginalia.map { inches($0.width) } })
+        let typicalHeight = median(ordinary.compactMap { $0.layoutPlan.sourceContentBoxWithoutMarginalia.map { inches($0.height) } })
         let bookHasHeaders = (manifest.verticalRegistration?.headerPageCount ?? 0) >= 3
         let stamps = stampBoxes(manifest)
         var maskedFraction: [Int: Double] = [:]
@@ -118,7 +119,7 @@ extension ScanTailorCLI {
             let hasManualBox = record.manualOverride?.overrideContentBox != nil
 
             var boxProblem = false
-            if let box = plan.sourceContentBox, !box.isEmpty, !hasManualBox {
+            if let box = plan.sourceContentBoxWithoutMarginalia, !box.isEmpty, !hasManualBox {
                 let w = inches(box.width), h = inches(box.height)
                 if let typicalWidth, w > reviewOversizeRatio * typicalWidth {
                     reasons.append("box \(f(w)) in wide (typical \(f(typicalWidth)))")
@@ -128,7 +129,7 @@ extension ScanTailorCLI {
                     reasons.append("box \(f(h)) in tall (typical \(f(typicalHeight)))")
                     boxProblem = true
                 }
-                if inches(box.minY) < reviewScanEdgeInches {
+                if inches((plan.sourceContentBox ?? box).minY) < reviewScanEdgeInches {
                     reasons.append("box touches the top edge of the scan")
                     boxProblem = true
                 }
@@ -378,7 +379,11 @@ extension ScanTailorCLI {
                 let sliver = r.height >= 3 * r.width && Double(r.height) > 0.35 * dpi
                 if sliver || (short < 0.04 * dpi && long >= 0.5 * dpi) { continue }
             }
-            guard isPrintSized(r, core: c) else { continue }
+            // A marginal candidate of one stroke (a lone "l" or "1", narrower than print-sized) that the rule for
+            // marginal print left out as a sliver counts too.
+            let loneStroke = (cluster.cluster?.pieceCount ?? 2) <= 1 && r.height > 4 * r.width && Double(r.width) >= 0.015 * dpi
+                && LossGuard.minHeight * c <= Double(r.height) && Double(r.height) <= LossGuard.maxHeight * c
+            guard isPrintSized(r, core: c) || loneStroke else { continue }
             let inside = r.minX >= box.minX && r.minY >= box.minY && r.maxX <= box.maxX && r.maxY <= box.maxY
             if inside {
                 // A drawn cluster (a lone glyph) is drawn where it lies, also under the rectangle of an erased one.

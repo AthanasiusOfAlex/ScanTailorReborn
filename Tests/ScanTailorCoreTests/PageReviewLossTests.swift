@@ -373,6 +373,29 @@ struct PageReviewLossTests {
         #expect(f.suggestion?.contains("(current box; correct it after looking at the page)") == true, "\(Self.text(f))")
     }
 
+    @Test("a lone stroke beside the box, narrower than print-sized, that the marginal rule took for a sliver is listed")
+    func loneStrokeIsListed() throws {
+        let stroke = Rect2I(x: 3700, y: 2000, width: 9, height: 50)
+        let cluster = ContentBoxDetector.Cluster(
+            exactBounds: stroke, foregroundPixels: 400, largestComponentPixels: 400, pieceCount: 1, pieceHeight: 50, pieceWidth: 9)
+        let f = try #require(Self.third(Self.book {
+            $0[2] = Self.page(2, rejected: [Cluster(box: stroke, reason: .marginOutlier, cluster: cluster, passesPositionalTests: true)])
+        }))
+        #expect(f.lossKinds == ["outside"], "\(Self.text(f))")
+    }
+
+    @Test("a box wider than the book's only by its side notes is not listed as wide")
+    func sideNotesDoNotMakeTheBoxWide() throws {
+        let wide = Rect2I(x: 600, y: 600, width: 3450, height: 4800)
+        let text = Rect2I(x: 600, y: 600, width: 3000, height: 4800)
+        let note = Rect2I(x: 3780, y: 1200, width: 270, height: 150)
+        let m = Self.book {
+            $0[2] = Self.page(2, retained: [text, note], box: wide)
+            $0[2].layoutPlan.marginaliaBoxes = [note]
+        }
+        #expect(Self.third(m) == nil)
+    }
+
     @Test("a box wider than the book's (as the width trim now leaves a page with text beside the block) is listed as wide")
     func wideBoxAfterTrim() throws {
         let wide = Rect2I(x: 600, y: 600, width: 3450, height: 4800)

@@ -321,6 +321,73 @@ struct GutterAndEdgeStripTests {
         #expect(!result.rejectedClusters.contains { $0.reason != .creaseSliver })
     }
 
+    @Test("Of two creases, the one joined to a line takes only its spine; the other, whose flank lies inside a paragraph's box but joins it not, is erased whole")
+    func twoCreasesOneJoined() throws {
+        var page = BinaryBitmap(width: halfWidth, height: halfHeight, initialBlack: false)
+        for y in stride(from: 300, through: 1500, by: 42) { drawLine(&page, Rect2I(x: 200, y: y, width: 1500, height: 24)) }
+        // A paragraph whose lines fuse (6 px apart). Its first line starts at x = 4 and crosses crease A; the others
+        // start at x = 160, 78 px from crease B's flank.
+        let first = Rect2I(x: 4, y: 1600, width: 1650, height: 24)
+        fill(&page, first)
+        for y in stride(from: 1630, through: 2170, by: 30) { drawLine(&page, Rect2I(x: 160, y: y, width: 1490, height: 24)) }
+        for y in stride(from: 2400, through: 3000, by: 42) { drawLine(&page, Rect2I(x: 200, y: y, width: 1500, height: 24)) }
+        let creaseA = Rect2I(x: 60, y: 0, width: 6, height: 1700)
+        let creaseB = Rect2I(x: 60, y: 1800, width: 6, height: halfHeight - 1800)
+        let flank = Rect2I(x: 66, y: 2000, width: 16, height: 40)
+        for rect in [creaseA, creaseB, flank] { fill(&page, rect) }
+
+        let result = ContentBoxDetector(configuration: .init(cleanBordersFirst: false)).detect(in: page, dpi: 600, splitSide: .rightRecto)
+        let paragraph = try #require(result.retainedClusters.first { $0.exactBounds.minX <= first.minX })
+        #expect(paragraph.exactBounds.intersection(flank) == flank, "the flank lies inside the paragraph's box")
+        // Crease B is erased whole with its flank: one box, and the flank is no freed piece.
+        #expect(result.rejectedClusters.contains { $0.reason == .creaseSliver && $0.box == creaseB.union(flank) })
+        #expect(!result.creaseJoinedPieces.contains { $0.intersection(flank) != nil })
+        #expect(!result.rejectedClusters.contains { $0.box == flank })
+        // Crease A gave up only its spine: the start of the first line is a joined piece and sets the box.
+        #expect(result.creaseJoinedPieces.contains { $0.minX == first.minX })
+        #expect(result.contentBox?.minX == first.minX)
+    }
+
+    @Test("A group of glyphs joined in the strip (a pilcrow and the letters under it, 0.3 in tall) is no crease: it stays on the page")
+    func glyphGroupInTheStripIsNoCrease() throws {
+        // A half 4800 px wide (the strip is 192 px), as on simpson.1968 p12 (a component 161 × 191 px in a strip of 288).
+        let width = 4800
+        var page = BinaryBitmap(width: width, height: halfHeight, initialBlack: false)
+        for y in stride(from: 300, through: 3000, by: 42) where y < 960 || y > 1240 {
+            drawLine(&page, Rect2I(x: 300, y: y, width: 3000, height: 24))
+        }
+        // A pilcrow 40 × 75 px; a letter under it to the left, touching its corner; a letter under that to the
+        // right, touching it, 20 px from its line. One component 195 × 130 px.
+        let parts = [
+            Rect2I(x: 100, y: 1000, width: 40, height: 75), Rect2I(x: 40, y: 1074, width: 61, height: 61),
+            Rect2I(x: 100, y: 1134, width: 70, height: 61),
+        ]
+        for part in parts { fill(&page, part) }
+        drawLine(&page, Rect2I(x: 190, y: 1150, width: 3000, height: 24))
+        let group = parts.dropFirst().reduce(parts[0]) { $0.union($1) }
+        #expect(group.height > 180 && group.height < 2 * group.width)
+
+        let result = ContentBoxDetector(configuration: .init(cleanBordersFirst: false)).detect(in: page, dpi: 600, splitSide: .rightRecto)
+        let plan = try #require(MarginHarmonizer().harmonizeBook(pages: [
+            MarginHarmonizer.PageInput(pageIndex: 0, side: .recto, pageSize: Size2I(width: width, height: halfHeight), dpi: 600, detection: result)
+        ]).pagePlans.first)
+        let rendered = MarginHarmonizer().renderPage(from: page, plan: plan)
+        func drawn(_ x: Int, _ y: Int) -> Bool {
+            guard let box = plan.sourceContentBox else { return false }
+            return rendered.isBlack(x: plan.destinationOrigin.x + x - box.minX, y: plan.destinationOrigin.y + y - box.minY) == true
+        }
+        #expect(!result.rejectedClusters.contains { $0.reason == .creaseSliver })
+        #expect(result.creaseJoinedPieces.isEmpty)
+        #expect(result.contentBox?.minX == group.minX)
+        var missing = 0
+        for part in parts {
+            for y in part.minY..<part.maxY {
+                for x in part.minX..<part.maxX where !drawn(x, y) { missing += 1 }
+            }
+        }
+        #expect(missing == 0, "\(missing) pixels of the group are not drawn")
+    }
+
     @Test("A shadow band 0.15 in wide and 2.5 in tall in the strip has no spine and is erased whole", arguments: [false, true])
     func shadowBandIsErasedWhole(touching: Bool) throws {
         var page = BinaryBitmap(width: halfWidth, height: halfHeight, initialBlack: false)

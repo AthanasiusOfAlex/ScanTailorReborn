@@ -312,6 +312,99 @@ struct MarginaliaTests {
         #expect(ContentBoxDetector.learnMarginalia(from: pages, dpi: 600).isEmpty)
     }
 
+    // MARK: - What the wider boxes must not change
+
+    @Test("The box without the marginal print is the union of the other retained clusters")
+    func boxWithoutMarginalia() throws {
+        let page = modelPage(marginal: [note(x: modelRight + 42, y: 900)])
+        #expect(page.contentBox?.maxX == modelRight + 42 + 270)
+        #expect(page.contentBoxWithoutMarginalia == page.textBlockBox)
+        #expect(modelPage().contentBoxWithoutMarginalia == modelPage().contentBox)
+        let plan = MarginHarmonizer.PageLayoutPlan(
+            pageIndex: 0, side: .recto, tier: .fullBody, wasOutlierTrimmed: false, sourceContentBox: page.contentBox,
+            retainedClusterBoxes: page.retainedClusters.map(\.exactBounds), rejectedClusterBoxes: [],
+            marginaliaBoxes: page.marginaliaBoxes, destinationOrigin: Point2I(x: 0, y: 0), canvasSize: Size2I(width: 4000, height: 4000))
+        #expect(plan.sourceContentBoxWithoutMarginalia == page.textBlockBox)
+    }
+
+    @Test("A page with a side note on one side and a tall printed bracket on the other is not trimmed in a book without notes")
+    func sideNoteDoesNotTriggerTheWidthTrim() throws {
+        // The bracket: one stroke 12 px wide and 400 px tall, 60 px left of the text (not text-like by itself).
+        let bracket = ContentBoxDetector.Cluster(
+            exactBounds: Rect2I(x: 528, y: 1000, width: 12, height: 400), foregroundPixels: 4800,
+            largestComponentPixels: 4800, pieceCount: 1, pieceHeight: 400, pieceWidth: 12)
+        // A narrow note, 0.2 in wide and 0.07 in out: the window of the book's width that holds the most ink takes
+        // the lines and the note and leaves the bracket out.
+        let narrow = ContentBoxDetector.Cluster(
+            exactBounds: Rect2I(x: modelRight + 42, y: 900, width: 120, height: 150), foregroundPixels: 6000,
+            largestComponentPixels: 300, pieceCount: 20, pieceHeight: 30, pieceWidth: 14)
+        let noted = modelPage(marginal: [narrow])
+        let page = ContentBoxDetector.DetectionResult(
+            contentBox: noted.contentBox?.union(bracket.exactBounds), mainBodyBox: noted.mainBodyBox,
+            retainedClusters: noted.retainedClusters + [bracket], rejectedClusters: [],
+            textBlockBox: noted.textBlockBox, marginaliaBoxes: noted.marginaliaBoxes, confidence: 0.9)
+        let pages = (0..<6).map { k in
+            MarginHarmonizer.PageInput(
+                pageIndex: k, side: k % 2 == 0 ? .recto : .verso, pageSize: Size2I(width: 3200, height: 3200), dpi: 600,
+                detection: k == 3 ? page : modelPage())
+        }
+        let book = MarginHarmonizer().harmonizeBook(pages: pages)
+        let plan = book.pagePlans[3]
+        #expect(!plan.wasOutlierTrimmed)
+        #expect(plan.retainedClusterBoxes.contains(bracket.exactBounds))
+        #expect(!(plan.rejectedClusters ?? []).contains { $0.reason == .widthTrim })
+        #expect(plan.sourceContentBox == page.contentBox)
+        // The book's width prior is the text width.
+        #expect(MarginHarmonizer().canonicalWidthPrior(pages) == modelRight - 600)
+    }
+
+    @Test("A page whose content box is set or nudged by hand neither teaches nor gets the zones")
+    func manualBoxesAreLeftOutOfTheModel() {
+        var nudged = PageManualOverride()
+        nudged.contentBoxNudge = .init(top: 0, left: -100, bottom: 0, right: 0)
+        var set = PageManualOverride()
+        set.overrideContentBox = Rect2I(x: 0, y: 0, width: 10, height: 10)
+        var skew = PageManualOverride()
+        skew.overrideSkewDegrees = 0.5
+        #expect(nudged.setsContentBox && set.setsContentBox && !skew.setsContentBox)
+        #expect(BookPipelineCoordinator.marginaliaModelPages([nil, nudged, set, skew, nil]) == [0, 3, 4])
+    }
+
+    @Test("Camera page: a solid block of glyph size level with a line, 0.14 in from the text, is a blot and stays out")
+    func cameraSolidGlyphSizedBlockStaysOut() throws {
+        var page = BinaryBitmap(width: 1400, height: 1800, initialBlack: false)
+        for y in stride(from: 300, through: 1476, by: 42) { glyphs(&page, x: 300, y: y, width: 800, height: 24, glyphWidth: 12, pitch: 18) }
+        let block = Rect2I(x: 1180, y: 510, width: 50, height: 100)
+        fill(&page, block)
+        let result = ContentBoxDetector(configuration: .init(cleanBordersFirst: false, strictMargins: true)).detect(in: page, dpi: 600)
+        #expect(!result.retainedClusters.contains { $0.exactBounds == block })
+    }
+
+    @Test("A lone sliver and a lone blot level with a line stay out; a stack of blots is no column of numbers")
+    func sliversAndBlotsStayOut() throws {
+        var page = textPage()
+        // One stroke 14 × 70 px (five times as tall as wide), and a solid blot 40 × 44 px, 0.2 in right of the text.
+        let sliver = Rect2I(x: textRight + 120, y: lineY(6) - 15, width: 14, height: 70)
+        let blot = Rect2I(x: textRight + 120, y: lineY(12), width: 40, height: 44)
+        // Three solid blots stacked 0.3 in apart, 0.8 in right of the text, in a paragraph break (level with no line).
+        var p2 = textPage(skipping: 20..<30)
+        let stack = (0..<3).map { Rect2I(x: textRight + 480, y: lineY(21) + 180 * $0, width: 40, height: 44) }
+        for rect in [sliver, blot] { fill(&page, rect) }
+        for rect in stack { fill(&p2, rect) }
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        #expect(!result.retainedClusters.contains { $0.exactBounds == sliver })
+        #expect(!result.retainedClusters.contains { $0.exactBounds == blot })
+        #expect(result.contentBox?.maxX == textRight)
+        let stacked = ContentBoxDetector().detect(in: p2, dpi: 600)
+        for rect in stack { #expect(!stacked.retainedClusters.contains { $0.exactBounds == rect }) }
+        // A one-digit numeral of the same height but 0.025 in wide and half inked is kept.
+        var p3 = textPage()
+        let one = Rect2I(x: textRight + 120, y: lineY(6) - 5, width: 16, height: 50)
+        fill(&p3, Rect2I(x: one.minX + 4, y: one.minY, width: 8, height: 50))
+        fill(&p3, Rect2I(x: one.minX, y: one.maxY - 6, width: 16, height: 6))
+        #expect(ContentBoxDetector().detect(in: p3, dpi: 600).retainedClusters.contains { $0.exactBounds == one })
+    }
+
     // MARK: - Reading and writing
 
     @Test("Results and clusters written before the new fields still decode")

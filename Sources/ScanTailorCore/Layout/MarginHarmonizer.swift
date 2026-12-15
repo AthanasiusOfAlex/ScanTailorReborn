@@ -220,6 +220,15 @@ public struct MarginHarmonizer: Sendable {
         /// The ``ownCanvasReason`` of a page whose box is wider or taller than the book's canvas.
         public static let boxLargerThanCanvas = "boxLargerThanCanvas"
 
+        /// The content box without the marginal print: the union of the retained cluster boxes that are not in
+        /// ``marginaliaBoxes`` (``sourceContentBox`` when there are none, or nothing else).
+        public var sourceContentBoxWithoutMarginalia: Rect2I? {
+            guard let marginal = marginaliaBoxes.map(Set.init), !marginal.isEmpty else { return sourceContentBox }
+            let body = retainedClusterBoxes.filter { !marginal.contains($0) }
+            guard let first = body.first else { return sourceContentBox }
+            return body.dropFirst().reduce(first) { $0.union($1) }
+        }
+
         /// Whether the page was classified as a dimensional outlier.
         public var isDimensionOutlier: Bool { proposedCanvasSize != nil }
 
@@ -303,7 +312,8 @@ public struct MarginHarmonizer: Sendable {
         if let explicitBox = configuration.targetContentBoxSize?.sizeInPixels(atDPI: referenceDPI) {
             return max(1, explicitBox.width)
         }
-        let rawBoxes = pages.compactMap(\.detection.contentBox).filter { !$0.isEmpty }
+        // The text width without the marginal print: side notes do not widen the book's block.
+        let rawBoxes = pages.compactMap(\.detection.contentBoxWithoutMarginalia).filter { !$0.isEmpty }
         let medianPageWidth = Self.percentileInt(pages.map(\.pageSize.width), p: 0.50) ?? first.pageSize.width
         let substantialWidths = rawBoxes.map(\.width).filter { $0 >= medianPageWidth * 35 / 100 }
         let widthSamplesForPrior = substantialWidths.isEmpty ? rawBoxes.map(\.width) : substantialWidths
