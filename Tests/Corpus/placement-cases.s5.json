@@ -1,0 +1,429 @@
+{
+ "version": 1,
+ "note": "Placement assertions of session 5 (rulings R8, R3, R4, R7 and finding 2.4), read from a run's manifest by scripts/corpus/check-placement.py. Inches on the output page. The R8 cases are the pages whose text a kept speck moved sideways in fix-s4b and fix-s4c and the pages with side notes on one side; the R3, R4 and R7 cases carry the position measured on the source scan.",
+ "cases": [
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "gury.1866",
+   "pages": [
+    14
+   ],
+   "why": "a blot 0.6 in right of the text moved it 0.41 in left"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "hofstadter.1970",
+   "pages": [
+    7,
+    11
+   ],
+   "why": "a strip of specks 0.7 in right of the text moved it 0.34 in left"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "keenan.1993",
+   "pages": [
+    7,
+    15
+   ],
+   "why": "page-edge crumbs in the box"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "vasquez.1631",
+   "pages": [
+    3,
+    9,
+    10,
+    11,
+    12
+   ],
+   "why": "one speck each, 0.03 to 0.22 in (p5 and p16 are desk-mask pages, session 6)"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "torrell.2015",
+   "pages": [
+    6
+   ],
+   "why": "edge crumbs: text 0.14 in from the left edge"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "simpson.1968",
+   "pages": [
+    12,
+    16
+   ],
+   "why": "thumb-index tabs"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "vasquez.1614",
+   "pages": [
+    1
+   ],
+   "why": "edge specks moved the text 0.17 in left"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "liguori.1905",
+   "pages": [
+    3,
+    4,
+    5,
+    16,
+    19,
+    20,
+    21,
+    24,
+    25,
+    26,
+    30
+   ],
+   "why": "side notes on one side: the text sat 0.27 in off centre"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "liguori.1905",
+   "pages": [
+    10,
+    11,
+    14,
+    15,
+    17,
+    22,
+    23,
+    31
+   ],
+   "why": "side notes on both sides stay centred"
+  },
+  {
+   "ruling": "R8",
+   "kind": "sameLeft",
+   "sample": "liguori.1905",
+   "pages": [
+    20,
+    24
+   ],
+   "tol": 0.06,
+   "why": "2.4: 0.54 and 1.06 in from the left edge"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "lugo.1893",
+   "pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "why": "the body columns jumped 0.35 in between facing pages"
+  },
+  {
+   "ruling": "R8",
+   "kind": "sameLeft",
+   "sample": "lugo.1893",
+   "pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "tol": 0.06
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "SLE.2",
+   "pages": [
+    10,
+    11
+   ],
+   "why": "2.4: the columns left of centre beside the Bekker references"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "timmermann.2015",
+   "pages": [
+    1,
+    2,
+    3,
+    4
+   ],
+   "tol": 0.06,
+   "why": "control: a download stamp in the margin does not move the text"
+  },
+  {
+   "ruling": "R8",
+   "kind": "centred",
+   "sample": "EN",
+   "pages": [
+    3,
+    4,
+    5,
+    6
+   ],
+   "why": "control: marginal line numbers"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "anscombe.1963",
+   "pages": [
+    6
+   ],
+   "inches": 0.82,
+   "tol": 0.1,
+   "why": "chapter opening INTENTION: the heading 0.57 in below the head of the full pages on the scan; it hung from the top"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "belmans.1979",
+   "pages": [
+    3
+   ],
+   "inches": 0.73,
+   "tol": 0.1,
+   "why": "article opening, 0.48 in below the head; its heading was taken for a running header"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "boyle.1978",
+   "pages": [
+    1
+   ],
+   "inches": 0.74,
+   "tol": 0.1,
+   "why": "article opening, 0.49 in below the head"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "liguori.1905",
+   "pages": [
+    2
+   ],
+   "inches": 3.13,
+   "tol": 0.1,
+   "why": "the end of the papal letter, sunk 2.88 in; its first line was taken for a running header"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "miranda.2014.01",
+   "pages": [
+    2
+   ],
+   "inches": 0.61,
+   "tol": 0.1,
+   "why": "chapter opening, 0.37 in below the head"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "miranda.2014.01",
+   "pages": [
+    28
+   ],
+   "inches": 0.61,
+   "tol": 0.1,
+   "why": "chapter opening, 0.36 in below the head"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "pilsner.2006",
+   "pages": [
+    6
+   ],
+   "inches": 0.84,
+   "tol": 0.1,
+   "why": "chapter opening, 0.59 in below the head, its footnote at the foot"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "vermeersch.1934",
+   "pages": [
+    1
+   ],
+   "inches": 0.92,
+   "tol": 0.1,
+   "why": "article opening, 0.67 in below the head, the footer in the foot margin"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "vermeersch.1934",
+   "pages": [
+    3
+   ],
+   "inches": 0.71,
+   "tol": 0.1,
+   "why": "article opening, 0.46 in below the head"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "vermeersch.1934",
+   "pages": [
+    19
+   ],
+   "inches": 0.98,
+   "tol": 0.1,
+   "why": "article opening, 0.73 in below the head; it sat on the frame bottom"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "EN",
+   "pages": [
+    2
+   ],
+   "inches": 1.71,
+   "tol": 0.1,
+   "why": "chapter opening sunk 1.47 in on the scan, its foot on the foot line: stays where it was within 0.1 in"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "SLE.2",
+   "pages": [
+    9
+   ],
+   "inches": 1.5,
+   "tol": 0.1,
+   "why": "lectio opening, 1.25 in below the head"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "SLE.2",
+   "pages": [
+    13
+   ],
+   "inches": 1.25,
+   "tol": 0.1,
+   "why": "lectio opening, 1.00 in below the head"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "SLE.2",
+   "pages": [
+    3
+   ],
+   "inches": 1.2,
+   "tol": 0.12,
+   "why": "lectio opening, 1.01 in below the head, a signature mark 0.25 in under the foot line"
+  },
+  {
+   "ruling": "R3",
+   "kind": "top",
+   "sample": "SLE.2",
+   "pages": [
+    4
+   ],
+   "inches": 1.17,
+   "tol": 0.12,
+   "why": "lectio opening, 0.96 in below the head, a signature mark under the foot line"
+  },
+  {
+   "ruling": "R4",
+   "kind": "top",
+   "sample": "long.2015",
+   "pages": [
+    1
+   ],
+   "inches": 0.77,
+   "tol": 0.1,
+   "why": "series page, 0.52 in below the head; it hung from the top"
+  },
+  {
+   "ruling": "R4",
+   "kind": "top",
+   "sample": "long.2015",
+   "pages": [
+    3
+   ],
+   "inches": 2.5,
+   "tol": 0.1,
+   "why": "copyright page, its foot on the foot line"
+  },
+  {
+   "ruling": "R4",
+   "kind": "top",
+   "sample": "donagan.1977",
+   "pages": [
+    1
+   ],
+   "inches": 0.28,
+   "tol": 0.08,
+   "why": "title page: the height of the scan"
+  },
+  {
+   "ruling": "R4",
+   "kind": "right",
+   "sample": "donagan.1977",
+   "pages": [
+    1
+   ],
+   "inches": 0.4,
+   "tol": 0.1,
+   "why": "title page set flush right in the book: it keeps its side"
+  },
+  {
+   "ruling": "R7",
+   "kind": "fitted",
+   "sample": "SLE.2",
+   "pages": [
+    2
+   ],
+   "why": "landscape table: a page fitted to it, the table centred (it was 11.01 x 8.14 in, 0.54 in right of centre)"
+  },
+  {
+   "ruling": "R7",
+   "kind": "pageSize",
+   "sample": "liguori.1905",
+   "why": "2.4: p1, 9, 13, 29 were 7.7 to 9.4 in wide beside 6.4 in (unsplit scans beside a blank half)"
+  },
+  {
+   "ruling": "2.4",
+   "kind": "centred",
+   "sample": "belmans.1979",
+   "pages": [
+    17,
+    19,
+    21,
+    23,
+    25,
+    27,
+    29
+   ],
+   "tol": 0.1,
+   "why": "right-hand pages: text on the left edge, about 1 in of white at the right"
+  }
+ ]
+}

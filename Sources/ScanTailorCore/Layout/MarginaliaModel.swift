@@ -41,10 +41,13 @@ extension ContentBoxDetector {
     /// line of the body rather than a running header (``bodyLineRows(of:block:scale:)``), and does not stand in the column of a run down the margin (a cluster
     /// of the page, retained or carried by a rejected candidate, that is ``isRunDownTheMargin(_:scale:)``, sharing
     /// half its width): for each, the gap from the text block's edge and its far end (gap plus width), in inches.
-    /// Items whose far end lies more than 1.0 in out (a contents column) are left out. A zone exists on a side when
-    /// the items stand on at least 3 pages: from the 5th percentile of their gaps to the 95th percentile of their far
-    /// ends, widened by 0.03 in. Vertical download stamps recur at a steady gap too, but they are runs, never
-    /// glyph-like, and the pieces in their columns are left out.
+    /// Items whose far end lies more than 1.0 in out (a contents column) are left out. Only a page whose text block is
+    /// at least 0.92 of the median text-block width of the pages that have one teaches: the labels and numbers
+    /// beside the narrow block of a cover, a title page, a contents page or an appendix are not side notes. A zone
+    /// exists on a side when the items stand on at least 3 pages (2 in a book of fewer than 5 pages with a text
+    /// block): from the 5th percentile of their gaps to the 95th percentile of their far ends, widened by 0.03 in.
+    /// Vertical download stamps recur at a steady gap too, but they are runs, never glyph-like, and the pieces in
+    /// their columns are left out.
     /// - Parameters:
     ///   - results: The pages' results, in their final coordinates (pages with a content box set by hand left out).
     ///   - dpi: Resolution of the coordinates.
@@ -52,8 +55,14 @@ extension ContentBoxDetector {
         let scale = Double(max(72, dpi)) / 600.0
         let inch = 600.0 * scale
         var items: [Bool: [(page: Int, gap: Double, far: Double)]] = [true: [], false: []]
+        // Only full-width pages teach (finding of session 5: anscombe.1963 learned a zone from its cover, title and
+        // contents pages, flannery.2001 from three appendix pages with a narrow block).
+        let blockWidths = results.compactMap(\.textBlockBox).filter { !$0.isEmpty }.map { Double($0.width) }
+        let minTeachingWidth = 0.92 * (percentile(blockWidths, 0.5) ?? 0)
+        let minPages = blockWidths.count < 5 ? 2 : 3
         for (page, result) in results.enumerated() {
-            guard let block = result.textBlockBox, !result.marginaliaBoxes.isEmpty else { continue }
+            guard let block = result.textBlockBox, !result.marginaliaBoxes.isEmpty,
+                  Double(block.width) >= minTeachingWidth else { continue }
             let runs = (result.retainedClusters + result.rejectedClusters.compactMap(\.cluster))
                 .filter { isRunDownTheMargin($0, scale: scale) }
             let bodyLines = bodyLineRows(of: result.retainedClusters.map(\.exactBounds), block: block, scale: scale)
@@ -80,7 +89,7 @@ extension ContentBoxDetector {
         }
         func zone(_ side: [(page: Int, gap: Double, far: Double)]) -> MarginaliaZone? {
             let pages = Set(side.map(\.page)).count
-            guard pages >= 3,
+            guard pages >= minPages,
                   let from = percentile(side.map(\.gap), 0.05),
                   let to = percentile(side.map(\.far), 0.95) else { return nil }
             return MarginaliaZone(fromInches: max(0, from - 0.03), toInches: to + 0.03, pageCount: pages)

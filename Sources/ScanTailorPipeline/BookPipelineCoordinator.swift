@@ -1979,7 +1979,8 @@ public struct BookPipelineCoordinator: Sendable {
             dimensionOutliers: dimensionResult.outlierPageIndices,
             outlierCanvasSizes: outlierCanvasSizes,
             minimumCanonicalPages: isManualOutlierList ? 1 : 3,
-            forcedTiers: forcedTiers
+            forcedTiers: forcedTiers,
+            marginaliaModel: marginaliaModel
         )
         if let manual = configuration.dimensionConsensusConfiguration.manualOutlierPages {
             dimensionResult.summary.ignoredManualPages = manual.filter { $0 >= pass1Pages.count }.sorted().map { $0 + 1 }
@@ -2014,6 +2015,7 @@ public struct BookPipelineCoordinator: Sendable {
         for (idx, p1) in pass1Pages.enumerated() {
             if let customOrigin = p1.manualOverride?.overrideDestinationOrigin {
                 overriddenPlans[idx].destinationOrigin = customOrigin
+                overriddenPlans[idx].marginalFitShiftPixels = nil
             }
             if let customBox = p1.manualOverride?.overrideContentBox {
                 overriddenPlans[idx].wasOutlierTrimmed = false

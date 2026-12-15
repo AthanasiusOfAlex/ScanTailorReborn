@@ -5,9 +5,13 @@ import ScanTailorContracts
 /// Establishes the book's canonical text frame, runs Pass 2 canonical-width outlier rejection to trim
 /// stray margin smudges, and positions each page according to the 3-tier policy.
 ///
-/// The frame is the largest clean body text block (header to footer, edge to edge); the canvas is that block
-/// plus the publication margins (by default 1/4 in top and bottom, 1/2 in left and right), not the
-/// scanned paper size. Every page is centered left to right:
+/// The frame is the largest clean body text block: left to right the columns of the body's lines
+/// (``ContentBoxDetector/DetectionResult/textBlockBox``, without the marginal print), top to bottom the content box
+/// (header to footer). The canvas is that block plus the publication margins (by default 1/4 in top and bottom,
+/// 1/2 in left and right), not the scanned paper size. In a book whose marginalia model learned a zone of side
+/// notes, each side margin is at least the zone's outer limit plus ``Configuration/marginaliaEdgeMarginInches``, the
+/// same on both sides (ruling R8): the text stays centred, and where notes stand on one side only the white space
+/// where they would stand on the other is kept. Every page is centered left to right:
 /// - **Tier 1 (`fullBody`)**: full text pages sit on the frame top, so running headers stay steady.
 /// - **Tier 2 (`edgeAnchoredPartial`)**: pages with a running header hang from the top however short;
 ///   chapter openings that reach the foot of the text block sit on the frame bottom; other full-width
@@ -15,6 +19,12 @@ import ScanTailorContracts
 /// - **Tier 3 (`standaloneFloating`)**: title pages, dedications, dividers and ornaments keep their
 ///   offset from the scan's text block, and stay centered if they were centered. A narrower headerless
 ///   opening that reaches the foot of the text block sits on the frame bottom, like a full-width one.
+///
+/// Left to right a page is placed by its text block when that block has the frame's width (marginal print hangs
+/// into the margins), and otherwise by its whole content box (or by its text block when the box is wider than the
+/// frame). Then the whole content box is fitted on the canvas, 0.05 in clear of its edges
+/// (``Configuration/marginalFitClearanceInches``): print is never cut, and a kept speck far out moves the text only
+/// by the least amount needed (``PageLayoutPlan/marginalFitShiftPixels``).
 public struct MarginHarmonizer: Sendable {
     /// Logical book page side for recto/verso margin symmetry.
     public enum PageSide: String, Sendable, Equatable, Codable {
@@ -82,6 +92,19 @@ public struct MarginHarmonizer: Sendable {
         /// Relative spread of the size cluster that sets the canonical frame (default 0.02): the frame takes the
         /// largest body box within the densest window of this width, so noisy boxes above it do not inflate it.
         public var canonicalFrameClusterFraction: Double
+        /// White space beyond the book's marginalia zone, in inches: in a book with a zone each side margin of the
+        /// canvas is at least the zone's outer limit plus this (ruling R8). Provisional; see
+        /// ``defaultMarginaliaEdgeMarginInches``.
+        public var marginaliaEdgeMarginInches: Double
+        /// Least white space between the content box and the canvas's side edges, in inches: a box that would come
+        /// closer (a kept speck far out) moves the page by the least amount that keeps it.
+        public var marginalFitClearanceInches: Double
+
+        /// The default of ``marginaliaEdgeMarginInches`` (0.25 in). Provisional: the user decides the number after
+        /// seeing samples.
+        public static let defaultMarginaliaEdgeMarginInches = 0.25
+        /// The default of ``marginalFitClearanceInches`` (0.05 in).
+        public static let defaultMarginalFitClearanceInches = 0.05
 
         public init(
             margins: PublicationMargins = .publicationDefault,
@@ -95,7 +118,9 @@ public struct MarginHarmonizer: Sendable {
             pass2OutlierWidthExcessFraction: Double = 0.10,
             canonicalDimensionOutlierToleranceFraction: Double = 0.25,
             canonicalDimensionIQROutlierMultiplier: Double = 1.5,
-            canonicalFrameClusterFraction: Double = 0.02
+            canonicalFrameClusterFraction: Double = 0.02,
+            marginaliaEdgeMarginInches: Double = Configuration.defaultMarginaliaEdgeMarginInches,
+            marginalFitClearanceInches: Double = Configuration.defaultMarginalFitClearanceInches
         ) {
             var m = margins
             if let h = canonicalHorizontalMarginAt600DPI {
@@ -116,6 +141,8 @@ public struct MarginHarmonizer: Sendable {
             self.canonicalDimensionOutlierToleranceFraction = min(max(0.05, canonicalDimensionOutlierToleranceFraction), 1.0)
             self.canonicalDimensionIQROutlierMultiplier = min(max(0.5, canonicalDimensionIQROutlierMultiplier), 5.0)
             self.canonicalFrameClusterFraction = min(max(0.0, canonicalFrameClusterFraction), 0.5)
+            self.marginaliaEdgeMarginInches = max(0, marginaliaEdgeMarginInches)
+            self.marginalFitClearanceInches = max(0, marginalFitClearanceInches)
         }
     }
 
@@ -202,6 +229,8 @@ public struct MarginHarmonizer: Sendable {
         /// none, for a box set by hand, and in plans written before the field existed).
         public var marginaliaBoxes: [Rect2I]?
         /// Target destination origin `(x, y)` on the canonical output canvas where `sourceContentBox.origin` is placed.
+        /// Left to right the page is placed by its text block or by its whole box (see ``MarginHarmonizer``); this
+        /// is still where the box's origin lands.
         public var destinationOrigin: Point2I
         /// Target canonical output canvas dimensions in pixels (at `dpi`, typically 600 DPI).
         public var canvasSize: Size2I
@@ -216,6 +245,12 @@ public struct MarginHarmonizer: Sendable {
         /// book's): ``boxLargerThanCanvas`` when its box did not fit the book's canvas. `nil` for a page on the
         /// book's canvas, for outliers, and for plans written before the field existed.
         public var ownCanvasReason: String?
+        /// How far the fit moved the page left to right, in pixels (negative: to the left), when the page was placed
+        /// by its text block and its content box (marginal print, or a speck kept beside the text) would otherwise
+        /// have come closer than ``Configuration/marginalFitClearanceInches`` to a side edge of the canvas, or past
+        /// it. `nil` when the fit moved nothing, for a page placed by its whole box, for a box set by hand, for a
+        /// dimensional outlier, for a box wider than the canvas, and in plans written before the field existed.
+        public var marginalFitShiftPixels: Int?
 
         /// The ``ownCanvasReason`` of a page whose box is wider or taller than the book's canvas.
         public static let boxLargerThanCanvas = "boxLargerThanCanvas"
@@ -249,9 +284,11 @@ public struct MarginHarmonizer: Sendable {
             canvasSize: Size2I,
             verticalAnchorEdge: VerticalAnchorEdge? = nil,
             proposedCanvasSize: Size2I? = nil,
-            ownCanvasReason: String? = nil
+            ownCanvasReason: String? = nil,
+            marginalFitShiftPixels: Int? = nil
         ) {
             self.ownCanvasReason = ownCanvasReason
+            self.marginalFitShiftPixels = marginalFitShiftPixels
             self.rejectedClusters = rejectedClusters
             self.hangingMarkBoxes = hangingMarkBoxes
             self.creaseJoinedPieceBoxes = creaseJoinedPieceBoxes
@@ -275,9 +312,10 @@ public struct MarginHarmonizer: Sendable {
     public struct BookLayoutModel: Sendable, Equatable, Codable {
         /// Uniform output canvas dimensions in pixels (at processing DPI, typically 600 DPI).
         public let canvasSize: Size2I
-        /// Canonical text frame for `.verso` (left) pages on the output canvas.
+        /// Canonical text frame for `.verso` (left) pages on the output canvas: left to right the text block without
+        /// its marginal print, so `minX` is the side margin; top to bottom the content box.
         public let versoCanonicalFrame: Rect2I
-        /// Canonical text frame for `.recto` (right) and `.single` pages on the output canvas.
+        /// Canonical text frame for `.recto` (right) and `.single` pages on the output canvas (as ``versoCanonicalFrame``).
         public let rectoCanonicalFrame: Rect2I
         /// Per-page layout plans in page order.
         public let pagePlans: [PageLayoutPlan]
@@ -335,6 +373,10 @@ public struct MarginHarmonizer: Sendable {
     /// - Parameter forcedTiers: Tiers an agent or user fixed for specific pages (Substep 6.3.1), keyed by page index.
     ///   A forced page is placed by its tier's rule whatever its measured size; automatic classification is skipped for it.
     ///
+    /// - Parameter marginaliaModel: The book's marginalia zones (``ContentBoxDetector/learnMarginalia(from:dpi:)``).
+    ///   With a zone, each side margin of an automatic canvas is at least the larger zone's outer limit plus
+    ///   ``Configuration/marginaliaEdgeMarginInches``; an explicit `targetPageSize` keeps its canvas and margins.
+    ///
     /// A page that is not an outlier and whose box is wider or taller than the canvas gets a canvas of its own
     /// (``PageLayoutPlan/ownCanvasReason``), so the box is never cut at the canvas edge; a forced tier does not stop
     /// it, since no tier can place such a box whole. An explicit `targetPageSize` keeps the shared canvas.
@@ -344,7 +386,8 @@ public struct MarginHarmonizer: Sendable {
         dimensionOutliers: Set<Int> = [],
         outlierCanvasSizes: [Int: Size2I] = [:],
         minimumCanonicalPages: Int = 3,
-        forcedTiers: [Int: PlacementTier] = [:]
+        forcedTiers: [Int: PlacementTier] = [:],
+        marginaliaModel: ContentBoxDetector.MarginaliaModel? = nil
     ) -> BookLayoutModel {
         guard !pages.isEmpty else {
             if configuration.targetPageSize == nil && configuration.targetContentBoxSize == nil {
@@ -382,13 +425,22 @@ public struct MarginHarmonizer: Sendable {
 
         let referenceDPI = max(72, pages[0].dpi)
         let (topMargin, bottomMargin) = configuration.margins.verticalMargins(dpi: referenceDPI)
-        let versoMargins = configuration.margins.horizontalMargins(for: .verso, dpi: referenceDPI)
-        let rectoMargins = configuration.margins.horizontalMargins(for: .recto, dpi: referenceDPI)
+        let explicitCanvasSize = configuration.targetPageSize?.sizeInPixels(atDPI: referenceDPI)
+        // Ruling R8: in a book with side notes each side margin holds the notes' zone and a little white beyond it,
+        // the same on both sides, so the text block stays centred whichever side the notes of a page stand on.
+        let zoneExtentInches = max(marginaliaModel?.left?.toInches ?? 0, marginaliaModel?.right?.toInches ?? 0)
+        let marginaliaSideMargin = zoneExtentInches > 0 && explicitCanvasSize == nil
+            ? Int(((zoneExtentInches + configuration.marginaliaEdgeMarginInches) * Double(referenceDPI)).rounded())
+            : 0
+        func sideMargins(_ side: PageSide) -> (left: Int, right: Int) {
+            let configured = configuration.margins.horizontalMargins(for: side, dpi: referenceDPI)
+            return (max(configured.left, marginaliaSideMargin), max(configured.right, marginaliaSideMargin))
+        }
+        let versoMargins = sideMargins(.verso)
+        let rectoMargins = sideMargins(.recto)
 
         let minHMargin = min(versoMargins.left + versoMargins.right, rectoMargins.left + rectoMargins.right)
         let minVMargin = topMargin + bottomMargin
-
-        let explicitCanvasSize = configuration.targetPageSize?.sizeInPixels(atDPI: referenceDPI)
         let explicitContentBoxSize = configuration.targetContentBoxSize?.sizeInPixels(atDPI: referenceDPI)
 
         // Step 1: Collect raw non-empty content widths and heights to estimate the 75th-percentile
@@ -420,21 +472,25 @@ public struct MarginHarmonizer: Sendable {
             outlierTrimFlags.append(trimmed)
         }
 
-        // Step 3: The canonical text block is the largest refined body box of the main size cluster (unless
-        // overridden via `targetContentBoxSize`), so the widest clean page touches the side margins and the tallest
-        // touches the top and bottom margins. IQR and median-deviation rejection keep title pages and foldouts out;
-        // the cluster keeps out boxes inflated by gutter shadows or scan-edge ink.
-        let refinedBoxes = pages.indices
+        // Step 3: The canonical text block is the largest refined body block of the main size cluster (unless
+        // overridden via `targetContentBoxSize`), so the widest clean text block touches the side margins and the
+        // tallest box touches the top and bottom margins. Widths are those of the text blocks (the columns of the
+        // body's lines, without marginal print: ``textColumns(of:box:)``), heights those of the content boxes.
+        // IQR and median-deviation rejection keep title pages and foldouts out; the cluster keeps out boxes inflated
+        // by gutter shadows or scan-edge ink.
+        let refinedBlocks = pages.indices
             .filter { !outlierSet.contains(pages[$0].pageIndex) }
-            .compactMap { refinedDetections[$0].contentBox }
-            .filter { !$0.isEmpty }
-        let bodyCandidateBoxes = refinedBoxes.filter { box in
-            box.width >= priorCanonicalWidth * 75 / 100
+            .compactMap { idx -> Rect2I? in
+                guard let box = refinedDetections[idx].contentBox, !box.isEmpty else { return nil }
+                return Self.textColumns(of: refinedDetections[idx], box: box)
+            }
+        let bodyCandidateBlocks = refinedBlocks.filter { block in
+            block.width >= priorCanonicalWidth * 75 / 100
         }
-        let referenceBoxes = bodyCandidateBoxes.isEmpty ? refinedBoxes : bodyCandidateBoxes
+        let referenceBlocks = bodyCandidateBlocks.isEmpty ? refinedBlocks : bodyCandidateBlocks
 
-        let candidateWidths = referenceBoxes.map(\.width)
-        let candidateHeights = referenceBoxes.map(\.height)
+        let candidateWidths = referenceBlocks.map(\.width)
+        let candidateHeights = referenceBlocks.map(\.height)
 
         let filteredWidths = Self.filterOutliersIQR(
             candidateWidths,
@@ -514,8 +570,9 @@ public struct MarginHarmonizer: Sendable {
             height: canonicalTextHeight
         )
 
-        // Step 4: Where the text block sits on the scans, per side: the median edges of the full-size body boxes.
-        // Partial and floating pages are placed relative to it, so binding offsets and uneven crops do not move them.
+        // Step 4: Where the text block sits on the scans, per side: the median edges of the full-size body blocks
+        // (left to right the text block, top to bottom the box). Partial and floating pages are placed relative to
+        // it, so binding offsets and uneven crops do not move them.
         func isFullSize(_ box: Rect2I) -> Bool {
             abs(Double(box.width - canonicalTextWidth)) / Double(canonicalTextWidth) <= configuration.fullWidthToleranceFraction
                 && abs(Double(box.height - canonicalTextHeight)) / Double(canonicalTextHeight) <= configuration.fullHeightToleranceFraction
@@ -529,8 +586,9 @@ public struct MarginHarmonizer: Sendable {
         }
         var fullSizeBoxesBySide: [PageSide: [Rect2I]] = [:]
         for (idx, page) in pages.enumerated() where !outlierSet.contains(page.pageIndex) {
-            if let box = refinedDetections[idx].contentBox, !box.isEmpty, isFullSize(box) {
-                fullSizeBoxesBySide[page.side, default: []].append(box)
+            if let box = refinedDetections[idx].contentBox, !box.isEmpty {
+                let block = Self.textColumns(of: refinedDetections[idx], box: box)
+                if isFullSize(block) { fullSizeBoxesBySide[page.side, default: []].append(block) }
             }
         }
         let pooledSourceFrame = medianFrame(fullSizeBoxesBySide.values.flatMap { $0 })
@@ -547,6 +605,7 @@ public struct MarginHarmonizer: Sendable {
         }
         let edgeAnchorTolerance = max(24, Int((Double(canonicalTextHeight) * 0.12).rounded()))
         let centeredTolerance = max(referenceDPI * 3 / 10, canonicalTextWidth * 8 / 100)
+        let clearance = Int((configuration.marginalFitClearanceInches * Double(referenceDPI)).rounded())
 
         // Step 5: Classify each page into Tier 1, Tier 2, or Tier 3 and compute its target origin. Every page is
         // centered left to right in its frame, except a floating page whose text sits off to one side.
@@ -577,7 +636,9 @@ public struct MarginHarmonizer: Sendable {
                 continue
             }
 
-            let widthRatioDiff = abs(Double(box.width - targetFrame.width)) / Double(max(1, targetFrame.width))
+            // Left to right the page is measured by its text block, top to bottom by its box.
+            let block = Self.textColumns(of: det, box: box)
+            let widthRatioDiff = abs(Double(block.width - targetFrame.width)) / Double(max(1, targetFrame.width))
             let heightRatioDiff = abs(Double(box.height - targetFrame.height)) / Double(max(1, targetFrame.height))
             let heightRatio = Double(box.height) / Double(max(1, targetFrame.height))
 
@@ -597,9 +658,11 @@ public struct MarginHarmonizer: Sendable {
             }()
 
             let source = sourceFrame(for: page)
-            let centeredX = Self.clampOrigin(
-                targetFrame.minX + (targetFrame.width - box.width) / 2, span: box.width, canvasSpan: canvasSize.width
-            )
+            // What is placed left to right: the text block when it has the frame's width (the marginal print hangs
+            // into the margins); otherwise the whole box, or the text block when the box is wider than the frame.
+            let tolerance = configuration.fullWidthToleranceFraction
+            let placed = matchesCanonicalWidth || Double(box.width) > Double(canonicalTextWidth) * (1 + tolerance) ? block : box
+            let centeredPlacedX = targetFrame.minX + (targetFrame.width - placed.width) / 2
             let topY = Self.clampOrigin(targetFrame.minY, span: box.height, canvasSpan: canvasSize.height)
             let naturalY = Self.clampOrigin(
                 targetFrame.minY + (box.minY - source.minY), span: box.height, canvasSpan: canvasSize.height
@@ -608,40 +671,40 @@ public struct MarginHarmonizer: Sendable {
             let bottomDistance = abs(box.maxY - source.maxY)
             let reachesFoot = bottomDistance <= topDistance && bottomDistance <= edgeAnchorTolerance
             let bottomY = Self.clampOrigin(targetFrame.maxY - box.height, span: box.height, canvasSpan: canvasSize.height)
-            let destOrigin: Point2I
+            let placedX: Int
+            let destY: Int
             var anchorEdge: VerticalAnchorEdge? = nil
 
             switch tier {
             case .fullBody:
                 // Tier 1 — full body page: centered, top on the frame top, so headers stay put across page turns.
-                destOrigin = Point2I(x: centeredX, y: topY)
+                placedX = centeredPlacedX
+                destY = topY
             case .edgeAnchoredPartial:
                 // Tier 2 — partial page. A header page hangs from the top; otherwise a block that reaches the foot of
                 // the text block (a chapter opening) sits on the frame bottom, and one that starts at its head (a
                 // chapter ending) hangs from the top. Anything else keeps its natural height.
+                placedX = centeredPlacedX
                 if hasHeader {
                     anchorEdge = .top
-                    destOrigin = Point2I(x: centeredX, y: topY)
+                    destY = topY
                 } else if reachesFoot {
                     anchorEdge = .bottom
-                    destOrigin = Point2I(x: centeredX, y: bottomY)
+                    destY = bottomY
                 } else if topDistance <= edgeAnchorTolerance {
                     anchorEdge = .top
-                    destOrigin = Point2I(x: centeredX, y: topY)
+                    destY = topY
                 } else {
                     anchorEdge = .natural
-                    destOrigin = Point2I(x: centeredX, y: naturalY)
+                    destY = naturalY
                 }
             case .standaloneFloating:
                 // Tier 3 — title pages, dedications, dividers, ornaments: keep the offset from the scan's text block.
                 // Text centered on the scan stays centered; text off to one side keeps its offset from the center.
-                let offsetFromCenter = (box.minX + box.width / 2) - (source.minX + source.width / 2)
-                let x = abs(offsetFromCenter) <= centeredTolerance
-                    ? centeredX
-                    : Self.clampOrigin(
-                        targetFrame.minX + targetFrame.width / 2 + offsetFromCenter - box.width / 2,
-                        span: box.width, canvasSpan: canvasSize.width
-                    )
+                let offsetFromCenter = (placed.minX + placed.width / 2) - (source.minX + source.width / 2)
+                placedX = abs(offsetFromCenter) <= centeredTolerance
+                    ? centeredPlacedX
+                    : targetFrame.minX + targetFrame.width / 2 + offsetFromCenter - placed.width / 2
                 // A headerless opening narrower than the text block (a lectio or section opening set in a narrower
                 // measure) that runs to its foot sits on the frame bottom, like a full-width chapter opening
                 // (Substep 7.1.2, fix 4). The test is stricter than Tier 2's: the block must end within 1/4 in of
@@ -651,8 +714,25 @@ public struct MarginHarmonizer: Sendable {
                     && bottomDistance <= referenceDPI / 4 && topDistance >= 2 * bottomDistance
                     && heightRatio >= configuration.minPartialHeightFraction && box.height < targetFrame.height
                 if opensAtFoot { anchorEdge = .bottom }
-                destOrigin = Point2I(x: x, y: opensAtFoot ? bottomY : naturalY)
+                destY = opensAtFoot ? bottomY : naturalY
             }
+
+            // The fit: the whole box lies on the canvas, `clearance` clear of its side edges, moved by the least
+            // amount that achieves it; a box too wide for the clearance but not for the canvas is centred on it. A
+            // box wider than the canvas starts at its left edge (and gets a canvas of its own below).
+            let boxX = placedX - (placed.minX - box.minX)
+            let fittedX: Int
+            if box.width <= canvasSize.width - 2 * clearance {
+                fittedX = min(max(boxX, clearance), canvasSize.width - clearance - box.width)
+            } else if box.width <= canvasSize.width {
+                fittedX = (canvasSize.width - box.width) / 2
+            } else {
+                fittedX = 0
+            }
+            let placedByBlock = placed.minX != box.minX || placed.maxX != box.maxX
+            var fitShift: Int? = placedByBlock && !isOutlier && fittedX != boxX && box.width <= canvasSize.width
+                ? fittedX - boxX : nil
+            let destOrigin = Point2I(x: fittedX, y: destY)
 
             // A box wider or taller than the book's canvas would be cut at its edge: the page gets a canvas of its
             // own, in each axis where the box does not fit the box plus the book's margins, with the box at the
@@ -666,6 +746,7 @@ public struct MarginHarmonizer: Sendable {
                 if box.width > canvasSize.width {
                     pageCanvas = Size2I(width: box.width + max(0, sideMargins.left) + max(0, sideMargins.right), height: pageCanvas.height)
                     placedOrigin = Point2I(x: max(0, sideMargins.left), y: placedOrigin.y)
+                    fitShift = nil
                 }
                 if box.height > canvasSize.height {
                     pageCanvas = Size2I(width: pageCanvas.width, height: box.height + max(0, topMargin) + max(0, bottomMargin))
@@ -692,7 +773,8 @@ public struct MarginHarmonizer: Sendable {
                     canvasSize: pageCanvas,
                     verticalAnchorEdge: anchorEdge,
                     proposedCanvasSize: isOutlier ? (outlierCanvasSizes[page.pageIndex] ?? page.pageSize) : nil,
-                    ownCanvasReason: ownCanvasReason
+                    ownCanvasReason: ownCanvasReason,
+                    marginalFitShiftPixels: fitShift
                 )
             )
         }
@@ -765,6 +847,16 @@ public struct MarginHarmonizer: Sendable {
         }
 
         return canvas
+    }
+
+    /// The page's text block left to right and its content box top to bottom: the x-range of
+    /// ``ContentBoxDetector/DetectionResult/textBlockBox`` clipped to `box`, or `box` when there is no text block
+    /// (a box set by hand, results written before it was recorded) or the clip is empty.
+    static func textColumns(of detection: ContentBoxDetector.DetectionResult, box: Rect2I) -> Rect2I {
+        guard let block = detection.textBlockBox else { return box }
+        let minX = max(box.minX, block.minX), maxX = min(box.maxX, block.maxX)
+        guard maxX > minX else { return box }
+        return Rect2I(minX: minX, minY: box.minY, maxX: maxX, maxY: box.maxY)
     }
 
     // MARK: - Statistical Helpers

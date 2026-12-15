@@ -22,6 +22,8 @@ extension ScanTailorCLI {
 
     /// Smallest ratio to the book's typical text block that makes a block suspicious.
     static let reviewOversizeRatio = 1.08
+    /// A fit shift (``MarginHarmonizer/PageLayoutPlan/marginalFitShiftPixels``) of at least this many inches is listed.
+    static let reviewFitShiftInches = 0.1
     /// A box this close to the top of the scan (inches) swallowed the scan's edge.
     static let reviewScanEdgeInches = 0.05
 
@@ -58,10 +60,12 @@ extension ScanTailorCLI {
 
     /// Pages that most likely need a person's (or an agent's) eye.
     ///
-    /// The box reasons: boxes far larger than the book's typical text block (gutter shadow, scan-edge ink, or print
-    /// wider than the block that the width trim kept), boxes that touch the scan's top edge, and boxes larger than the
-    /// book's page, which got a page of their own (`ownCanvasReason`; nothing is lost, so no loss kind). Headers
-    /// registration could not use are listed too.
+    /// The box reasons: text blocks far wider than the book's typical text block (widths are those of the text
+    /// blocks, so side notes do not make a page wide), boxes far taller than typical, boxes that touch the scan's top
+    /// edge, boxes larger than the book's page, which got a page of their own (`ownCanvasReason`; nothing is lost, so
+    /// no loss kind), and pages whose text the fit moved by 0.1 in or more so that marginal print outside the side
+    /// margin stays on the page (`marginalFitShiftPixels`; no loss kind). Headers registration could not use are
+    /// listed too.
     ///
     /// The loss guard lists pages that may have lost print, in ``PageReviewFinding/lossKinds``:
     /// - `desk`: the desk mask removed at least 55 % of the scan;
@@ -100,8 +104,17 @@ extension ScanTailorCLI {
             $0.dimension?.pdfPageSizePoints == nil && $0.layoutPlan.tier != .standaloneFloating
                 && ($0.layoutPlan.sourceContentBox.map { !$0.isEmpty } ?? false)
         }
-        // Box sizes without the marginal print: a page that keeps its side notes is not "wide" for them.
-        let typicalWidth = median(ordinary.compactMap { $0.layoutPlan.sourceContentBoxWithoutMarginalia.map { inches($0.width) } })
+        // Widths are the text block's (else the box without the marginal print): a page that keeps its side notes
+        // is not "wide" for them. Heights are the box's without the marginal print.
+        func textWidth(_ plan: MarginHarmonizer.PageLayoutPlan) -> Int? {
+            guard let box = plan.sourceContentBoxWithoutMarginalia else { return nil }
+            if let block = plan.textBlockBox, let full = plan.sourceContentBox {
+                let width = min(full.maxX, block.maxX) - max(full.minX, block.minX)
+                if width > 0 { return width }
+            }
+            return box.width
+        }
+        let typicalWidth = median(ordinary.compactMap { textWidth($0.layoutPlan).map(inches) })
         let typicalHeight = median(ordinary.compactMap { $0.layoutPlan.sourceContentBoxWithoutMarginalia.map { inches($0.height) } })
         let bookHasHeaders = (manifest.verticalRegistration?.headerPageCount ?? 0) >= 3
         let stamps = stampBoxes(manifest)
@@ -120,7 +133,7 @@ extension ScanTailorCLI {
 
             var boxProblem = false
             if let box = plan.sourceContentBoxWithoutMarginalia, !box.isEmpty, !hasManualBox {
-                let w = inches(box.width), h = inches(box.height)
+                let w = inches(textWidth(plan) ?? box.width), h = inches(box.height)
                 if let typicalWidth, w > reviewOversizeRatio * typicalWidth {
                     reasons.append("box \(f(w)) in wide (typical \(f(typicalWidth)))")
                     boxProblem = true
@@ -140,6 +153,12 @@ extension ScanTailorCLI {
                 func size(_ w: Int, _ h: Int) -> String { "\(f(inches(w))) x \(f(inches(h))) in" }
                 reasons.append("box larger than the book's page (\(size(box.width, box.height)) against \(size(book.width, book.height))): "
                     + "the page got a page of its own (\(size(plan.canvasSize.width, plan.canvasSize.height))); check that the box holds only print")
+                boxProblem = true
+            }
+            if let shift = plan.marginalFitShiftPixels, abs(inches(shift)) >= reviewFitShiftInches, !hasManualBox {
+                // Nothing is lost: the text moved off centre so that marginal print (or a speck kept beside the
+                // text) stays on the page.
+                reasons.append("marginal print outside the side margin moved the text \(f(abs(inches(shift)))) in to the \(shift < 0 ? "left" : "right")")
                 boxProblem = true
             }
             let loss = pageLoss(

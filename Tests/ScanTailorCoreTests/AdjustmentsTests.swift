@@ -388,6 +388,8 @@ struct AdjustmentsTests {
         var box = try #require(manifest.pages[3].layoutPlan.sourceContentBox)
         box = Rect2I(minX: box.minX - 200, minY: 2, maxX: box.maxX + 200, maxY: box.maxY)
         manifest.pages[3].layoutPlan.sourceContentBox = box
+        // The shadow fused with the lines, so the text block is as wide (the review measures the text block's width).
+        manifest.pages[3].layoutPlan.textBlockBox = box
         let findings = ScanTailorCLI.reviewFindings(manifest)
         let finding = try #require(findings.first, "\(findings)")
         #expect(findings.count == 1 && finding.page == 4 && finding.scan == "s4")

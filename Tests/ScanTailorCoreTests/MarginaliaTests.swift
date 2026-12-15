@@ -312,6 +312,35 @@ struct MarginaliaTests {
         #expect(ContentBoxDetector.learnMarginalia(from: pages, dpi: 600).isEmpty)
     }
 
+    @Test("Items beside a text block narrower than 0.92 of the book's median teach no zone (a contents page, a title page)")
+    func narrowBlocksTeachNoZone() {
+        // Three pages with a block of half the width, each with a note 0.07 in right of it; three full pages.
+        let narrowRight = 1500
+        let pages = (0..<6).map { k in
+            k < 3 ? modelPage(marginal: [note(x: narrowRight + 42, y: 900 + 100 * k)], right: narrowRight) : modelPage()
+        }
+        #expect(ContentBoxDetector.learnMarginalia(from: pages, dpi: 600).isEmpty)
+        // A block at 0.93 of the median teaches.
+        let nearlyFull = 600 + (modelRight - 600) * 93 / 100
+        let near = (0..<6).map { k in
+            k < 3 ? modelPage(marginal: [note(x: nearlyFull + 42, y: 900 + 100 * k)], right: nearlyFull) : modelPage()
+        }
+        #expect(ContentBoxDetector.learnMarginalia(from: near, dpi: 600).right?.pageCount == 3)
+    }
+
+    @Test("In a book of fewer than five pages with a text block, side notes on two pages teach a zone")
+    func shortBookTeachesFromTwoPages() throws {
+        let two = (0..<2).map { k in modelPage(marginal: [note(x: modelRight + 42, y: 900 + 100 * k)]) }
+        let zone = try #require(ContentBoxDetector.learnMarginalia(from: two, dpi: 600).right)
+        #expect(zone.pageCount == 2)
+        #expect(abs(zone.toInches - 0.55) < 0.005)
+        // Four pages, two with notes: a zone; one page with notes: none.
+        let four = (0..<4).map { k in k < 2 ? modelPage(marginal: [note(x: modelRight + 42, y: 900)]) : modelPage() }
+        #expect(ContentBoxDetector.learnMarginalia(from: four, dpi: 600).right?.pageCount == 2)
+        let one = (0..<4).map { k in k < 1 ? modelPage(marginal: [note(x: modelRight + 42, y: 900)]) : modelPage() }
+        #expect(ContentBoxDetector.learnMarginalia(from: one, dpi: 600).isEmpty)
+    }
+
     // MARK: - What the wider boxes must not change
 
     @Test("The box without the marginal print is the union of the other retained clusters")
@@ -483,14 +512,15 @@ struct MarginaliaTests {
     /// Right end of the lines of ``modelPage(marginal:rejected:)``.
     let modelRight = 2400
 
-    /// A stored result (no bitmap) of a page with lines from x = 600 to 2400, 70 px apart, with a paragraph break in
+    /// A stored result (no bitmap) of a page with lines from x = 600 to `right` (default 2400), 70 px apart, with a paragraph break in
     /// place of lines 12 to 15, its text block recorded; `marginal` clusters are retained and listed as marginalia, `rejected` are rejected.
     func modelPage(
-        marginal: [ContentBoxDetector.Cluster] = [], rejected: [ContentBoxDetector.RejectedCluster] = []
+        marginal: [ContentBoxDetector.Cluster] = [], rejected: [ContentBoxDetector.RejectedCluster] = [], right: Int? = nil
     ) -> ContentBoxDetector.DetectionResult {
+        let right = right ?? modelRight
         let lines = (0..<30).filter { !(12..<16).contains($0) }.map { i in
             ContentBoxDetector.Cluster(
-                exactBounds: Rect2I(x: 600, y: lineY(i), width: modelRight - 600, height: 40), foregroundPixels: 90 * 560,
+                exactBounds: Rect2I(x: 600, y: lineY(i), width: right - 600, height: 40), foregroundPixels: 90 * 560,
                 largestComponentPixels: 560, pieceCount: 90, pieceHeight: 40, pieceWidth: 14)
         }
         let body = lines.dropFirst().reduce(lines[0].exactBounds) { $0.union($1.exactBounds) }
