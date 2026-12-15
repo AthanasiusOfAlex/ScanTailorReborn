@@ -1082,3 +1082,106 @@ differed by a few tokens in one rerun: Vision's OCR is not fully repeatable.
 11. **Leftovers:** the worktree `.claude/worktrees/agent-aadf0aaafd4c2102e` and the branch `feature/jbig2`; the
     run folders `fix-s4`, `fix-s4-dev`, `jbig2-dev`, `jbig2-accept` under `<lib>/runs/` (`fix-s4b`, or `fix-s4c`
     once it exists, is the state after session 4).
+
+### Session 5 (2026-12-15): the page follows its text block; openings keep their sinkage; fitted outlier pages
+
+**State saved at 18:10 with the work still running; the end of this entry says what was finished.**
+
+**Commits on `fix/v110-findings`, in order, nothing pushed:** `55d2e72` (corpus: the loss check finds a target
+again where the cleaned page moved), `4335bf9` (R8: the page is centred and framed on its text block), and the
+commits named at the end of this entry.
+
+**The stale targets** (Opus 5.5 · high). The check relocates a target whose cleaned ink moved: within 240 px, by
+its shape and 48 px of the page around it, a vertical shear allowed, an ambiguous match refused. On `fix-s4c` the
+12 stale entries pass (pilsner.2006 p3 30 of 30 numbers, moved 189 to 208 px; p4, p15, p16; flannery.2001 p1;
+long.2015 p4; C1 on simpson.1968); v110 and `fix-s4b` give the results they gave. Entry 104 (vermeersch.1932 p3,
+B3, session 9) stays stale: its two targets are a paper-corner wedge and a mark that changed shape; its claim box
+must be redrawn. The ring-3 check takes about 60 s instead of 5.
+
+**Calibration on the `fix-s4c` manifests before any Swift** (scripts and the spec in `<lib>/runs/fix/adhoc/s5/`:
+`sim_r8.py`, `sim_v2.py`, `jitter.py`, `SPEC-R3-R4-R7-R1.md`):
+
+- `textBlockBox` is not the body on every page: on a contents page the number column is "marginal print" 3 in
+  away (pilsner.2006 p3), so centring every page on its text block would push the numbers off the page. A page
+  is centred on its text block only when the block has the full width; a narrower block is placed with its whole
+  box as before.
+- The zones of session 4 were partly false: anscombe.1963 learned one from its cover, title and contents pages,
+  flannery.2001 from three appendix pages. A page teaches only when its text block has the full width.
+- Vertical download stamps (timmermann.2015, boyle.1978) are marginal print on every other page; they made the
+  old frame 0.4 to 0.5 in wider and the text jump 0.245 in between pages. They do not size the margins.
+- Print far from the text exists by design in the probes (edge-shadow: notes 1.0 to 1.27 in out), so **a lone
+  marginal item outside the zones is kept, never dropped**: the text block is centred, the item is drawn where
+  it falls, and only if it does not fit the margin the page moves by the least amount, which is recorded and
+  listed (open point 2 of session 4, decided).
+- Vertical: on flatbed books the head of the text block varies by at most 0.12 in from scan to scan (the 80th
+  percentile is 0.01 to 0.16 in), on camera books by inches (pellegrino.1988 3.1 in, torrell.2015 1.3 in). The
+  drop of an opening on its scan against the median head of the full pages reproduces the sinkage of the ruling
+  cases; EN p2 already matched its scan (the reference differs from the book).
+
+**R8 as built** (`4335bf9`; Opus 5.5 · high from the arbiter's spec, test first; the user saw lugo.1893 and
+liguori.1905 before and after and fixed the edge margin at 0.25 in):
+
+- The canonical frame is the text block. A full-width text block is centred in it; marginal print hangs into
+  the margins. A narrower block (title, contents, short lines) is placed with its whole box when that fits the
+  frame.
+- Side margins: max(the configured margin, the larger zone's far end + 0.25 in), the same on both sides.
+  liguori.1905: page 6.54 in wide (was 6.43), text 0.83 to 0.88 in from each edge on every page (was 0.52 to
+  1.11); lugo.1893: 6.21 in (was 6.53), text 0.72 to 0.76 in (was 0.65 to 1.09).
+- Fit: the whole box stays 0.05 in inside the canvas; the shift is in the plan (`marginalFitShiftPixels`) and
+  "Pages to check" lists it from 0.1 in (gury.1866 p14 0.18 in, was 0.35; hofstadter.1970 p7 0.32, p11 0.30;
+  keenan.1993 p7 0.13; vasquez.1631 p4 0.21; cajetan p2 0.24).
+- "Pages to check": typical and the page's width are the text block's; the false "box wide" of liguori.1905 p9,
+  10, 11, 14, 29, 31 is gone.
+- Canvas widths, `fix-s4c` to the dev run: timmermann.2015 5.56 to 5.07, EN 4.88 to 4.69, SLE.2 6.90 to 6.69,
+  long.2015 5.70 to 5.41, keenan.1993 5.72 to 5.55, cajetan 8.76 to 8.06, anscombe.1963 5.91 to 5.84; the others
+  within 0.03 in.
+- **Known and left:** cajetan-ii-ii-64-7 p2 (a control) gets a true line: its text block takes in the left notes
+  (the lines are fused into one cluster), no zone can be learned in two pages, and the right notes push the page
+  0.24 in (before: 0.35 in off centre and not listed). vasquez.1631 has no zone any more (it was taught by the
+  fragments of desk-masked pages); p4, the one full page with wide notes, is fitted by a shift. The stamp of
+  timmermann.2015 stands 0.05 in from the page edge.
+
+**R3, R4 as built** (rule V of the spec):
+
+- `snap` = the 80th percentile of the head's jitter over the full pages, at least 0.08 in; when it exceeds the
+  old tolerance (12 % of the frame height) the scans share no frame and every vertical rule is as before
+  (pellegrino.1988, torrell.2015, simpson.1968).
+- A running header counts only within max(0.25 in, 2 × snap) of the head (liguori.1905 p2, sunk 2.9 in, and
+  belmans.1979 p3 had their first line taken for one).
+- A tier 1 page keeps the top unless it is dropped by more than max(0.25 in, 2 × snap) and stands nearer the
+  foot; then, and for tiers 2 and 3: top within snap; foot on the median foot line within snap; else the drop
+  it has on the scan (kept 0.1 in from the canvas edge). Registration preserves these pages.
+- The manifest records `versoSourceFrame`, `rectoSourceFrame`, `placementSnapPixels`; a plan records
+  `runningHeaderRefused`.
+- On the dev runs the cases match the scans: anscombe.1963 p6 0.82 in from the top (was 0.25), belmans.1979 p3
+  0.73, boyle.1978 p1 0.74, liguori.1905 p2 3.11, miranda.2014.01 p2 0.61, pilsner.2006 p6 0.84,
+  vermeersch.1934 p1 0.92, p3 0.71, p19 0.96, long.2015 p1 0.77, p3 2.49, SLE.2 p3 1.17, p4 1.16, p9 1.50, p13
+  1.25, EN p2 1.72; donagan.1977 p1 keeps its side (0.39 in from the right: the title page is set flush right
+  in the book, the reference centred it).
+
+**R7 as built:** an outlier whose content fits the book's page is laid out on the book's page (liguori.1905 p1,
+9, 13, 29: one page size now; small covers and slips: pilsner.2006 p1, donagan.1977 p16, singer.1994 p1, p16,
+anscombe.1963 p16); otherwise the page is fitted to the box plus the margins (SLE.2 p2 9.22 × 6.49 in, the table
+centred; it was 11.01 × 8.14, 0.54 in right of centre), not below two thirds of the book's page in either axis
+(long.2015 p23, p31 are fore-edge strips). Manual `pageSize`, origin and offset keep the scan-size canvas.
+
+**R1:** one test pins 0.5 in at the sides and 0.25 in at head and foot.
+
+**The assertion tool:** `scripts/corpus/check-placement.py` (`table`, `check`) reads a run's manifests;
+`Tests/Corpus/placement-cases.s5.json` holds 37 cases (R8 15, R3 15, R4 4, R7 2, 2.4 1). On `fix-s4c` 13 of the
+15 R8 cases fail.
+
+**After the save (18:45):** `ccfd59c` holds R3, R4, R7 and R1 in one commit (the three touch the same
+functions). Rings 1 to 3 run as `fix-s5` on `ccfd59c`. The documents are synced by a Sonnet 5.5 · medium agent
+(PIPELINE §8, §12 to §14, README, skill and mirrors, CHANGELOG §10, DEVELOPMENT), not yet committed. The
+independent review of `55d2e72..ccfd59c` (Opus 5.5 · high, read-only) found no silent loss and five points,
+given to the implementer (it builds only after the ring): (1) R7a puts a tall outlier on the book's page when its
+box passes the frame test but not the canvas, and cuts its foot (listed as `overflow`); (2) "box wide" measured
+only the text block and no longer caught a box widened by junk beside the text (a test had been bent to hide
+it); (3) the fit ignored hanging marks; (4) a manual `offset` left the fit shift set; (5) stale doc comments and
+help text. Two plausible points are left and recorded: a book without marginal print whose folio or ragged edge
+stands outside the column gets a narrower frame (by design: long.2015 5.70 to 5.41 in, the folio hangs into the
+margin; the page reviewers look at it); a real header page displaced by more than 0.25 in on the glass and
+shorter than a full page is placed where its scan has it and not registered (tier 1 pages are not affected).
+**Next:** the fixes, then rings 1 to 3 again as `fix-s5b`, the diagnosis of failing checks, the page reviewers
+(brief: `<lib>/runs/fix/sheets/s5/EYE-BRIEF.md`; point it at `fix-s5b`), the closure table, RESUME.md.
