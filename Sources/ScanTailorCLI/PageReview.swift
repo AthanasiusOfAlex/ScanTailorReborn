@@ -14,7 +14,7 @@ extension ScanTailorCLI {
         /// An adjustments-file entry for `pages` that fixes the box; edit the numbers after looking at the page.
         public var suggestion: String?
         /// What the page may have lost, in this order: `desk`, `blank`, `outside`, `trim`, `erased`, `gutter`,
-        /// `overflow`, `flush`, `hang` (empty when the loss guard found nothing).
+        /// `crease`, `overflow`, `flush`, `hang` (empty when the loss guard found nothing).
         public var lossKinds: [String] = []
 
         enum CodingKeys: String, CodingKey { case page, scan, reasons, suggestion, lossKinds }
@@ -44,6 +44,8 @@ extension ScanTailorCLI {
         static let gutterMaxHeight = 2.5
         /// This many gutter fragments level with the box mean the cut went through the text.
         static let gutterCount = 3
+        /// This many pieces of print freed from a crease, level with the box, mean letters were joined to it.
+        static let creaseCount = 3
         /// A box past the canvas by more than this (inches) overflows it.
         static let overflowInches = 0.01
         /// A margin of at most this many pixels is flush with the page edge.
@@ -70,6 +72,8 @@ extension ScanTailorCLI {
     ///   is drawn, also under the rectangle of an erased cluster, and never counts);
     /// - `gutter`: at least three clusters of text-line height stand in the gutter strip, level with the box and not
     ///   wholly inside it;
+    /// - `crease`: at least three pieces of print were joined to the crease at the cut and freed when only its spine
+    ///   was erased (`creaseJoinedPieceBoxes`), level with the box: the letters beside the crease may be shaved;
     /// - `overflow`: the box runs past an edge of the canvas;
     /// - `flush`: the box touches an edge of the canvas;
     /// - `hang`: a mark at a line end is drawn past the canvas.
@@ -423,6 +427,15 @@ extension ScanTailorCLI {
             let side = left > gutter.count - left ? "left" : "right"
             loss.reasons.append("\(gutter.count) pieces of ink the height of a text line left out of the box in the gutter strip, at its \(side) edge; "
                 + "line ends or line starts may be missing")
+        }
+        // Letters joined to the crease stay, but what of them lay under its spine is erased with it.
+        let creaseJoined = manual ? [] : (plan.creaseJoinedPieceBoxes ?? []).filter { $0.maxY > box.minY && $0.minY < box.maxY }
+        if creaseJoined.count >= LossGuard.creaseCount {
+            loss.kinds.append("crease")
+            let left = creaseJoined.filter(isLeft).count
+            let side = left > creaseJoined.count - left ? "left" : "right"
+            loss.reasons.append("\(creaseJoined.count) pieces of print were joined to the crease at the gutter, at the \(side) edge of the box; "
+                + "the letters beside it may be shaved")
         }
 
         // Margins on the canvas, in the order the messages name them.

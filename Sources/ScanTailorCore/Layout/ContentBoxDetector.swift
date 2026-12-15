@@ -96,8 +96,9 @@ public struct ContentBoxDetector: Sendable {
         /// A cluster larger than a speck that lies wholly inside the strip along the cut of a split scan (4 % of the
         /// width) and does not fuse with the text: the dots of a gutter shadow, or a short line standing there.
         case gutterStrip
-        /// The crease of the spine at the cut of a split scan: a component of the strip taller than 0.3 in, or a
-        /// tall, thin sliver hugging the strip. Erased by its own pixels before clustering.
+        /// The crease of the spine at the cut of a split scan: a component of the strip taller than 0.3 in (where
+        /// letters are joined to it, only its spine, one box per stretch of about 0.5 in), or a tall, thin sliver
+        /// hugging the strip. Erased by its own pixels before clustering.
         case creaseSliver
         /// Thin line art on a camera page (the paper's rim, outline curves of the page stack).
         case lineArt
@@ -188,6 +189,12 @@ public struct ContentBoxDetector: Sendable {
         /// Marks at a line end that lie outside the content box (hanging punctuation, a stop after a footnote
         /// figure): they are drawn where they stand and do not set the box. In no other list.
         public let hangingMarks: [Rect2I]
+        /// Pieces of glyph size (0.04 to 0.3 in tall) that were joined to a crease in the strip at the cut, were
+        /// freed when only the crease's spine was erased, and lie inside a retained cluster: letters that touched
+        /// the crease or its shadow and fused with their line. The part of a letter that lay under the spine is
+        /// lost, so the page review warns when there are several (loss kind `crease`). Freed pieces that join no
+        /// retained cluster (slivers of a shadow flank) are judged like any cluster of the strip and not listed.
+        public let creaseJoinedPieces: [Rect2I]
         /// Detection confidence in `[0, 1]`.
         public let confidence: Double
 
@@ -197,6 +204,7 @@ public struct ContentBoxDetector: Sendable {
             retainedClusters: [Cluster],
             rejectedClusters: [RejectedCluster],
             hangingMarks: [Rect2I] = [],
+            creaseJoinedPieces: [Rect2I] = [],
             confidence: Double
         ) {
             self.contentBox = contentBox
@@ -204,6 +212,7 @@ public struct ContentBoxDetector: Sendable {
             self.retainedClusters = retainedClusters
             self.rejectedClusters = rejectedClusters
             self.hangingMarks = hangingMarks
+            self.creaseJoinedPieces = creaseJoinedPieces
             self.confidence = min(max(0.0, confidence), 1.0)
         }
 
@@ -225,7 +234,7 @@ public struct ContentBoxDetector: Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case contentBox, mainBodyBox, retainedClusters, rejectedBoxes, rejectedClusters, hangingMarks, confidence
+            case contentBox, mainBodyBox, retainedClusters, rejectedBoxes, rejectedClusters, hangingMarks, creaseJoinedPieces, confidence
         }
 
         /// Reads results written before reasons existed: their `rejectedBoxes` become clusters without a reason.
@@ -239,6 +248,7 @@ public struct ContentBoxDetector: Sendable {
                 rejectedClusters: try container.decodeIfPresent([RejectedCluster].self, forKey: .rejectedClusters)
                     ?? boxes.map { RejectedCluster(box: $0, reason: .unspecified) },
                 hangingMarks: try container.decodeIfPresent([Rect2I].self, forKey: .hangingMarks) ?? [],
+                creaseJoinedPieces: try container.decodeIfPresent([Rect2I].self, forKey: .creaseJoinedPieces) ?? [],
                 confidence: try container.decode(Double.self, forKey: .confidence)
             )
         }
@@ -252,6 +262,7 @@ public struct ContentBoxDetector: Sendable {
             try container.encode(rejectedBoxes, forKey: .rejectedBoxes)
             try container.encode(rejectedClusters, forKey: .rejectedClusters)
             if !hangingMarks.isEmpty { try container.encode(hangingMarks, forKey: .hangingMarks) }
+            if !creaseJoinedPieces.isEmpty { try container.encode(creaseJoinedPieces, forKey: .creaseJoinedPieces) }
             try container.encode(confidence, forKey: .confidence)
         }
 
@@ -300,6 +311,35 @@ public struct ContentBoxDetector: Sendable {
         dpi: Int = 600,
         splitSide: PageSide = .single
     ) -> DetectionResult {
+        // A crease whose spine alone was erased must have freed print: a piece that fused with a retained cluster.
+        // Where it freed only slivers of its shadow, the page is detected again with that crease erased whole, as
+        // before, so its crumbs are neither drawn nor judged.
+        var spines: [SpineUse] = []
+        let first = detect(in: bitmap, dpi: dpi, splitSide: splitSide, spineFor: { _ in true }, spines: &spines)
+        let joined = Set(spines.filter { use in
+            use.keptPieces.contains { piece in first.retainedClusters.contains { $0.exactBounds.intersection(piece) == piece } }
+        }.map(\.component))
+        guard joined.count < spines.count else { return first }
+        var again: [SpineUse] = []
+        return detect(in: bitmap, dpi: dpi, splitSide: splitSide, spineFor: { joined.contains($0) }, spines: &again)
+    }
+
+    /// A crease component of the strip whose spine alone was erased, and the pieces it left on the page that are
+    /// 0.04 in tall or larger than a speck (page coordinates).
+    struct SpineUse {
+        var component: Rect2I
+        var keptPieces: [Rect2I]
+    }
+
+    /// Pass 1 with the spine rule applied only to the crease components (by their box) that `spineFor` accepts;
+    /// the others are erased whole. Each component whose spine alone was erased is added to `spines`.
+    private func detect(
+        in bitmap: borrowing BinaryBitmap,
+        dpi: Int,
+        splitSide: PageSide,
+        spineFor: (Rect2I) -> Bool,
+        spines: inout [SpineUse]
+    ) -> DetectionResult {
         let width = bitmap.width
         let height = bitmap.height
         guard width > 4 && height > 4 else {
@@ -338,6 +378,8 @@ public struct ContentBoxDetector: Sendable {
 
         var cleaned = initialCleaned
         var splitEdgeRejected: [RejectedCluster] = []
+        // Pieces of glyph size freed from a crease whose spine alone was erased.
+        var creaseJoined: [Rect2I] = []
         // Whether a box lies wholly inside the strip at the cut.
         let inSplitStrip: (Rect2I) -> Bool = { box in
             switch splitSide {
@@ -367,6 +409,19 @@ public struct ContentBoxDetector: Sendable {
                 for piece in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: stripCrop, connectivity: .eight)
                 where piece.component.boundingBox.height > minCreaseHeight {
                     let box = piece.component.boundingBox.offsetBy(dx: stripRect.minX, dy: stripRect.minY)
+                    // Letters that touch the crease or its shadow are part of its component. Where they are, only
+                    // the crease's spine is erased and the letters stay (session 3, open point 1).
+                    if spineFor(box), let spine = Self.creaseSpine(of: piece.mask, scale: scale, minCreaseHeight: minCreaseHeight) {
+                        spines.append(SpineUse(component: box, keptPieces: spine.keptPieces.map { $0.offsetBy(dx: box.minX, dy: box.minY) }))
+                        for y in 0..<box.height {
+                            for x in 0..<box.width where spine.erased[x, y] { cleaned[box.minX + x, box.minY + y] = false }
+                        }
+                        splitEdgeRejected += spine.boxes.map {
+                            RejectedCluster(box: $0.offsetBy(dx: box.minX, dy: box.minY), reason: .creaseSliver)
+                        }
+                        creaseJoined += spine.freedGlyphs.map { $0.offsetBy(dx: box.minX, dy: box.minY) }
+                        continue
+                    }
                     for y in 0..<box.height {
                         for x in 0..<box.width where piece.mask[x, y] { cleaned[box.minX + x, box.minY + y] = false }
                     }
@@ -875,6 +930,9 @@ public struct ContentBoxDetector: Sendable {
         }
         if !hangingMarks.isEmpty { rejected.removeAll { hangingMarks.contains($0.box) } }
 
+        // Pieces freed from a crease count as print joined to it only where they fused with a retained cluster.
+        let joinedPrint = creaseJoined.filter { piece in retainedAll.contains { $0.exactBounds.intersection(piece) == piece } }
+
         // Line art removed outside the content box is reported as rejected (rules removed inside it are not noise).
         for box in lineArt {
             let inside = box.intersection(finalContentBox).map { $0.width * $0.height } ?? 0
@@ -898,6 +956,7 @@ public struct ContentBoxDetector: Sendable {
             retainedClusters: retainedAll,
             rejectedClusters: rejected,
             hangingMarks: hangingMarks,
+            creaseJoinedPieces: joinedPrint,
             confidence: confidence
         )
     }
@@ -942,6 +1001,179 @@ public struct ContentBoxDetector: Sendable {
                 && centerY >= line.minY && centerY < line.maxY
                 && max(line.minX - box.maxX, box.minX - line.maxX) <= maxGap
         }
+    }
+
+    /// What erasing the spine of a crease leaves, in the frame of the crease component's mask.
+    struct CreaseSpine {
+        /// The pixels to erase: the spine, the crumbs of its edge and the pieces still taller than a crease.
+        var erased: BinaryBitmap
+        /// The boxes recorded as ``RejectionReason/creaseSliver``: one per stretch of the spine (about 0.5 in of
+        /// height, so a tilted spine gives narrow boxes), and one per piece still taller than a crease.
+        var boxes: [Rect2I]
+        /// The pieces left on the page that have the height of a glyph (0.04 to 0.3 in).
+        var freedGlyphs: [Rect2I]
+        /// The pieces left on the page that are 0.04 in tall or larger than a speck.
+        var keptPieces: [Rect2I]
+    }
+
+    /// The spine of a crease component of the strip at the cut, when letters are joined to it (`nil` when the
+    /// component is to be erased whole, as before).
+    ///
+    /// The spine is the running centre `c(y)` of the crease: in each row the column where the mask's column counts
+    /// over ±0.15 in of rows peak (the middle of the plateau within 80 % of the peak), smoothed by a running median
+    /// over ±0.05 in so it follows a tilted or bowed crease and does not jump to a letter. Its running width `w(y)` is
+    /// the lower quartile, over ±0.15 in of rows, of the widths of the mask's runs that hold `c(y)`, so the rows
+    /// widened by a joined letter do not count. The pixels within `w(y)/2` plus 0.004 in of `c(y)` are erased.
+    ///
+    /// What is left falls into pieces. A piece taller than `minCreaseHeight` (a second crease line, a shadow flank)
+    /// is erased. A piece that reaches no farther past the erased band than the larger of 0.01 in and `w(y)/2` is a
+    /// crumb of the crease's ragged edge and is erased with the spine. Every other piece stays on the page, to be
+    /// clustered with it.
+    ///
+    /// The component is erased whole when it has no spine to speak of (`w(y)` is at least half the component's
+    /// width in at least half its rows: a shadow band or a blob), or when no piece stays that is 0.04 in tall or
+    /// larger than a speck (0.06 in): then nothing is joined to the crease, and the result is the same as before.
+    /// ``detect(in:dpi:splitSide:)`` also erases it whole when none of those pieces fuses with a retained cluster.
+    /// - Parameters:
+    ///   - mask: The component's own pixels, cropped to its box.
+    ///   - scale: The page's resolution divided by 600 dpi.
+    ///   - minCreaseHeight: A piece taller than this is a crease, never a glyph.
+    static func creaseSpine(of mask: borrowing BinaryBitmap, scale: Double, minCreaseHeight: Int) -> CreaseSpine? {
+        let width = mask.width
+        let height = mask.height
+        guard width > 2, height > 2 else { return nil }
+        let window = max(2, Int((90.0 * scale).rounded()))
+        let medianWindow = max(1, Int((30.0 * scale).rounded()))
+        let pad = max(1, Int((2.4 * scale).rounded(.up)))
+        let crumbReach = max(2, Int((6.0 * scale).rounded()))
+        let minSpeckSpan = max(4, Int((36.0 * scale).rounded()))
+        let minGlyphHeight = max(2, Int((24.0 * scale).rounded()))
+
+        // The runs of each row, as half-open column ranges.
+        var runStart: [Int] = []
+        var runEnd: [Int] = []
+        var rowRuns = [Int](repeating: 0, count: height + 1)
+        for y in 0..<height {
+            rowRuns[y] = runStart.count
+            var x = 0
+            while x < width {
+                guard mask[x, y] else { x += 1; continue }
+                let start = x
+                while x < width && mask[x, y] { x += 1 }
+                runStart.append(start)
+                runEnd.append(x)
+            }
+        }
+        rowRuns[height] = runStart.count
+
+        // The ridge: the peak of the column counts over a window of rows.
+        var counts = [Int](repeating: 0, count: width)
+        func add(row: Int, _ delta: Int) {
+            for r in rowRuns[row]..<rowRuns[row + 1] {
+                for x in runStart[r]..<runEnd[r] { counts[x] += delta }
+            }
+        }
+        for row in 0..<min(height, window + 1) { add(row: row, 1) }
+        var ridge = [Double](repeating: 0, count: height)
+        for y in 0..<height {
+            if y > 0 {
+                if y + window < height { add(row: y + window, 1) }
+                if y - window - 1 >= 0 { add(row: y - window - 1, -1) }
+            }
+            var peak = 0
+            var at = 0
+            for x in 0..<width where counts[x] > peak { peak = counts[x]; at = x }
+            var lo = at, hi = at
+            while lo > 0 && counts[lo - 1] * 5 >= peak * 4 { lo -= 1 }
+            while hi + 1 < width && counts[hi + 1] * 5 >= peak * 4 { hi += 1 }
+            ridge[y] = Double(lo + hi + 1) / 2
+        }
+        let centre = (0..<height).map { y -> Double in
+            let values = ridge[max(0, y - medianWindow)...min(height - 1, y + medianWindow)].sorted()
+            return values[values.count / 2]
+        }
+
+        // The width of the run that holds the centre in each row (0 when no run does).
+        let runWidth = (0..<height).map { y -> Int in
+            let x = Int(centre[y])
+            for r in rowRuns[y]..<rowRuns[y + 1] where runStart[r] <= x && x < runEnd[r] { return runEnd[r] - runStart[r] }
+            return 0
+        }
+        let spineWidth = (0..<height).map { y -> Int in
+            let values = runWidth[max(0, y - window)...min(height - 1, y + window)].filter { $0 > 0 }.sorted()
+            return values.isEmpty ? 0 : values[values.count / 4]
+        }
+        // A shadow band or a blob: no spine to speak of.
+        let bandRows = spineWidth.filter { $0 * 2 >= width }.count
+        guard bandRows * 2 < height else { return nil }
+
+        // Erase the spine. `spine` holds the spine and the crumbs of its edge, `erased` also the tall pieces.
+        var spine = BinaryBitmap(width: width, height: height, initialBlack: false)
+        var residual = copy mask
+        for y in 0..<height {
+            let half = Double(spineWidth[y]) / 2 + Double(pad)
+            // The pixels whose centres lie within `half` of the centre.
+            let lo = max(0, Int((centre[y] - half - 0.5).rounded(.up)))
+            let hi = min(width - 1, Int((centre[y] + half - 0.5).rounded(.down)))
+            guard lo <= hi else { continue }
+            for x in lo...hi where mask[x, y] {
+                spine[x, y] = true
+                residual[x, y] = false
+            }
+        }
+        var erased = spine
+
+        // Sort what is left.
+        var tallBoxes: [Rect2I] = []
+        var freedGlyphs: [Rect2I] = []
+        var keptPieces: [Rect2I] = []
+        for piece in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: residual, connectivity: .eight) {
+            let b = piece.component.boundingBox
+            let isTall = b.height > minCreaseHeight
+            var isCrumb = !isTall
+            if isCrumb {
+                rows: for y in 0..<b.height {
+                    let reach = Double(spineWidth[b.minY + y]) / 2 + Double(pad) + Double(max(crumbReach, spineWidth[b.minY + y] / 2))
+                    for x in 0..<b.width where piece.mask[x, y] && abs(Double(b.minX + x) + 0.5 - centre[b.minY + y]) > reach {
+                        isCrumb = false
+                        break rows
+                    }
+                }
+            }
+            if isTall || isCrumb {
+                for y in 0..<b.height {
+                    for x in 0..<b.width where piece.mask[x, y] {
+                        erased[b.minX + x, b.minY + y] = true
+                        if isCrumb { spine[b.minX + x, b.minY + y] = true }
+                    }
+                }
+                if isTall { tallBoxes.append(b) }
+                continue
+            }
+            if b.height >= minGlyphHeight || max(b.width, b.height) >= minSpeckSpan { keptPieces.append(b) }
+            if b.height >= minGlyphHeight { freedGlyphs.append(b) }
+        }
+        guard !keptPieces.isEmpty else { return nil }
+
+        // One box per stretch of the spine, so a tilted spine is not recorded as one wide box. Pieces taller than a
+        // crease are recorded by their own boxes.
+        let stretch = max(8, Int((300.0 * scale).rounded()))
+        var boxes: [Rect2I] = []
+        var top = 0
+        while top < height {
+            let bottom = min(height, top + stretch)
+            var minX = width, maxX = -1, minY = -1, maxY = -1
+            for y in top..<bottom {
+                for x in 0..<width where spine[x, y] {
+                    minX = min(minX, x); maxX = max(maxX, x)
+                    if minY < 0 { minY = y }
+                    maxY = y
+                }
+            }
+            if maxX >= minX { boxes.append(Rect2I(minX: minX, minY: minY, maxX: maxX + 1, maxY: maxY + 1)) }
+            top = bottom
+        }
+        return CreaseSpine(erased: erased, boxes: boxes + tallBoxes, freedGlyphs: freedGlyphs, keptPieces: keptPieces)
     }
 
     /// Full-height column bands holding a page-edge stack, at most one per outer side: the left third of a verso,
@@ -1155,6 +1387,7 @@ public struct ContentBoxDetector: Sendable {
                 return Self.hangs(mark, from: lines, scale: scale)
                     || lines.contains { max($0.width, $0.height) >= minSpeckSpan && $0.intersection(mark) != nil }
             },
+            creaseJoinedPieces: detection.creaseJoinedPieces,
             confidence: detection.confidence
         )
     }

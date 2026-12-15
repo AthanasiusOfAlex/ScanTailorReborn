@@ -1978,6 +1978,7 @@ public struct BookPipelineCoordinator: Sendable {
                 overriddenPlans[idx].sourceContentBox = customBox
                 overriddenPlans[idx].retainedClusterBoxes = [customBox]
                 overriddenPlans[idx].hangingMarkBoxes = nil
+                overriddenPlans[idx].creaseJoinedPieceBoxes = nil
             }
         }
         var registrationRecords: [PageVerticalRegistration?] = Array(repeating: nil, count: pass1Pages.count)

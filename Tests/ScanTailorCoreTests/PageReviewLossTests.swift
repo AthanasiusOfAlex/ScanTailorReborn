@@ -21,6 +21,7 @@ struct PageReviewLossTests {
         rejected: [Cluster]? = [],
         retained: [Rect2I] = [],
         hanging: [Rect2I]? = nil,
+        creaseJoined: [Rect2I]? = nil,
         origin: Point2I = Point2I(x: 600, y: 600),
         box: Rect2I? = box
     ) -> PageProcessingRecord {
@@ -28,7 +29,7 @@ struct PageReviewLossTests {
             pageIndex: index, side: .single, tier: .fullBody, wasOutlierTrimmed: false,
             sourceContentBox: box, retainedClusterBoxes: retained,
             rejectedClusterBoxes: (rejected ?? []).map(\.box), rejectedClusters: rejected, hangingMarkBoxes: hanging,
-            destinationOrigin: origin, canvasSize: canvas
+            creaseJoinedPieceBoxes: creaseJoined, destinationOrigin: origin, canvasSize: canvas
         )
         return PageProcessingRecord(
             outputPageIndex: index, sourcePageIndex: index, splitSide: .single, bookSide: .single,
@@ -156,6 +157,26 @@ struct PageReviewLossTests {
         #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: insideBox) }).isEmpty)
         let belowBox = strips.map { Cluster(box: $0.box.offsetBy(dx: 0, dy: 4500), reason: .gutterStrip) }
         #expect(Self.findings(Self.book { $0[2] = Self.page(2, rejected: belowBox) }).isEmpty)
+    }
+
+    @Test("crease: three pieces of print freed from the crease level with the box are reported with the edge; two are not")
+    func crease() throws {
+        // Letters joined to a crease at the left edge of the box (x = 600), freed when its spine was erased.
+        let pieces = (0..<3).map { Rect2I(x: 600, y: 1000 + 100 * $0, width: 30, height: 40) }
+        let f = try #require(Self.third(Self.book { $0[2] = Self.page(2, creaseJoined: pieces) }))
+        #expect(f.lossKinds == ["crease"])
+        #expect(f.reasons.contains("3 pieces of print were joined to the crease at the gutter, at the left edge of the box; "
+            + "the letters beside it may be shaved"), "\(Self.text(f))")
+
+        #expect(Self.findings(Self.book { $0[2] = Self.page(2, creaseJoined: Array(pieces.prefix(2))) }).isEmpty)
+        // Below the box they are not level with it.
+        let below = pieces.map { $0.offsetBy(dx: 0, dy: 4500) }
+        #expect(Self.findings(Self.book { $0[2] = Self.page(2, creaseJoined: below) }).isEmpty)
+        let right = pieces.map { $0.offsetBy(dx: 2980, dy: 0) }
+        #expect(Self.third(Self.book { $0[2] = Self.page(2, creaseJoined: right) })?.reasons
+            .contains { $0.contains("at the right edge of the box") } == true)
+        // A page without the field (a plan written before it existed) gives nothing.
+        #expect(Self.findings(Self.book { $0[2] = Self.page(2, creaseJoined: nil) }).isEmpty)
     }
 
     @Test("overflow: a box past the canvas by more than 0.01 in is reported with the side; 6 px past is only flush")

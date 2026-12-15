@@ -182,7 +182,7 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
 
 | Reason | Rule | Erased inside the box |
 | :--- | :--- | :--- |
-| `creaseSliver` | At the cut of a split scan: a component of the strip taller than 0.3 in, or a tall, thin sliver hugging the strip. Erased by its own pixels before clustering | yes |
+| `creaseSliver` | At the cut of a split scan: a component of the strip taller than 0.3 in (or, where letters are joined to it, its spine, one box per 0.5 in stretch), or a tall, thin sliver hugging the strip. Erased by its own pixels before clustering | yes |
 | `edgeStack` | A band of leaf edges (below) | yes |
 | `lineArt` | Thin line art on a camera page (strict margins) | yes |
 | `borderLine` | A tall, thin line along the left or right edge of the scan | yes |
@@ -201,6 +201,7 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
 
 - **The strip at the cut** of a split page, 4 % of its width:
   - A component of the strip (cut out of the page) taller than 0.3 in is erased by its own pixels before clustering, and reported as `creaseSliver`: no glyph is that tall; a crease, a shadow band or a table rule is. So is a component of the page that hugs the strip, at most `max(24 px, strip width)` wide and at least `max(48 px, 1/15 of the page height)` tall and three times as tall as wide.
+  - Letters that touch the crease or its shadow are part of its component. So only the crease's **spine** is erased (`creaseSpine`): its running centre `c(y)` is the peak of the component's column counts over ±0.15 in of rows (the middle of the plateau within 80 % of the peak), smoothed by a running median over ±0.05 in so it follows a tilted or bowed crease; its running width `w(y)` is the lower quartile, over ±0.15 in of rows, of the widths of the runs that hold `c(y)`, so rows widened by a joined letter do not count. The pixels whose centres lie within `w(y)/2` plus 0.004 in of `c(y)` are erased. Of what is left, a piece taller than 0.3 in (a second crease line, a shadow flank) is erased too, and so is a crumb of the crease's ragged edge (a piece that reaches no farther past the erased band than the larger of 0.01 in and `w(y)/2`). Every other piece stays and is clustered with the page: a letter fuses with its line and sets the box; a piece wholly in the strip that fuses with nothing is a `speck` or `gutterStrip` as below. The spine is reported as `creaseSliver` in one box per 0.5 in stretch, so a tilted spine gives narrow boxes, and the pieces of glyph height (0.04 to 0.3 in) that stayed and lie inside a retained cluster (letters that fused with their line; not the slivers of a shadow flank that join nothing) are recorded in `creaseJoinedPieces` (in the plan `creaseJoinedPieceBoxes`) for the loss kind `crease`. The component is erased whole, as before, when it has no spine to speak of (`w(y)` at least half its width in at least half its rows: a shadow band or a blob), or when no piece 0.04 in tall or larger than a speck stays, or none of them fuses with a retained cluster (nothing but slivers of its shadow was joined to it; the page is then detected again with that crease erased whole, so its crumbs are not drawn). Up to v1.1.1 the whole component went, and with it the first letters of the lines beside it.
   - Everything else in the strip stays. A glyph within the closing brick of a line fuses with it, as anywhere else on the page, and sets the box with it.
   - A cluster wholly inside the strip does not set the box: it is a `speck` by its size, or else `gutterStrip`. It is not taken for a column of numbers (the dots of a gutter shadow are glyph-sized and stacked) nor for a header or folio (below). A `gutterStrip` cluster is drawn where the box reaches over it: a short line or a guide word that stands wholly in the strip.
   - Up to v1.1.0 the whole strip was blanked before clustering, which cut straight the line ends that reach into it (finding C1, 29 pages of the test corpus).
@@ -251,7 +252,7 @@ A page is flagged below 0.75 (`lowConfidenceThreshold`). `inspect --pages` names
 - Box: wider or taller than 1.08 times the median box of the book; a box that starts within 0.05 in of the top of the scan. Not for a page with a manual box.
 - Own page: a box larger than the book's page, which got a page of its own (§13, `ownCanvasReason`). Nothing is lost, so it has no loss kind; the message asks to check that the box holds only print.
 - Registration: `ambiguousTop`, `lowConfidence`, `shiftTooLarge` or `sinkage` on a page placed by box top or preserved, and `clamped`, on a book with at least three header pages.
-- Loss guard: nine kinds, reported in `lossKinds`. Sizes are in units of the body's core height `c` (the height of a lower-case letter, from the running-header model; 0.06 in if it is missing or outside 0.03 to 0.12 in).
+- Loss guard: ten kinds, reported in `lossKinds`. Sizes are in units of the body's core height `c` (the height of a lower-case letter, from the running-header model; 0.06 in if it is missing or outside 0.03 to 0.12 in).
 
 | Kind | Fires when |
 | :--- | :--- |
@@ -261,11 +262,12 @@ A page is flagged below 0.75 (`lowConfidenceThreshold`). `inspect --pages` names
 | `trim` | The same, rejected as `widthTrim` (taken for a rim, a rule or line art; print joined to it may be lost). |
 | `erased` | A rejected cluster of print size inside the box is erased (its reason is erased inside the box) and no retained cluster covers it. A drawn cluster never counts; a speck or a lone glyph is kept also under the rectangle of an erased cluster. |
 | `gutter` | At least three `gutterStrip` clusters the height of a text line (0.5c to 2.5c) lie level with the box and not wholly inside it (inside the box they are drawn). |
+| `crease` | At least three pieces of print that were joined to the crease at the cut and stayed when only its spine was erased (`creaseJoinedPieceBoxes`) lie level with the box: the part of a letter that lay under the spine is lost, so the letters beside the crease may be shaved. The message names the edge of the box. |
 | `overflow` | The box runs past an edge of the canvas by more than 0.01 in. |
 | `flush` | A margin of the box on the canvas is at most 2 px (and not an overflow). |
 | `hang` | A mark at a line end (`hangingMarkBoxes`) is drawn past the canvas. |
 
-A rejected cluster is of print size when it is 0.6c to 6c tall and at least 0.4c wide, or taller than 6c and at least 2.5c wide (a block). Reasons that never mark print (`speck`, `blankPage`, `creaseSliver`, `borderLine`, `edgeStack`, `unspecified`) are skipped. A rejected box seen at the same place (within 1 px on all four edges) on at least three other pages is a stamp and is skipped too. A page with a manual box gets no cluster kinds (`outside`, `trim`, `erased`, `gutter`; nor `blank`), only `desk`, `overflow`, `flush` and `hang`. A manifest without rejection reasons gets no cluster kinds.
+A rejected cluster is of print size when it is 0.6c to 6c tall and at least 0.4c wide, or taller than 6c and at least 2.5c wide (a block). Reasons that never mark print (`speck`, `blankPage`, `creaseSliver`, `borderLine`, `edgeStack`, `unspecified`) are skipped. A rejected box seen at the same place (within 1 px on all four edges) on at least three other pages is a stamp and is skipped too. A page with a manual box gets no cluster kinds (`outside`, `trim`, `erased`, `gutter`, `crease`; nor `blank`), only `desk`, `overflow`, `flush` and `hang`. A manifest without rejection reasons gets no cluster kinds.
 
 Each finding carries an adjustments entry when the page has an automatic box: the box widened to take in every `outside` and `trim` piece, or else the current box when another box reason or `erased`, `gutter`, `overflow` or `flush` fired. Check it against the page before use.
 

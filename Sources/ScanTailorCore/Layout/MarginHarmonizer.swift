@@ -189,6 +189,11 @@ public struct MarginHarmonizer: Sendable {
         /// Marks at a line end outside the content box, in source page coordinates, drawn where they stand
         /// relative to the box (`nil` when the page has none, and for a box set by hand).
         public var hangingMarkBoxes: [Rect2I]?
+        /// Pieces of print freed from a crease at the cut when only its spine was erased, in source page coordinates
+        /// (``ContentBoxDetector/DetectionResult/creaseJoinedPieces``; `nil` when the page has none, for a box set by
+        /// hand, and in plans written before the field existed). The page review warns when several lie level with
+        /// the box.
+        public var creaseJoinedPieceBoxes: [Rect2I]?
         /// Target destination origin `(x, y)` on the canonical output canvas where `sourceContentBox.origin` is placed.
         public var destinationOrigin: Point2I
         /// Target canonical output canvas dimensions in pixels (at `dpi`, typically 600 DPI).
@@ -221,6 +226,7 @@ public struct MarginHarmonizer: Sendable {
             rejectedClusterBoxes: [Rect2I],
             rejectedClusters: [ContentBoxDetector.RejectedCluster]? = nil,
             hangingMarkBoxes: [Rect2I]? = nil,
+            creaseJoinedPieceBoxes: [Rect2I]? = nil,
             destinationOrigin: Point2I,
             canvasSize: Size2I,
             verticalAnchorEdge: VerticalAnchorEdge? = nil,
@@ -230,6 +236,7 @@ public struct MarginHarmonizer: Sendable {
             self.ownCanvasReason = ownCanvasReason
             self.rejectedClusters = rejectedClusters
             self.hangingMarkBoxes = hangingMarkBoxes
+            self.creaseJoinedPieceBoxes = creaseJoinedPieceBoxes
             self.verticalAnchorEdge = verticalAnchorEdge
             self.proposedCanvasSize = proposedCanvasSize
             self.pageIndex = pageIndex
@@ -657,6 +664,7 @@ public struct MarginHarmonizer: Sendable {
                     rejectedClusterBoxes: det.rejectedBoxes,
                     rejectedClusters: det.rejectedClusters,
                     hangingMarkBoxes: det.hangingMarks.isEmpty ? nil : det.hangingMarks,
+                    creaseJoinedPieceBoxes: det.creaseJoinedPieces.isEmpty ? nil : det.creaseJoinedPieces,
                     destinationOrigin: placedOrigin,
                     canvasSize: pageCanvas,
                     verticalAnchorEdge: anchorEdge,

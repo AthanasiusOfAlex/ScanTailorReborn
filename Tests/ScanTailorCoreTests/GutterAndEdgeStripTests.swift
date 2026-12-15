@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import ScanTailorContracts
 import ScanTailorCore
@@ -136,6 +137,228 @@ struct GutterAndEdgeStripTests {
         let box = try #require(result.contentBox)
         #expect(box.minX == textStart)
         for blob in blobs { #expect(result.rejectedClusters.first { $0.box == blob }?.reason == .gutterStrip) }
+    }
+
+    // MARK: - A crease joined to the letters beside it (session 3, open point 1)
+
+    /// The shapes of crease the tests draw: the crease's left edge at row `y`, in the recto frame (distance from
+    /// the cut). The crease is 6 px wide and runs the full height of the half.
+    enum CreaseShape: String, CaseIterable, CustomTestStringConvertible {
+        case straight, tilted, bowed
+        var testDescription: String { rawValue }
+
+        func left(_ y: Int, height: Int) -> Int {
+            let t = Double(y - height / 2)
+            switch self {
+            case .straight: return 20
+            // 1 degree: from 9 px at the head to 71 px at the foot.
+            case .tilted: return Int((40 + t * tan(Double.pi / 180)).rounded())
+            // Bowed 20 px towards the text at mid-height.
+            case .bowed:
+                let u = t / Double(height / 2)
+                return Int((30 + 20 * (1 - u * u)).rounded())
+            }
+        }
+    }
+
+    /// Width of the crease the tests draw.
+    private let creaseWidth = 6
+    /// What the spine's erasure may take beyond the crease's own edge (the pad, 0.004 in, and a pixel of rounding).
+    private let spinePad = 4
+
+    /// A half with a crease of `shape` and lines of glyphs from y = 300 to 3000. Each line starts with a block
+    /// 36 × 24 px (a letter joined to the crease or its shadow), then glyphs of `drawLine`. On every second line,
+    /// when `touching`, the first block touches the crease; the others start 14 px from it. Built in the recto
+    /// frame and mirrored for a verso.
+    /// - Returns: The page, the touched first blocks and the lines, in the recto frame.
+    private func creasePage(
+        _ shape: CreaseShape, side: PageSide, touching: Bool = true
+    ) -> (page: BinaryBitmap, touched: [Rect2I], lines: [Rect2I]) {
+        var page = BinaryBitmap(width: halfWidth, height: halfHeight, initialBlack: false)
+        var touched: [Rect2I] = []
+        var lines: [Rect2I] = []
+        for (index, y) in stride(from: 300, through: 3000, by: 42).enumerated() {
+            let right = (y..<(y + 24)).map { shape.left($0, height: halfHeight) + creaseWidth }.max() ?? 0
+            let touches = touching && index % 2 == 0
+            let block = Rect2I(x: touches ? right : right + 14, y: y, width: 36, height: 24)
+            if touches { touched.append(block) }
+            fill(&page, block)
+            let rest = Rect2I(x: block.maxX + 6, y: y, width: 1500, height: 24)
+            drawLine(&page, rest)
+            lines.append(block.union(rest))
+        }
+        for y in 0..<halfHeight {
+            let left = shape.left(y, height: halfHeight)
+            fill(&page, Rect2I(x: left, y: y, width: creaseWidth, height: 1))
+        }
+        return (side == .leftVerso ? mirrored(page) : page, touched, lines)
+    }
+
+    /// The crease's right edge (the side of the text) at row `y`, in the recto frame.
+    private func creaseRight(_ shape: CreaseShape, _ y: Int) -> Int { shape.left(y, height: halfHeight) + creaseWidth }
+
+    /// A page bitmap mirrored left to right.
+    private func mirrored(_ page: borrowing BinaryBitmap) -> BinaryBitmap {
+        var out = BinaryBitmap(width: page.width, height: page.height, initialBlack: false)
+        for y in 0..<page.height {
+            for x in 0..<page.width where page[x, y] { out[page.width - 1 - x, y] = true }
+        }
+        return out
+    }
+
+    /// A rectangle between the recto frame and the page of `side` (the mirror is its own inverse).
+    private func frame(_ rect: Rect2I, _ side: PageSide) -> Rect2I {
+        side == .leftVerso ? Rect2I(minX: halfWidth - rect.maxX, minY: rect.minY, maxX: halfWidth - rect.minX, maxY: rect.maxY) : rect
+    }
+
+    /// Detects (without the border cleaner, which would take a crease that runs the full height), lays the half out
+    /// as a one-page book and renders it.
+    private func detectAndRender(
+        _ page: borrowing BinaryBitmap, side: PageSide
+    ) throws -> (ContentBoxDetector.DetectionResult, MarginHarmonizer.PageLayoutPlan, BinaryBitmap) {
+        let detection = ContentBoxDetector(configuration: .init(cleanBordersFirst: false)).detect(in: page, dpi: 600, splitSide: side)
+        let harmonizer = MarginHarmonizer()
+        let model = harmonizer.harmonizeBook(pages: [
+            MarginHarmonizer.PageInput(
+                pageIndex: 0, side: side == .leftVerso ? .verso : .recto,
+                pageSize: Size2I(width: page.width, height: page.height), dpi: 600, detection: detection
+            )
+        ])
+        let plan = try #require(model.pagePlans.first)
+        return (detection, plan, harmonizer.renderPage(from: page, plan: plan))
+    }
+
+    /// Whether the rendered page draws the source pixel at `(x, y)` of the recto frame.
+    private func drawn(_ x: Int, _ y: Int, side: PageSide, plan: MarginHarmonizer.PageLayoutPlan, rendered: borrowing BinaryBitmap) -> Bool {
+        guard let box = plan.sourceContentBox else { return false }
+        let px = side == .leftVerso ? halfWidth - 1 - x : x
+        return rendered.isBlack(x: plan.destinationOrigin.x + px - box.minX, y: plan.destinationOrigin.y + y - box.minY) == true
+    }
+
+    @Test("A crease that touches the first letter of every second line takes only its spine; the letters set the box and are drawn",
+          arguments: [CreaseShape.straight, .tilted, .bowed], [PageSide.rightRecto, .leftVerso])
+    func creaseJoinedToLettersLosesOnlyItsSpine(shape: CreaseShape, side: PageSide) throws {
+        let (page, touched, lines) = creasePage(shape, side: side)
+        let (result, plan, rendered) = try detectAndRender(page, side: side)
+        let box = frame(try #require(result.contentBox), side)
+
+        // No retained cluster reaches over the crease beyond the pad.
+        for cluster in result.retainedClusters.map({ frame($0.exactBounds, side) }) {
+            let reach = (cluster.minY..<cluster.maxY).map { creaseRight(shape, $0) }.max() ?? 0
+            #expect(cluster.minX >= reach - 3, "cluster \(cluster) reaches over the crease (right edge \(reach))")
+        }
+        let retained = result.retainedClusters.map { frame($0.exactBounds, side) }
+        let pieces = result.creaseJoinedPieces.map { frame($0, side) }
+        #expect(touched.count == 33)
+        for block in touched {
+            // The block from the spine on is inside the box and in a retained cluster's rectangle.
+            let spine = (block.minY..<block.maxY).map { creaseRight(shape, $0) }.max() ?? 0
+            let kept = Rect2I(minX: spine + spinePad, minY: block.minY, maxX: block.maxX, maxY: block.maxY)
+            #expect(box.intersection(kept) == kept, "block \(block) is cut by the box \(box)")
+            #expect(retained.contains { $0.intersection(kept) == kept }, "block \(block) is in no retained cluster")
+            // It is named among the pieces freed from the crease.
+            #expect(pieces.contains { $0.intersection(block) != nil }, "block \(block) is not among the joined pieces")
+            // Rendered: every pixel of the block more than 0.02 in from the crease is drawn.
+            var missing = 0
+            for y in block.minY..<block.maxY {
+                for x in max(block.minX, creaseRight(shape, y) + 12)..<block.maxX where !drawn(x, y, side: side, plan: plan, rendered: rendered) {
+                    missing += 1
+                }
+            }
+            #expect(missing == 0, "\(missing) pixels of block \(block) are not drawn")
+        }
+        // Every piece named is one of the touched blocks (no crease residue counts).
+        for piece in pieces { #expect(touched.contains { $0.intersection(piece) != nil }, "piece \(piece) is not a letter") }
+        // No crease pixel is drawn in the rows between lines.
+        var creaseDrawn = 0
+        for (line, next) in zip(lines, lines.dropFirst()) {
+            for y in line.maxY..<next.minY {
+                let left = shape.left(y, height: halfHeight)
+                for x in left..<(left + creaseWidth) where drawn(x, y, side: side, plan: plan, rendered: rendered) { creaseDrawn += 1 }
+            }
+        }
+        #expect(creaseDrawn == 0, "\(creaseDrawn) crease pixels drawn between lines")
+        #expect(result.rejectedClusters.contains { $0.reason == .creaseSliver })
+    }
+
+    @Test("A crease that touches nothing is erased whole and named by its box, as before; no piece is freed",
+          arguments: [CreaseShape.straight, .tilted, .bowed], [PageSide.rightRecto, .leftVerso])
+    func creaseTouchingNothingIsErasedWhole(shape: CreaseShape, side: PageSide) throws {
+        let (page, touched, _) = creasePage(shape, side: side, touching: false)
+        #expect(touched.isEmpty)
+        let detector = ContentBoxDetector(configuration: .init(cleanBordersFirst: false))
+        let result = detector.detect(in: page, dpi: 600, splitSide: side)
+        // The same page without the crease.
+        var plain = page
+        for y in 0..<halfHeight {
+            let left = shape.left(y, height: halfHeight)
+            for x in left..<(left + creaseWidth) { plain[side == .leftVerso ? halfWidth - 1 - x : x, y] = false }
+        }
+        let clean = detector.detect(in: plain, dpi: 600, splitSide: side)
+        let lefts = (0..<halfHeight).map { shape.left($0, height: halfHeight) }
+        let crease = frame(Rect2I(minX: lefts.min() ?? 0, minY: 0, maxX: (lefts.max() ?? 0) + creaseWidth, maxY: halfHeight), side)
+        #expect(result.contentBox == clean.contentBox)
+        #expect(result.retainedClusters == clean.retainedClusters)
+        #expect(result.creaseJoinedPieces.isEmpty)
+        #expect(result.rejectedClusters.filter { $0.reason == .creaseSliver }.map(\.box) == [crease])
+    }
+
+    @Test("A crease whose spine frees only a sliver of its shadow, which joins no line, is erased whole as before")
+    func creaseFreeingOnlyASliverIsErasedWhole() throws {
+        var page = BinaryBitmap(width: halfWidth, height: halfHeight, initialBlack: false)
+        for y in stride(from: 300, through: 3000, by: 42) { drawLine(&page, Rect2I(x: 200, y: y, width: 1500, height: 24)) }
+        let detector = ContentBoxDetector(configuration: .init(cleanBordersFirst: false))
+        let clean = try #require(detector.detect(in: page, dpi: 600, splitSide: .rightRecto).contentBox)
+        // A straight crease with a flank 16 px wide and 40 px tall on its text side, far from the lines.
+        let crease = Rect2I(x: 20, y: 0, width: 6, height: halfHeight)
+        let flank = Rect2I(x: 26, y: 1000, width: 16, height: 40)
+        fill(&page, crease)
+        fill(&page, flank)
+        let result = detector.detect(in: page, dpi: 600, splitSide: .rightRecto)
+        #expect(result.contentBox == clean)
+        #expect(result.creaseJoinedPieces.isEmpty)
+        #expect(result.rejectedClusters.filter { $0.reason == .creaseSliver }.map(\.box) == [crease.union(flank)])
+        #expect(!result.rejectedClusters.contains { $0.reason != .creaseSliver })
+    }
+
+    @Test("A shadow band 0.15 in wide and 2.5 in tall in the strip has no spine and is erased whole", arguments: [false, true])
+    func shadowBandIsErasedWhole(touching: Bool) throws {
+        var page = BinaryBitmap(width: halfWidth, height: halfHeight, initialBlack: false)
+        let band = Rect2I(x: 3, y: 1000, width: 90, height: 1500)
+        // Lines start beyond the strip; when `touching`, every second line starts with a block that touches the band.
+        var touched: [Rect2I] = []
+        for (index, y) in stride(from: 300, through: 3000, by: 42).enumerated() {
+            drawLine(&page, Rect2I(x: 110, y: y, width: 1500, height: 24))
+            if touching, index % 2 == 0, y >= band.minY, y + 24 <= band.maxY {
+                let block = Rect2I(x: band.maxX, y: y, width: 12, height: 24)
+                fill(&page, block)
+                touched.append(block)
+            }
+        }
+        let detector = ContentBoxDetector(configuration: .init(cleanBordersFirst: false))
+        let clean = try #require(detector.detect(in: page, dpi: 600, splitSide: .rightRecto).contentBox)
+        fill(&page, band)
+        let result = detector.detect(in: page, dpi: 600, splitSide: .rightRecto)
+        // The band's component is cut at the strip's edge: it takes the part of each block inside the strip.
+        let whole = touched.reduce(band) { $0.union(Rect2I(minX: $1.minX, minY: $1.minY, maxX: min($1.maxX, strip), maxY: $1.maxY)) }
+        #expect(result.rejectedClusters.filter { $0.reason == .creaseSliver }.map(\.box) == [whole])
+        #expect(result.creaseJoinedPieces.isEmpty)
+        if !touching { #expect(result.contentBox == clean) }
+    }
+
+    @Test("The pieces freed from a crease are written only when there are some, and read from results without them")
+    func creaseJoinedPiecesCoding() throws {
+        let piece = Rect2I(x: 30, y: 300, width: 36, height: 24)
+        let with = ContentBoxDetector.DetectionResult(
+            contentBox: piece, mainBodyBox: piece, retainedClusters: [], rejectedClusters: [], creaseJoinedPieces: [piece], confidence: 1)
+        let without = ContentBoxDetector.DetectionResult(
+            contentBox: piece, mainBodyBox: piece, retainedClusters: [], rejectedClusters: [], confidence: 1)
+        let encoder = JSONEncoder()
+        #expect(String(decoding: try encoder.encode(with), as: UTF8.self).contains("creaseJoinedPieces"))
+        #expect(!String(decoding: try encoder.encode(without), as: UTF8.self).contains("creaseJoinedPieces"))
+        let decoder = JSONDecoder()
+        #expect(try decoder.decode(ContentBoxDetector.DetectionResult.self, from: try encoder.encode(with)) == with)
+        #expect(try decoder.decode(ContentBoxDetector.DetectionResult.self, from: try encoder.encode(without)).creaseJoinedPieces.isEmpty)
     }
 
     // MARK: - Headers and folios in the outer edge strip (finding A1)

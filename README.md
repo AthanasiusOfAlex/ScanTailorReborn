@@ -237,11 +237,12 @@ The end-of-run summary and `inspect --pages` end with "Pages to check": pages wh
 | `the box was trimmed to the book's text width` | The box was cut to the book's text width. Only pieces that do not look like text are cut (a paper rim, a rule, line art), but print joined to such a piece goes with it (a folio, a line end). | Same. |
 | `... erased inside the box` | A text-sized piece inside the box is not drawn. | Look at the overlay; the current box is suggested. |
 | `N pieces of ink the height of a text line left out of the box in the gutter strip` | In the strip at the cut of a split scan, three or more pieces level with the box join no line and lie outside the box. | Look at the overlay; check the line ends or starts at the gutter. |
+| `N pieces of print were joined to the crease at the gutter` | Letters touched the crease of the spine. Only the crease's middle was erased and the letters stay, but the part of a letter that lay under it is gone. | Look at the page at the named edge; check the first or last letters of the lines beside the crease. |
 | `box overflows the canvas` | The box runs past an edge of the page; what lies past it is cut off. | Reduce `contentBox.rect` or enlarge the page. |
 | `the text block touches ... edge of the page` | The block may have been pushed in to fit. | Check the margin. |
 | `... at a line end ... off the page` | A mark at a line end is drawn past the canvas. | Look at the overlay; widen the margin on that side. |
 
-A page with a manual content box gets no cluster messages (ink left out, trimmed, erased, gutter), but still the desk, overflow, edge contact and line-end ones.
+A page with a manual content box gets no cluster messages (ink left out, trimmed, erased, gutter, crease), but still the desk, overflow, edge contact and line-end ones.
 
 A rejected mark that stands at the same place (within 1 px) on at least four pages is taken for a stamp or a watermark and is not drawn. It does not put a page into "Pages to check"; one line says so: `Recurring marks not drawn (taken for stamps)`, with the number of marks, the pages and the largest mark. If one of them is print (a running header at the same place on every page of a born-digital PDF), set `contentBox` on those pages.
 
