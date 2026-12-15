@@ -17,11 +17,11 @@ are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
   on `ad15309`): no check that passed fails, the controls are unchanged; six reviewers saw 46 pages better, 20
   with a speck kept in the margin, none worse.
 - **The dewarp no longer moves print beyond the traced lines** (`36d45fe`; pilsner.2006 p3 had its contents
-  numbers 1.8 lines above their entries). Rings 1 to 3 ran on it as `fix-s4c`, the state after session 4: no
-  check goes from pass to fail against `fix-s4b`. **Not done unless the session 4 log says otherwise (open
-  point 1): a page review of the 47 pages whose layout differs from `fix-s4b`** (all of keenan.1993,
-  simpson.1968 and torrell.2015; pilsner.2006 p3, 4, 15, 16; vasquez.1614 p1) and of the pages whose checks
-  went stale (flannery.2001 p1, long.2015 p4, vermeersch.1932 p3), and new targets for the 12 stale entries.
+  numbers 1.8 lines above their entries; they are level within 4 px now). Rings 1 to 3 ran on it as `fix-s4c`,
+  **the state after session 4**: no check goes from pass to fail against `fix-s4b`, and three reviewers saw 9
+  pages better, 4 with junk, none with print lost. **Left over: 12 loss checks are "stale"** on the pages whose
+  cleaned image moved (pilsner.2006 p3, 4, 15, 16; flannery.2001 p1; long.2015 p4; vermeersch.1932 p3; C1 on 11
+  pages of simpson.1968): rebuild their targets first, so that the harness covers them again.
 - **What session 4 leaves to session 5:** a page with marginal print is still centred on block plus print, so a
   kept speck moves the text sideways (gury.1866 p14 by 0.41 in to the left edge; hofstadter.1970 p7, p11 by
   0.34 in; the list is in the session 4 log) and pages with notes on one side sit off-centre (liguori.1905
@@ -47,8 +47,8 @@ is organized", "Session 5: layout rulings (R8 layout, R3, R4, R7) and placement 
 section 2.4 of docs/testing/FINDINGS.md, and the cases in `<lib>/runs/v110/review/RULINGS.md`. Then run session 5
 as the handoff describes it, following "The loop of every session" and the budget rules:
 
-1. First what session 4 left, as docs/remediation/RESUME.md and open point 1 of the session 4 log say: the page
-   review of run `fix-s4c` against `fix-s4b` if it was not done, and new targets for the stale checks. Then R8: centre and frame each page on its text block (`textBlockBox`),
+1. First what session 4 left: new targets for the 12 stale loss checks (docs/remediation/RESUME.md and open
+   point 1 of the session 4 log), seen to pass on `fix-s4c`. Then R8: centre and frame each page on its text block (`textBlockBox`),
    with side margins sized for the book's marginalia zones, the same on both sides, and the guard's "typical"
    from the text block. Write the failing assertions first: the pages whose text a kept speck moves sideways
    (session 4 log) and the pages with notes on one side. Show me lugo.1893 and liguori.1905, before and after,

@@ -158,7 +158,9 @@ implementer of the crease spine 268 thousand (29 minutes); the implementer of th
 thousand over four turns (the first 440 thousand and 60 minutes); the JBIG2 encoder and PDF rewriter 228 thousand
 over four turns, its reviewer 159 thousand (11 minutes); the reviewer of the detector diff 207 thousand (8
 minutes); the read-only diagnosis of the failing checks 352 thousand over two turns; six page reviewers at medium
-140 to 170 thousand each (4 minutes). The read-only tracer of the dewarp defect took 224 thousand (14 minutes). Twenty-one agents ran. The five-hour
+125 to 212 thousand each (4 to 11 minutes). The read-only tracer of the dewarp defect took 224 thousand (14 minutes). The implementer of the dewarp fix took 241 thousand over two turns
+(24 minutes); the three reviewers of `fix-s4c` 121, 172 and 186 thousand (5 to 10 minutes), in a third window
+(0 % at 15:02). Twenty-five agents ran. The five-hour
 reading: 8 % at 09:43; the first window was used up and reset by the user (8 % again at 11:22); 71 % at 13:25
 and 87 % at 13:38, when the state was saved. Weekly Fable: 98 % at the start, reset by the user, 10 % at 13:38.
 The arbiter's context was summarized once.
@@ -1030,8 +1032,30 @@ differed by a few tokens in one rerun: Vision's OCR is not fully repeatable.
    shorter; boxes of p3 −340 px, p7 +247, p5 −84, p14 −46 in width), all of simpson.1968 (17 px, the common
    frame; p15 is a full-body page on the book's canvas again instead of a floating page on one of its own, its
    box 179 px narrower), all of torrell.2015 (9 px; p8 box 204 px, p11 46, p6 27), vasquez.1614 p1 (203 px).
-   **The 47 pages and the stale checks have not been looked at by a reviewer yet** (the window stood at 96 %
-   when the rings ended); RESUME.md says so, and this line is replaced when they have been.
+   **The eye on `fix-s4c`** (three Opus 5.5 · medium reviewers after the window had reset; brief
+   `<lib>/runs/fix/sheets/s4/EYE-BRIEF-s4c.md`, sheets in `r7`, `r8`, `r9`): **9 pages better, 4 with junk,
+   none with print lost.**
+   - pilsner.2006 p3: all 13 numbers whole and level with their entries (−2 to +4 px; −186 to −208 px before; 0
+     to 2 px in the source); p4 the heading level within 2 px; p15 the folio level; p16 "273" drawn, level, the
+     box as wide as the other pages', its line gone from "Pages to check". The other 12 pages are pixel-identical.
+   - flannery.2001 p1: the numbers 3, 25, 50 match the source. long.2015 p4: the six labels level in both runs.
+     SLE.2 p2 slightly better. vermeersch.1932 p3, anscombe.1963 p2, long.2015 p2, p30: the same.
+   - simpson.1968: all 16 pages the same; no letter drawn before is missing or shaved (gutter line ends read on
+     12 pages; p14, p15, p16 in full). p15 is on the book's canvas again; only the page-edge outline and crease
+     bands left its box; its 14 line ends cut by the split are cut as before.
+   - keenan.1993: p3 (the edge sliver is gone, the text back at the centre), p6 (**nine line ends at the gutter
+     that were missing are back**), p14 (the foot crumbs left the box) better; p7 junk (page-edge crumbs entered
+     the box, text 0.20 in left). Nothing cut, but tight: p10 folio "214" 0.01 in from the top (was 0.19), p1 last
+     line 0.03 in from the foot. The lines are as unlevel as before (2.5).
+   - torrell.2015: p8 better (crumbs gone); p6 junk (more crumbs), p11 junk (a gutter-fold bar 0.2 in tall); p1
+     the 21 dates unchanged; **p2: the dates tilt as in the photograph now** (−29 px across the first date, −14
+     before), each still beside its row and whole (seen by the arbiter too): what the fix means on a page whose
+     lines stop short of a column, and the lesser error against a guessed correction.
+   - vasquez.1614 p1: junk (the box grew 203 px over edge specks, the text moved 0.19 in down and 0.17 in left,
+     the foot of the page cuts the Google watermark; listed). With p1's box the vertical registration of the
+     book fell differently (body line at 262 instead of 398 px; six pages moved 136 to 150 px): in both runs
+     three pages touch the top or foot edge. That is the instability of 2.4 (session 5), not this fix.
+   - Not done: new targets for the 12 stale entries (the reviewers' reading stands in for them).
 2. **Junk kept in the margin moves the text** (20 pages, listed under the eye above). Session 5: centre on
    `textBlockBox`. Then decide whether marginal print that stands alone on its page outside the book's zones
    should be dropped and listed instead of kept (the zones exist for this; on this corpus they were not needed
