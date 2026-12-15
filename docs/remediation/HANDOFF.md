@@ -7,8 +7,9 @@ source, `brew test` and `brew audit --strict` pass; the tap is pushed). The user
 plugin from 1.0.1 to 1.1.1 the same day (finding 3.3).
 **Next:** session 4 (number and label columns, side notes; the marginalia model).
 [RESUME.md](RESUME.md) holds the prompt for it.
-**Branch:** `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0); `main` and `origin/main` stand at the tag
-`v1.1.1`. The work goes on on the branch; what comes after the tag is not pushed.
+**Branch:** sessions 1 to 3 ran on `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0). On 2026-12-15, on the
+user's word, it was merged into `main` (fast-forward), pushed, and deleted here and on GitHub, with the worktree
+of session 3. `main` holds everything. A session cuts the branch `fix/v110-findings` again from `main`.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
 and resume prompt are in git at commit `027c776` (`docs/testing/HANDOFF.md`, `docs/testing/RESUME.md`); this file
 replaces them. There is one handoff and one resume prompt, here.
@@ -56,7 +57,8 @@ be committed; whether these documents stay is revisited at the end.
 
 ### Where state lives
 
-- **Git:** branch `fix/v110-findings`; one commit per fix. **No push, no tag, no release without the user's word.**
+- **Git:** branch `fix/v110-findings`, cut from `main` at the start of a session (it was merged and deleted after
+  session 3); one commit per fix. **No push, no merge, no tag, no release without the user's word.**
   Releases are proposed at three points: after session 3 (the silent-loss fixes, v1.1.1), after session 8 (v1.2.0),
   and at the end.
 - **This folder:** `HANDOFF.md` (state, plan, closure table) and `RESUME.md` (the prompt for the next session).

@@ -6,7 +6,8 @@ are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
 
 ## Where things stand
 
-- Branch `fix/v110-findings`; `main` stands at the tag `v1.1.1`, nothing after it is pushed. Session 3 moved the content boxes for the first time: the strip at
+- `main` holds everything and is pushed; the branch `fix/v110-findings` was merged into it and deleted after the
+  release. Session 4 cuts it again from `main`. Session 3 moved the content boxes for the first time: the strip at
   the cut of a split scan is clustered with the page (C1), headers and folios in the outer edge strip are kept
   (A1), each glyph belongs to the cluster it is connected to (A4), the pass-2 width trim drops no text, and a box
   larger than the canvas gets a canvas of its own. Six reviewers saw about 60 pages better and one worse
@@ -20,8 +21,6 @@ are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
   the 26 pages that differ between the two were looked at by two more reviewers (2 better, none worse).
   In `fix-s3b` nothing is worse than v1.1.0, the controls pass, C1 fails only on torrell.2015 p7 and A1 only on
   pilsner.2006 p15, p16 (session 4), torrell.2015 p4 and pellegrino.1988 p30 (session 6).
-- A worktree of session 3 is left at `.claude/worktrees/agent-a320cd90129554e0d` (branch `s3-trim-canvas`); its
-  two commits are on the branch as `2ad5b9c` and `37b54ee`. It can be removed with the user's word.
 - The check list has 39 more ink checks since session 3 (`Tests/Corpus/claim-boxes.s3.json`); a session that
   fixes A2 and A3 (13 manual checks of A2, 24 of A3) should give them targets the same way first.
 - Open points of session 3 that belong to the detector and should be taken first in session 4, because they are
@@ -56,7 +55,7 @@ rules:
    clean. Have a read-only agent diagnose every check that still fails before tuning. Every page whose box or
    placement changed is looked at (contact sheets to page reviewers).
 3. An independent review of the diff, the documents (PIPELINE, README, skill) where behaviour changed, and one
-   commit per fix on the branch fix/v110-findings.
+   commit per fix on the branch fix/v110-findings (cut it from main first; it was merged and deleted after v1.1.1).
 
 You are the arbiter (Fable 5.2 at high); choose the model and effort for each delegated task from the table in the
 handoff, and give implementation from a written spec and long tuning loops to Opus agents instead of running them
