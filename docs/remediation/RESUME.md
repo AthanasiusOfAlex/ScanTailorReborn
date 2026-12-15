@@ -6,15 +6,14 @@ are in [HANDOFF.md](HANDOFF.md). This is the only resume prompt.
 
 ## Where things stand
 
-- Branch `fix/v110-findings`; nothing pushed. Session 3 moved the content boxes for the first time: the strip at
+- Branch `fix/v110-findings`; `main` stands at the tag `v1.1.1`, nothing after it is pushed. Session 3 moved the content boxes for the first time: the strip at
   the cut of a split scan is clustered with the page (C1), headers and folios in the outer edge strip are kept
   (A1), each glyph belongs to the cluster it is connected to (A4), the pass-2 width trim drops no text, and a box
   larger than the canvas gets a canvas of its own. Six reviewers saw about 60 pages better and one worse
   (torrell.2015 p7, one more line at the head on a camera page; C4, session 6).
-- **Release v1.1.1:** the user answered "Prepare v1.1.1" on 2026-12-15. The CHANGELOG section and the plugin
-  version are committed on the branch ("Release v1.1.1"). Whether it was merged into `main`, pushed and tagged is
-  in the header of the handoff; if not, those steps still need the user's word. Changes after that commit belong
-  to a new "Unreleased" section of the CHANGELOG.
+- **Release v1.1.1 was made on 2026-12-15** (merged into `main`, pushed, tagged). Open, each with the user's
+  word: the Homebrew formula in the tap and the update of the installed plugin (see the header of the handoff).
+  Changes after the tag belong to a new "Unreleased" section of the CHANGELOG.
 - Run `fix-s3b` (rings 1 to 3, the committed binary) is the state after session 3: `<lib>/runs/fix-s3b/` with
   `check-losses.ring-2.json`, `check-losses.ring-3.json`, `page-ink.ring-*.json` and `warned.json`. Compare
   session 4 with `v110` and with `fix-s3b`. `fix-s3` is the run the six reviewers saw (two small commits older);
@@ -43,8 +42,8 @@ Start a fresh session in `~/Claude/Projects/ScanTailorReborn` with **model Fable
 We are remedying the findings of the v1.1.0 stress test. Read docs/remediation/HANDOFF.md: the top, "How the work
 is organized", "Session 4: fix 5, part 1 (number and label columns, side notes)", "Practical notes", "Standing
 constraints" and the log of session 3 with its open points; read the sections on A2 and A3 in 1.4 of
-docs/testing/FINDINGS.md and ruling R8. If the header of the handoff says the release v1.1.1 is still not
-merged, pushed and tagged, ask me about it first. Then run session 4 as the handoff describes it, following "The loop of every session" and the budget
+docs/testing/FINDINGS.md and ruling R8. If the header of the handoff says the Homebrew formula for v1.1.1 is
+still to do, ask me about it first. Then run session 4 as the handoff describes it, following "The loop of every session" and the budget
 rules:
 
 1. First the silent open point of session 3: letters joined to a crease in the gutter strip are erased with the

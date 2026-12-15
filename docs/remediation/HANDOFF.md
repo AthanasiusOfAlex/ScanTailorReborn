@@ -1,12 +1,14 @@
 # Remediation of the v1.1.0 findings: handoff
 
 **Last updated:** 2026-12-15, end of session 3 (gutter strip, edge strip, A4, width trim, canvas). **Release
-v1.1.1:** asked on 2026-12-15, the user answered "Prepare v1.1.1". It is prepared on the branch (the CHANGELOG
-section "9. v1.1.1" and the plugin version, in the commit "Release v1.1.1"); the merge into `main`, the push, the
-tag and the Homebrew tap wait for the user's word (steps in [../DEVELOPMENT.md](../DEVELOPMENT.md), "Releasing").
+v1.1.1:** made on 2026-12-15 on the user's word ("Merge, push, tag"): the branch was merged into `main` by
+fast-forward and pushed, and the tag `v1.1.1` is on this commit. **Still to do, each with the user's word:** the
+Homebrew formula in the tap (`~/Claude/Projects/homebrew-scantailor-reborn`; steps 3 to 5 of "Releasing" in
+[../DEVELOPMENT.md](../DEVELOPMENT.md)) and the update of the installed plugin (finding 3.3).
 **Next:** session 4 (number and label columns, side notes; the marginalia model).
 [RESUME.md](RESUME.md) holds the prompt for it.
-**Branch:** `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0). Nothing is pushed.
+**Branch:** `fix/v110-findings`, cut from `main` at `f674894` (v1.1.0); `main` and `origin/main` stand at the tag
+`v1.1.1`. The work goes on on the branch; what comes after the tag is not pushed.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
 and resume prompt are in git at commit `027c776` (`docs/testing/HANDOFF.md`, `docs/testing/RESUME.md`); this file
 replaces them. There is one handoff and one resume prompt, here.
