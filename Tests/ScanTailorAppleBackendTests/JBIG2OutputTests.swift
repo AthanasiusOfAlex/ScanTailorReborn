@@ -418,6 +418,93 @@ struct JBIG2PDFOutputTests {
         #expect(!(try Data(contentsOf: target).ranges(of: Data("/JBIG2Decode".utf8)).isEmpty))
     }
 
+    /// Rewrites the classic xref of a Quartz PDF: `entries` maps object numbers to new 20-byte entries,
+    /// and entries past the old /Size extend the table (the trailer's /Size follows).
+    private static func patchXref(of url: URL, entries: [Int: String]) throws {
+        var bytes = try Data(contentsOf: url)
+        let xrefStart = try #require(bytes.ranges(of: Data("\nxref\n".utf8)).last).lowerBound + 1
+        let tail = String(decoding: bytes[xrefStart...], as: UTF8.self)
+        var lines = tail.components(separatedBy: "\n")
+        // lines[0] "xref", lines[1] "0 N", then N entries, then "trailer" ...
+        let count = try #require(Int(lines[1].split(separator: " ")[1]))
+        var table = Array(lines[2..<(2 + count)])
+        let newCount = max(count, (entries.keys.max() ?? 0) + 1)
+        while table.count < newCount { table.append("0000000000 00000 f ") }
+        for (number, entry) in entries { table[number] = entry }
+        lines.replaceSubrange(2..<(2 + count), with: table)
+        lines[1] = "0 \(newCount)"
+        var newTail = lines.joined(separator: "\n")
+        newTail = newTail.replacingOccurrences(of: "/Size \(count) ", with: "/Size \(newCount) ")
+        bytes.replaceSubrange(xrefStart..., with: Data(newTail.utf8))
+        try bytes.write(to: url)
+    }
+
+    private static func quartzPage(at url: URL, bitmap: BinaryBitmap) throws {
+        var writer = try ApplePDFDocumentWriter(destinationURL: url)
+        writer.skipsJBIG2Rewrite = true
+        try writer.appendPage(
+            bitmap: bitmap,
+            dpi: 72,
+            pageBoxPoints: Rect2D(x: 0, y: 0, width: Double(bitmap.width), height: Double(bitmap.height)),
+            ocrLayer: [RecognizedTextObservation(text: "Delta", confidence: 0.9, boundingBox: Rect2D(x: 0.1, y: 0.1, width: 0.4, height: 0.1))]
+        )
+        try writer.finalize()
+    }
+
+    @Test("In-use xref entries for objects that are not in the file and not needed become free entries")
+    func phantomEntries() throws {
+        let url = JBIG2TestSupport.temporaryURL("phantom")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bitmap = JBIG2TestSupport.textLike(width: 300, height: 200, seed: 8)
+        try Self.quartzPage(at: url, bitmap: bitmap)
+        // As Quartz sometimes writes: an object marked in use at offset 0. Also an entry that points at
+        // another object's "N G obj", and one with a generation that the object does not have.
+        let original = try Data(contentsOf: url)
+        let firstObject = try #require(original.ranges(of: Data("1 0 obj".utf8)).first).lowerBound
+        try Self.patchXref(of: url, entries: [
+            200: "0000000000 00000 n ",
+            201: String(format: "%010d 00000 n ", firstObject),
+            202: String(format: "%010d 00003 n ", firstObject),
+        ])
+
+        let replacement = PDFImageStreamRewriter.Replacement(
+            data: JBIG2GenericRegionEncoder.encodeEmbeddedPage(bitmap, dpi: 72), width: 300, height: 200
+        )
+        try PDFImageStreamRewriter.rewrite(fileAt: url, replacements: [replacement])
+
+        let bytes = try Data(contentsOf: url)
+        let xref = String(decoding: bytes[try #require(bytes.ranges(of: Data("\nxref\n".utf8)).last).lowerBound...], as: UTF8.self)
+        let entries = xref.components(separatedBy: "\n").dropFirst(3)
+        for number in 200...202 { #expect(entries[entries.startIndex + number].hasSuffix(" f "), "entry \(number)") }
+        #expect(!entries.prefix(203).contains { $0.hasPrefix("0000000000") && $0.hasSuffix(" n ") })
+        let document = try #require(CGPDFDocument(url as CFURL))
+        let rendered = try #require(JBIG2TestSupport.render(document, pageIndex: 0))
+        #expect(JBIG2TestSupport.mismatches(rendered: rendered, bitmap: bitmap) == 0)
+        #expect(PDFDocument(url: url)?.page(at: 0)?.string?.contains("Delta") == true)
+    }
+
+    @Test("A needed object whose xref entry points nowhere makes the rewriter throw")
+    func missingNeededObject() throws {
+        let url = JBIG2TestSupport.temporaryURL("missing-needed")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bitmap = JBIG2TestSupport.textLike(width: 300, height: 200, seed: 9)
+        try Self.quartzPage(at: url, bitmap: bitmap)
+        // The /Info dictionary is needed (the trailer refers to it); pretend it is at offset 0.
+        let trailer = String(decoding: try Data(contentsOf: url).suffix(400), as: UTF8.self)
+        let infoRange = try #require(trailer.range(of: #"/Info (\d+) 0 R"#, options: .regularExpression))
+        let info = try #require(Int(trailer[infoRange].split(separator: " ")[1]))
+        try Self.patchXref(of: url, entries: [info: "0000000000 00000 n "])
+        let patched = try Data(contentsOf: url)
+
+        let replacement = PDFImageStreamRewriter.Replacement(
+            data: JBIG2GenericRegionEncoder.encodeEmbeddedPage(bitmap, dpi: 72), width: 300, height: 200
+        )
+        #expect(throws: PDFImageRewriteError.self) {
+            try PDFImageStreamRewriter.rewrite(fileAt: url, replacements: [replacement])
+        }
+        #expect(try Data(contentsOf: url) == patched)
+    }
+
     @Test("A file that is not a PDF makes the rewriter throw and stays untouched")
     func notAPDF() throws {
         let url = JBIG2TestSupport.temporaryURL("not-a-pdf")

@@ -334,6 +334,10 @@ private struct Rewriter {
     var inUse: [Int: (offset: Int, generation: Int)] = [:]
     /// Free entries of the table: number → generation.
     var free: [Int: Int] = [:]
+    /// Entries marked in use whose offset does not hold that object's "N G obj": number → generation.
+    /// Quartz sometimes writes such an entry at offset 0 for an object it never wrote. Nothing may need
+    /// them (a reference to one throws); the new table lists them as free.
+    var missing: [Int: Int] = [:]
     let trailer: [String: PDFValue]
     let xrefOffset: Int
     /// Parsed objects (streams: their dictionary), filled on demand.
@@ -372,12 +376,18 @@ private struct Rewriter {
                 let kind = scanner.regularToken()
                 switch kind {
                 case "n":
-                    guard entryOffset > 0, entryOffset < bytes.count else { throw fail("object \(number) lies outside the file") }
-                    inUse[number] = (entryOffset, generation)
+                    if Self.holdsObjectHeader(bytes, at: entryOffset, number: number, generation: generation) {
+                        inUse[number] = (entryOffset, generation)
+                        missing[number] = nil
+                    } else {
+                        missing[number] = generation
+                        inUse[number] = nil
+                    }
                     free[number] = nil
                 case "f":
                     free[number] = generation
                     inUse[number] = nil
+                    missing[number] = nil
                 default:
                     throw fail("bad cross-reference entry for object \(number)")
                 }
@@ -390,6 +400,21 @@ private struct Rewriter {
         }
         guard case .reference = trailer["Root"] else { throw fail("the trailer has no /Root") }
         guard case .integer = trailer["Size"] else { throw fail("the trailer has no /Size") }
+    }
+
+    /// Whether `offset` lies in the file and starts with "number generation obj".
+    private static func holdsObjectHeader(_ bytes: UnsafeRawBufferPointer, at offset: Int, number: Int, generation: Int) -> Bool {
+        guard offset > 0, offset < bytes.count else { return false }
+        var scanner = PDFLexer(bytes: bytes, position: offset)
+        guard let foundNumber = try? scanner.integer(), let foundGeneration = try? scanner.integer() else { return false }
+        return foundNumber == number && foundGeneration == generation && scanner.regularToken() == "obj"
+    }
+
+    /// Throws if `number` is an in-use entry that points nowhere: something needs an object the file lacks.
+    func requirePresent(_ number: Int) throws(PDFImageRewriteError) {
+        if missing[number] != nil {
+            throw fail("object \(number) is needed, but its cross-reference entry does not point at it")
+        }
     }
 
     private static func lastRange(of pattern: [UInt8], in bytes: UnsafeRawBufferPointer, from start: Int) -> Int? {
@@ -411,6 +436,7 @@ private struct Rewriter {
     /// The value of object `number` (a stream's dictionary for a stream).
     mutating func object(_ number: Int) throws(PDFImageRewriteError) -> (value: PDFValue, isStream: Bool) {
         if let cached = cache[number] { return cached }
+        try requirePresent(number)
         guard let entry = inUse[number] else { throw fail("object \(number) is not in the cross-reference table") }
         var scanner = PDFLexer(bytes: bytes, position: entry.offset)
         let foundNumber = try scanner.integer()
@@ -432,6 +458,8 @@ private struct Rewriter {
     mutating func resolve(_ value: PDFValue?) throws(PDFImageRewriteError) -> PDFValue? {
         guard let value else { return nil }
         if case .reference(let number, _) = value {
+            try requirePresent(number)
+            // A reference to a free or absent object is null (ISO 32000-1, 7.3.10).
             guard inUse[number] != nil else { return .null }
             return try object(number).value
         }
@@ -525,6 +553,7 @@ private struct Rewriter {
         var pending: [Int] = []
         PDFValue.dictionary(trailer).collectReferences(into: &pending)
         while let number = pending.popLast() {
+            try requirePresent(number)
             guard inUse[number] != nil, seen.insert(number).inserted else { continue }
             if replaced.contains(number) { continue }
             try object(number).value.collectReferences(into: &pending)
@@ -626,7 +655,7 @@ private struct Rewriter {
                     } else if let old = inUse[number] {
                         generation = min(65535, old.generation + 1) // freed now
                     } else {
-                        generation = free[number] ?? 0
+                        generation = free[number] ?? missing[number] ?? 0
                     }
                     table += try xrefEntry(nextFree[number]!, generation, "f")
                 }
