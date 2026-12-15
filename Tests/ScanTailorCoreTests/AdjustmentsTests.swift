@@ -388,12 +388,12 @@ struct AdjustmentsTests {
         var box = try #require(manifest.pages[3].layoutPlan.sourceContentBox)
         box = Rect2I(minX: box.minX - 200, minY: 2, maxX: box.maxX + 200, maxY: box.maxY)
         manifest.pages[3].layoutPlan.sourceContentBox = box
-        // The shadow fused with the lines, so the text block is as wide (the review measures the text block's width).
-        manifest.pages[3].layoutPlan.textBlockBox = box
         let findings = ScanTailorCLI.reviewFindings(manifest)
         let finding = try #require(findings.first, "\(findings)")
         #expect(findings.count == 1 && finding.page == 4 && finding.scan == "s4")
         #expect(finding.reasons.contains { $0.contains("wide") } && finding.reasons.contains { $0.contains("top edge") })
+        // The text block is not wider than its neighbours': the box is listed because it reaches beyond it.
+        #expect(finding.reasons.contains { $0.contains("beyond the text block") }, "\(finding)")
         #expect(finding.suggestion?.contains("\"s4\": { \"contentBox\": { \"rect\"") == true, "\(finding)")
         let text = ScanTailorCLI.formatReview(findings)
         #expect(text.contains("Pages to check (1)") && text.contains("page 4 (s4)"), "\(text)")

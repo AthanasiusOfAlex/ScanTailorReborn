@@ -222,6 +222,15 @@ struct VerticalPlacementTests {
         #expect(book.canvasSize == Size2I(width: 1800, height: 2550))
     }
 
+    @Test("An outlier taller than the book's canvas (though within the frame's tolerance) is fitted, not cut at the foot")
+    func tallOutlierIsNotCut() throws {
+        // 2590 px is within 8 % of the 2400 px frame, but taller than the 2550 px canvas.
+        let tall = Rect2I(x: 300, y: 250, width: 1500, height: 2590)
+        let plan = Self.harmonizeWithOutliers([Self.input(8, tall, pageSize: Size2I(width: 2100, height: 3000))]).pagePlans[8]
+        #expect(plan.canvasSize == Size2I(width: 1500 + 300, height: 2590 + 150))
+        #expect(plan.destinationOrigin == Point2I(x: 150, y: 75))
+    }
+
     @Test("A fitted page is not shrunk below two thirds of the book's page: a tall narrow strip gets the book's width, its own height, centred")
     func fittedPageKeepsTwoThirds() throws {
         // A fore-edge strip 0.45 in wide and 9 in tall, the only thing kept on an outlier scan.

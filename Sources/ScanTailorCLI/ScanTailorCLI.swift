@@ -116,6 +116,8 @@ public struct ScanTailorCLI {
         public var outlierTolerance: Double = 0.08
         /// Exact outlier pages, 1-based output pages (`--outlier-pages`); `nil` is automatic, empty is "none".
         public var outlierPages: Set<Int>? = nil
+        /// `--outlier-canvas isolated` (default): an outlier that fits takes the book's page, another a page fitted to
+        /// its content; `shared` places outliers on the book's canvas by the rules before ruling R7.
         public var isolateOutlierCanvases: Bool = true
         /// Scan references (`s45L`) in `--outlier-pages`; they join `outlierPages` as the exact outlier list.
         public var outlierScanRefs: [PageReference] = []
@@ -1060,7 +1062,11 @@ public struct ScanTailorCLI {
                     guard let d = page.dimension, d.dimensionClass == .outlier else { return nil }
                     let kinds = d.kinds.map(\.rawValue).joined(separator: "/")
                     let scale = d.scaleMismatch ? " scale≠" : ""
-                    let own = d.pdfPageSizePoints.map { String(format: " fitted to its content %.1f×%.1f in", $0.width / 72, $0.height / 72) } ?? ""
+                    let manual = page.manualOverride
+                    let byHand = manual?.pageSizeInches != nil || manual?.overrideDestinationOrigin != nil || manual?.destinationOffset != nil
+                    let own = d.pdfPageSizePoints.map {
+                        String(format: byHand ? " own %.1f×%.1f in (the scan's canvas, set by hand)" : " fitted to its content %.1f×%.1f in", $0.width / 72, $0.height / 72)
+                    } ?? ""
                     return "p\(page.outputPageIndex + 1) \(kinds) \(Self.percent(d.widthDeviation)) W \(Self.percent(d.heightDeviation)) H\(scale)\(own)"
                 }
                 if !described.isEmpty { text += " (" + described.prefix(6).joined(separator: "; ") + (described.count > 6 ? "; …" : "") + ")" }
@@ -1234,7 +1240,7 @@ public struct ScanTailorCLI {
                                    are kept out of the book's page size) or off
       --outlier-pages <list|none>  Exact outlier pages (1-based output pages and scans, e.g. 1,45,89-91,s120L);
                                    overrides automatic detection completely
-      --outlier-canvas <mode>      isolated (default: each outlier gets its own page size) or shared
+      --outlier-canvas <mode>      isolated (default: an outlier that fits takes the book's page, another a page fitted to its content) or shared
       --outlier-tolerance <frac>   Relative size difference that makes a page an outlier (default 0.08)
       --no-running-headers         Disable running-header detection (and with it, vertical registration)
       --no-ocr                     Disable OCR searchable text layer

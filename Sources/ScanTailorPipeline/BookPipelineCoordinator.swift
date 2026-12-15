@@ -606,7 +606,9 @@ public struct BookPipelineCoordinator: Sendable {
         public var verticalRegistrationConfiguration: VerticalRegistration.Configuration
         /// Consensus-dimension clustering (Substep 6.2.1): which pages share the book's page size.
         public var dimensionConsensusConfiguration: DimensionConsensus.Configuration
-        /// Draw each dimensional outlier on its own PDF page size instead of the book's shared canvas (Substep 6.2.2).
+        /// Give each dimensional outlier its own layout instead of the book's shared placement (Substep 6.2.2, ruling R7):
+        /// an outlier whose content fits the book's page is laid out on it; otherwise it gets a page fitted to its
+        /// content. One placed or sized by hand keeps a canvas the size of its scan.
         public var isolateOutlierCanvases: Bool
         /// Per-scan and per-page edits from an adjustments file (`--apply-manifest`, Substep 6.3.1).
         public var adjustments: PageAdjustments
@@ -2120,6 +2122,7 @@ public struct BookPipelineCoordinator: Sendable {
             // A manual shift of the content (`offset`), applied after every automatic placement rule.
             if let offset = p1.manualOverride?.destinationOffset {
                 plan.destinationOrigin = Point2I(x: plan.destinationOrigin.x + offset.x, y: plan.destinationOrigin.y + offset.y)
+                plan.marginalFitShiftPixels = nil
             }
             finalPlans.append(plan)
             isolatedCanvasFlags.append(isolatedCanvas)

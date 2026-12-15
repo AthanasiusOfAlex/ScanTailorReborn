@@ -140,6 +140,10 @@ struct OutlierCanvasTests {
         let plan = withOrigin.manifest.pages[0].layoutPlan
         #expect(plan.canvasSize == proposed)
         #expect(plan.destinationOrigin == Point2I(x: 20, y: 30))
+        // The summary does not call the scan's canvas "fitted to its content".
+        let summary = ScanTailorCLI.formatManifestSummary(withOrigin.manifest)
+        #expect(summary.contains("(the scan's canvas, set by hand)") && !summary.contains("fitted to its content"), "\(summary)")
+        #expect(ScanTailorCLI.formatManifestSummary(first.manifest).contains("fitted to its content"))
 
         var offset = first.manifest
         offset.pages[0].manualOverride = PageManualOverride(destinationOffset: Point2I(x: 5, y: 0))

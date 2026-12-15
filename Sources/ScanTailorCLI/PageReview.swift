@@ -22,6 +22,9 @@ extension ScanTailorCLI {
 
     /// Smallest ratio to the book's typical text block that makes a block suspicious.
     static let reviewOversizeRatio = 1.08
+    /// A box without its marginal print that reaches beyond the text block by more than the book's farther marginalia
+    /// zone end plus this many inches is listed as wide.
+    static let reviewBeyondZoneInches = 0.25
     /// A fit shift (``MarginHarmonizer/PageLayoutPlan/marginalFitShiftPixels``) of at least this many inches is listed.
     static let reviewFitShiftInches = 0.1
     /// A box this close to the top of the scan (inches) swallowed the scan's edge.
@@ -61,7 +64,9 @@ extension ScanTailorCLI {
     /// Pages that most likely need a person's (or an agent's) eye.
     ///
     /// The box reasons: text blocks far wider than the book's typical text block (widths are those of the text
-    /// blocks, so side notes do not make a page wide), boxes far taller than typical, boxes that touch the scan's top
+    /// blocks, so side notes do not make a page wide), boxes whose content without the marginal print reaches beyond
+    /// the text block on a side by more than the book's farther marginalia zone end plus 0.25 in (junk beside the
+    /// text: a gutter shadow, scan-edge ink, a kept blot), boxes far taller than typical, boxes that touch the scan's top
     /// edge, boxes larger than the book's page, which got a page of their own (`ownCanvasReason`; nothing is lost, so
     /// no loss kind), and pages whose text the fit moved by 0.1 in or more so that marginal print outside the side
     /// margin stays on the page (`marginalFitShiftPixels`; no loss kind). Headers registration could not use are
@@ -116,6 +121,10 @@ extension ScanTailorCLI {
         }
         let typicalWidth = median(ordinary.compactMap { textWidth($0.layoutPlan).map(inches) })
         let typicalHeight = median(ordinary.compactMap { $0.layoutPlan.sourceContentBoxWithoutMarginalia.map { inches($0.height) } })
+        // How far the content may reach beyond the text block on a side before it is suspect: the farther end of the
+        // book's marginalia zones plus 0.25 in (0.25 in in a book without zones).
+        let zoneFar = max(manifest.marginaliaModel?.left?.toInches ?? 0, manifest.marginaliaModel?.right?.toInches ?? 0)
+        let reachBeyondBlock = zoneFar + reviewBeyondZoneInches
         let bookHasHeaders = (manifest.verticalRegistration?.headerPageCount ?? 0) >= 3
         let stamps = stampBoxes(manifest)
         var maskedFraction: [Int: Double] = [:]
@@ -141,6 +150,15 @@ extension ScanTailorCLI {
                 if let typicalHeight, h > reviewOversizeRatio * typicalHeight {
                     reasons.append("box \(f(h)) in tall (typical \(f(typicalHeight)))")
                     boxProblem = true
+                }
+                // Junk beside the text (a gutter shadow, scan-edge ink) widens the box, not the text block.
+                if let block = plan.textBlockBox, !reasons.contains(where: { $0.hasPrefix("box ") && $0.contains(" wide ") }) {
+                    let beyond = [("left", block.minX - box.minX), ("right", box.maxX - block.maxX)].max { $0.1 < $1.1 }!
+                    if inches(beyond.1) > reachBeyondBlock {
+                        reasons.append("box \(f(inches(box.width))) in wide, its text block \(f(inches(block.width))) in: "
+                            + "it reaches \(f(inches(beyond.1))) in beyond the text block at the \(beyond.0), farther than side notes stand")
+                        boxProblem = true
+                    }
                 }
                 if inches((plan.sourceContentBox ?? box).minY) < reviewScanEdgeInches {
                     reasons.append("box touches the top edge of the scan")

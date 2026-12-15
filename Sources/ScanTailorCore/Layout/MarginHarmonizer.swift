@@ -267,9 +267,12 @@ public struct MarginHarmonizer: Sendable {
         public var destinationOrigin: Point2I
         /// Target canonical output canvas dimensions in pixels (at `dpi`, typically 600 DPI).
         public var canvasSize: Size2I
-        /// For Tier 2 pages, which vertical edge was pinned to the canonical frame; for Tier 3 pages, `.bottom`
-        /// when a narrow opening sits on the frame bottom (`nil` for Tier 1, for other Tier 3 pages and for plans
-        /// written before Substep 6.1.2).
+        /// How rule V3 placed the page top to bottom (``VerticalAnchorEdge``): `.top`, `.bottom` (on the foot line)
+        /// or `.natural` for a page placed by rules 3 to 5 of any tier (tier 1 openings and tier 3 pages included),
+        /// `.top` for a tier 2 header page. `nil` for a tier 1 page that hangs from the frame top by rule 1 or 2, a
+        /// blank page, an outlier centred on the book's page or fitted to its content, and plans written before
+        /// Substep 6.1.2. In the rules before rule V (camera books, forced tiers): tier 2 pages and tier 3 openings
+        /// on the frame bottom only.
         public var verticalAnchorEdge: VerticalAnchorEdge?
         /// For dimensional outliers (Substep 6.2.1), the page size this page should get on its own canvas
         /// (`nil` for canonical pages and for plans written before 6.2.1).
@@ -854,8 +857,20 @@ public struct MarginHarmonizer: Sendable {
             // The fit: the whole box lies on the canvas, `clearance` clear of its side edges, moved by the least
             // amount that achieves it; a box too wide for the clearance but not for the canvas is centred on it. A
             // box wider than the canvas starts at its left edge (and gets a canvas of its own below).
+            // What the fit keeps on the canvas, left to right: the box and the marks hanging at its line ends.
+            let fitMinX = det.hangingMarks.reduce(box.minX) { min($0, $1.minX) }
+            let fitMaxX = det.hangingMarks.reduce(box.maxX) { max($0, $1.maxX) }
+            let fitWidth = fitMaxX - fitMinX
+            /// The box's x when the box and its hanging marks lie on the canvas, `clearance` clear of its side edges,
+            /// moved by the least amount from `boxX`; centred when too wide for the clearance but not for the canvas.
+            /// When the marks make it wider than the canvas, the box alone is fitted.
             func fitted(_ boxX: Int) -> Int {
-                if box.width <= canvasSize.width - 2 * clearance {
+                let lead = box.minX - fitMinX
+                if fitWidth <= canvasSize.width - 2 * clearance {
+                    return min(max(boxX - lead, clearance), canvasSize.width - clearance - fitWidth) + lead
+                } else if fitWidth <= canvasSize.width {
+                    return (canvasSize.width - fitWidth) / 2 + lead
+                } else if box.width <= canvasSize.width - 2 * clearance {
                     return min(max(boxX, clearance), canvasSize.width - clearance - box.width)
                 } else if box.width <= canvasSize.width {
                     return (canvasSize.width - box.width) / 2
@@ -874,9 +889,12 @@ public struct MarginHarmonizer: Sendable {
             // laid out on it like a page of the book (centred left to right, never at the scan's offset, as the
             // scan has another size); otherwise its page is fitted to its content.
             if isOutlier && isolateOutliers {
+                // It must also lie whole on the book's canvas: in height, and in width with its hanging marks and
+                // the side clearances the fit keeps.
                 let fits = Double(block.width) <= Double(canonicalTextWidth) * (1 + tolerance)
                     && Double(box.height) <= Double(canonicalTextHeight) * (1 + tolerance)
-                    && box.width <= canvasSize.width - 2 * clearance
+                    && box.height <= canvasSize.height
+                    && fitWidth <= canvasSize.width - 2 * clearance
                 if fits {
                     // Vertical: by rule V against the pooled source frame when the scan has the book's height,
                     // else centred in the frame.

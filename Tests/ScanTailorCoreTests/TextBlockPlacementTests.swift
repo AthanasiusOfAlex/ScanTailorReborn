@@ -22,13 +22,13 @@ struct TextBlockPlacementTests {
 
     /// A page whose text block is `block`; `marginal` clusters are retained and listed as marginal print, `extra`
     /// are retained and not listed.
-    static func detection(block: Rect2I = block, marginal: [Rect2I] = [], extra: [Rect2I] = []) -> Detection {
+    static func detection(block: Rect2I = block, marginal: [Rect2I] = [], extra: [Rect2I] = [], hanging: [Rect2I] = []) -> Detection {
         let boxes = [block] + marginal + extra
         let box = boxes.dropFirst().reduce(boxes[0]) { $0.union($1) }
         return Detection(
             contentBox: box, mainBodyBox: block,
             retainedClusters: boxes.map { .init(exactBounds: $0, foregroundPixels: max(1, $0.area / 5)) },
-            rejectedClusters: [], textBlockBox: block, marginaliaBoxes: marginal, confidence: 0.95)
+            rejectedClusters: [], hangingMarks: hanging, textBlockBox: block, marginaliaBoxes: marginal, confidence: 0.95)
     }
 
     static func input(_ index: Int, _ detection: Detection, header: Bool = false) -> MarginHarmonizer.PageInput {
@@ -127,6 +127,19 @@ struct TextBlockPlacementTests {
             #expect(Self.blockLeft(book.pagePlans[k]) == 150)
             #expect(book.pagePlans[k].marginalFitShiftPixels == nil)
         }
+    }
+
+    @Test("The fit keeps a mark hanging at a line end beyond a side note on the canvas")
+    func fitKeepsHangingMarks() throws {
+        // 0.5 in margins; a note ending 0.47 in past the block; a mark 0.1 in past the note.
+        let note = Rect2I(x: Self.block.maxX + 21, y: 1200, width: 120, height: 60)
+        let mark = Rect2I(x: note.maxX + 20, y: 1210, width: 10, height: 20)
+        let pages = (0..<6).map { Self.input($0, Self.detection(marginal: $0 == 3 ? [note] : [], hanging: $0 == 3 ? [mark] : [])) }
+        let plan = MarginHarmonizer().harmonizeBook(pages: pages).pagePlans[3]
+        let box = try #require(plan.sourceContentBox)
+        let markRight = plan.destinationOrigin.x + mark.maxX - box.minX
+        #expect(markRight == 1800 - Self.clear, "mark ends at \(markRight)")
+        #expect(plan.marginalFitShiftPixels == -36)
     }
 
     @Test("A box wider than the canvas less the clearance but not than the canvas is centred on it")
@@ -229,17 +242,35 @@ struct TextBlockPlacementTests {
 
     // MARK: - (g) The review
 
-    @Test("A page with marginal print beside its text block is not listed as wide; typical width is the text block's")
+    @Test("Side notes inside the book's zone do not make a page wide; typical width is the text block's")
     func reviewMeasuresTheTextBlock() {
-        // A note above the block's first row (not listed as marginal print) widens the box by 0.75 in.
+        // Liguori-like: a note above the block's first row (not listed as marginal print), 0.75 in past the block,
+        // in a book whose zone ends 0.58 in out (0.58 + 0.25 in is the reach).
         let wide = Rect2I(x: 600, y: 600, width: 3450, height: 4800)
         let text = Rect2I(x: 600, y: 900, width: 3000, height: 4500)
         let note = Rect2I(x: 3780, y: 600, width: 270, height: 150)
-        let m = PageReviewLossTests.book {
+        var m = PageReviewLossTests.book {
             $0[2] = PageReviewLossTests.page(2, retained: [text, note], box: wide)
             $0[2].layoutPlan.textBlockBox = text
         }
+        m.marginaliaModel = .init(right: .init(fromInches: 0.03, toInches: 0.58, pageCount: 8))
         #expect(PageReviewLossTests.third(m) == nil, "\(PageReviewLossTests.text(PageReviewLossTests.third(m)))")
+    }
+
+    @Test("A box widened beyond its text block by junk, farther than side notes stand, is listed as wide")
+    func reviewCatchesJunkBesideTheText() throws {
+        // A blot 0.75 in right of the block in a book without zones (the reach is 0.25 in).
+        let wide = Rect2I(x: 600, y: 600, width: 3450, height: 4800)
+        let text = Rect2I(x: 600, y: 600, width: 3000, height: 4800)
+        let blot = Rect2I(x: 3900, y: 2000, width: 150, height: 150)
+        let m = PageReviewLossTests.book {
+            $0[2] = PageReviewLossTests.page(2, retained: [text, blot], box: wide)
+            $0[2].layoutPlan.textBlockBox = text
+        }
+        let f = try #require(PageReviewLossTests.third(m))
+        #expect(f.lossKinds.isEmpty)
+        #expect(f.reasons == ["box 5.75 in wide, its text block 5.00 in: it reaches 0.75 in beyond the text block at the right, farther than side notes stand"],
+                "\(PageReviewLossTests.text(f))")
     }
 
     @Test("A page whose text marginal print moved by 0.1 in or more is listed, with no loss kind")
