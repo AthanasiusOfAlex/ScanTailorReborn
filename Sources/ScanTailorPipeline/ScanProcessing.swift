@@ -92,6 +92,8 @@ struct SliceOutcome: Sendable, Codable {
     let appliedSkewDegrees: Double
     let dewarpApplied: Bool
     let dewarpVerticalSagPixels: Double
+    /// Peak excursion of the depth profile over the range of u the traced lines cover, in pixels.
+    let dewarpCoveredSagPixels: Double
     let dewarpResidualRMSPixels: Double
     let tracedLines: [PolyLine2D]
     let cleaned: BinaryBitmap
@@ -104,12 +106,13 @@ struct SliceOutcome: Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
-        case dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
+        case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
     }
 
     init(
         side: PageSide, edits: HeavyPageEdits, skewEstimate: SkewEstimate, appliedSkewDegrees: Double,
-        dewarpApplied: Bool, dewarpVerticalSagPixels: Double, dewarpResidualRMSPixels: Double,
+        dewarpApplied: Bool, dewarpVerticalSagPixels: Double, dewarpCoveredSagPixels: Double,
+        dewarpResidualRMSPixels: Double,
         tracedLines: [PolyLine2D], cleaned: BinaryBitmap, borderFallback: MacroBorderResult?,
         detection: ContentBoxDetector.DetectionResult, inkDensity: Double, isBlank: Bool?
     ) {
@@ -119,6 +122,7 @@ struct SliceOutcome: Sendable, Codable {
         self.appliedSkewDegrees = appliedSkewDegrees
         self.dewarpApplied = dewarpApplied
         self.dewarpVerticalSagPixels = dewarpVerticalSagPixels
+        self.dewarpCoveredSagPixels = dewarpCoveredSagPixels
         self.dewarpResidualRMSPixels = dewarpResidualRMSPixels
         self.tracedLines = tracedLines
         self.cleaned = cleaned
@@ -136,6 +140,7 @@ struct SliceOutcome: Sendable, Codable {
         appliedSkewDegrees = try c.decode(Double.self, forKey: .appliedSkewDegrees)
         dewarpApplied = try c.decode(Bool.self, forKey: .dewarpApplied)
         dewarpVerticalSagPixels = try c.decode(Double.self, forKey: .dewarpVerticalSagPixels)
+        dewarpCoveredSagPixels = try c.decodeIfPresent(Double.self, forKey: .dewarpCoveredSagPixels) ?? 0
         dewarpResidualRMSPixels = try c.decode(Double.self, forKey: .dewarpResidualRMSPixels)
         tracedLines = try c.decode([PolyLine2D].self, forKey: .tracedLines)
         guard let bitmap = try c.decode(CachedBitmap.self, forKey: .cleaned).bitmap else {
@@ -156,6 +161,7 @@ struct SliceOutcome: Sendable, Codable {
         try c.encode(appliedSkewDegrees, forKey: .appliedSkewDegrees)
         try c.encode(dewarpApplied, forKey: .dewarpApplied)
         try c.encode(dewarpVerticalSagPixels, forKey: .dewarpVerticalSagPixels)
+        try c.encode(dewarpCoveredSagPixels, forKey: .dewarpCoveredSagPixels)
         try c.encode(dewarpResidualRMSPixels, forKey: .dewarpResidualRMSPixels)
         try c.encode(tracedLines, forKey: .tracedLines)
         try c.encode(CachedBitmap(cleaned), forKey: .cleaned)
@@ -223,7 +229,7 @@ extension BookPipelineCoordinator {
         for part in [
             "dpi=\(c.processingDPI);out=\(c.outputDPI);gutter=\(c.gutterTrimWidth)",
             "prune=\(c.autoPruneBlankPages);blank=\(c.blankPageInkDensityThreshold)",
-            "dewarp=\(c.enableDewarp);sag=\(c.minDewarpSagPixelsAt600DPI)",
+            "dewarp=\(c.enableDewarp);sag=\(c.minDewarpSagPixelsAt600DPI);heldBeyondLines=1",
             String(reflecting: c.binarizerConfiguration),
             String(reflecting: c.cleanerConfiguration),
             String(reflecting: c.contentDetectorConfiguration),
@@ -375,13 +381,16 @@ extension BookPipelineCoordinator {
         var finalCleaned = initialCleaned
         var dewarpApplied = false
         var verticalSagPixels = 0.0
+        var coveredSagPixels = 0.0
         var residualRMS = 0.0
 
         if configuration.enableDewarp && !edits.disableDewarp {
             let solution = clock.measure("pass1.dewarp") { context.dewarpSolver.solve(pageSize: pageSize, lines: tracedLines) }
             if let model = solution.model {
                 residualRMS = model.residualRMSPixels
-                // Peak vertical excursion across u in [-0.85, 0.85].
+                coveredSagPixels = model.coveredSagPixels
+                // Peak vertical excursion across u in [-0.85, 0.85] of the unclamped profile: the gate. (The warp holds the
+                // profile flat beyond the range the traced lines cover; see `SurfaceModel.clampedDepthProfile`.)
                 var minZ = 0.0
                 var maxZ = 0.0
                 for step in -17...17 {
@@ -470,6 +479,7 @@ extension BookPipelineCoordinator {
             appliedSkewDegrees: appliedSkew,
             dewarpApplied: dewarpApplied,
             dewarpVerticalSagPixels: verticalSagPixels,
+            dewarpCoveredSagPixels: coveredSagPixels,
             dewarpResidualRMSPixels: residualRMS,
             tracedLines: tracedLines,
             cleaned: finalCleaned,

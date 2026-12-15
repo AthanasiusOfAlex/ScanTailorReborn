@@ -182,6 +182,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     public var dewarpApplied: Bool
     /// Maximum vertical sag in pixels across the fitted 3D surface model.
     public var dewarpVerticalSagPixels: Double
+    /// Peak excursion in pixels of the fitted depth profile over the range of u the traced lines cover (the warp
+    /// holds the profile flat beyond it). `nil` for manifests written before it was reported.
+    public var dewarpCoveredSagPixels: Double?
     /// RMS vertical residual in pixels of the 3D surface fit (`0` if not applied).
     public var dewarpResidualRMSPixels: Double
     /// Number of text-line polylines traced on this page.
@@ -223,6 +226,7 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         skewConfidence: Double,
         dewarpApplied: Bool,
         dewarpVerticalSagPixels: Double,
+        dewarpCoveredSagPixels: Double? = nil,
         dewarpResidualRMSPixels: Double,
         tracedLineCount: Int,
         tracedLines: [PolyLine2D],
@@ -250,6 +254,7 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         self.skewConfidence = skewConfidence
         self.dewarpApplied = dewarpApplied
         self.dewarpVerticalSagPixels = dewarpVerticalSagPixels
+        self.dewarpCoveredSagPixels = dewarpCoveredSagPixels
         self.dewarpResidualRMSPixels = dewarpResidualRMSPixels
         self.tracedLineCount = tracedLineCount
         self.tracedLines = tracedLines
@@ -1128,6 +1133,7 @@ public struct BookPipelineCoordinator: Sendable {
         let skewConfidence: Double
         let dewarpApplied: Bool
         let dewarpVerticalSagPixels: Double
+        let dewarpCoveredSagPixels: Double
         let dewarpResidualRMSPixels: Double
         let tracedLines: [PolyLine2D]
         let cleanedBitmap: BinaryBitmap
@@ -1839,6 +1845,7 @@ public struct BookPipelineCoordinator: Sendable {
                     skewConfidence: slice.skewEstimate.confidence,
                     dewarpApplied: slice.dewarpApplied,
                     dewarpVerticalSagPixels: slice.dewarpVerticalSagPixels,
+                    dewarpCoveredSagPixels: slice.dewarpCoveredSagPixels,
                     dewarpResidualRMSPixels: slice.dewarpResidualRMSPixels,
                     tracedLines: tracedLines,
                     cleanedBitmap: finalCleaned,
@@ -2247,6 +2254,7 @@ public struct BookPipelineCoordinator: Sendable {
                     skewConfidence: p1.skewConfidence,
                     dewarpApplied: p1.dewarpApplied,
                     dewarpVerticalSagPixels: p1.dewarpVerticalSagPixels,
+                    dewarpCoveredSagPixels: p1.dewarpCoveredSagPixels,
                     dewarpResidualRMSPixels: p1.dewarpResidualRMSPixels,
                     tracedLineCount: p1.tracedLines.count,
                     tracedLines: p1.tracedLines,

@@ -50,6 +50,10 @@ public struct CylindricalDewarpSolver: Sendable {
     /// horizontal coordinate $u = s^{-1}(\hat{u})$ via inverse arc-length parameterization, and
     /// vertical source coordinate:
     /// $$v_{\text{src}}(u, v) = v + (1 + \beta v) \cdot (\alpha_1 u^3 + \alpha_2 u^2 + \alpha_3 u)$$
+    ///
+    /// The vertical term of the warp does not extrapolate the profile past the samples it was fitted to: outside
+    /// [``coveredUMin``, ``coveredUMax``] it is held at its value at the nearest covered end, so ink beyond the
+    /// traced lines moves rigidly up or down with the nearest line end.
     public struct SurfaceModel: Sendable, Equatable {
         /// Cubic depth coefficient $\alpha_1$ (models S-curve or asymmetric gutter roll-off).
         public let alpha1: Double
@@ -71,6 +75,10 @@ public struct CylindricalDewarpSolver: Sendable {
         public let residualRMSPixels: Double
         /// Number of text lines used in the fit.
         public let fittedLineCount: Int
+        /// Smallest normalized $u$ of the samples that entered the fit.
+        public let coveredUMin: Double
+        /// Largest normalized $u$ of the samples that entered the fit.
+        public let coveredUMax: Double
 
         public init(
             alpha1: Double,
@@ -82,7 +90,9 @@ public struct CylindricalDewarpSolver: Sendable {
             centerY: Double,
             halfHeight: Double,
             residualRMSPixels: Double,
-            fittedLineCount: Int
+            fittedLineCount: Int,
+            coveredUMin: Double = -1.0,
+            coveredUMax: Double = 1.0
         ) {
             self.alpha1 = alpha1
             self.alpha2 = alpha2
@@ -94,6 +104,8 @@ public struct CylindricalDewarpSolver: Sendable {
             self.halfHeight = halfHeight
             self.residualRMSPixels = residualRMSPixels
             self.fittedLineCount = fittedLineCount
+            self.coveredUMin = min(coveredUMin, coveredUMax)
+            self.coveredUMax = max(coveredUMin, coveredUMax)
         }
 
         /// Evaluates the normalized depth / baseline profile $Z(u) = \alpha_1 u^3 + \alpha_2 u^2 + \alpha_3 u$.
@@ -106,6 +118,26 @@ public struct CylindricalDewarpSolver: Sendable {
         @inline(__always)
         public func depthDerivative(u: Double) -> Double {
             (3.0 * alpha1 * u + 2.0 * alpha2) * u + alpha3
+        }
+
+        /// The profile the warp uses: $Z$ inside the covered range, held at its value at the nearest covered end
+        /// outside it.
+        @inline(__always)
+        public func clampedDepthProfile(u: Double) -> Double {
+            depthProfile(u: min(max(u, coveredUMin), coveredUMax))
+        }
+
+        /// Peak excursion (max - min) of the profile over the covered range, in pixels.
+        public var coveredSagPixels: Double {
+            let steps = 200
+            var minZ = Double.infinity
+            var maxZ = -Double.infinity
+            for k in 0...steps {
+                let z = depthProfile(u: coveredUMin + (coveredUMax - coveredUMin) * Double(k) / Double(steps))
+                minZ = min(minZ, z)
+                maxZ = max(maxZ, z)
+            }
+            return (maxZ - minZ) * halfHeight
         }
     }
 
@@ -325,6 +357,11 @@ public struct CylindricalDewarpSolver: Sendable {
         }
         let rmsPixels = totalSamples > 0 ? (sumSqError / Double(totalSamples)).squareRoot() : 0.0
 
+        // The range of u the samples cover: the warp holds the profile at its ends beyond it.
+        let coveredU = normalizedLines.lazy.flatMap { $0 }.map(\.u)
+        let coveredUMin = coveredU.min() ?? -1.0
+        let coveredUMax = coveredU.max() ?? 1.0
+
         let model = SurfaceModel(
             alpha1: alpha1,
             alpha2: alpha2,
@@ -335,7 +372,9 @@ public struct CylindricalDewarpSolver: Sendable {
             centerY: centerY,
             halfHeight: halfHeight,
             residualRMSPixels: rmsPixels,
-            fittedLineCount: normalizedLines.count
+            fittedLineCount: normalizedLines.count,
+            coveredUMin: coveredUMin,
+            coveredUMax: coveredUMax
         )
 
         let grid = buildDewarpGrid(pageSize: pageSize, model: model)
@@ -352,7 +391,9 @@ public struct CylindricalDewarpSolver: Sendable {
         let rows = configuration.gridRows
 
         // Build a dense arc-length lookup table for u in [-1, 1].
-        // Physical slope dz/dx is proportional to (halfHeight / halfWidth) * Z'(u).
+        // Physical slope dz/dx is proportional to (halfHeight / halfWidth) * Z'(u). Unlike the vertical term below, this
+        // horizontal term uses the unclamped profile: holding it flat would change the width of curled pages whose lines
+        // stop short of the gutter.
         let tableSteps = 512
         var uTable = [Double](repeating: 0.0, count: tableSteps + 1)
         var sTable = [Double](repeating: 0.0, count: tableSteps + 1)
@@ -423,7 +464,7 @@ public struct CylindricalDewarpSolver: Sendable {
 
             for col in 0..<cols {
                 let uSrc = columnSourceU[col]
-                let z = model.depthProfile(u: uSrc)
+                let z = model.clampedDepthProfile(u: uSrc)
                 let vSrc = vRect + perspectiveScale * z
 
                 let xSrc = model.centerX + uSrc * model.halfWidth
