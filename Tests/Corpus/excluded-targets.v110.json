@@ -1,7 +1,7 @@
 {
  "version": 1,
  "run": "v110",
- "note": "Targets of confirmed-losses.v110.json that are not print: build-targets drops a target of the named entry and page whose box [x0, y0, x1, y1, inkPx] (px of the cleaned page of run v110) equals the record's box, and counts the drops in the check record (excluded). A record that matches no target is reported. Checked by eye on crops of the cleaned page beside the source scan (fix-s3 diagnosis, session 3): the gutter shadow of vermeersch.1932, the paper rim, desk and fore-edge of simpson.1968, the margin streak of keenan.1993.",
+ "note": "Targets of confirmed-losses.v110.json that are not print: build-targets drops a target of the named entry and page whose box [x0, y0, x1, y1, inkPx] (px of the cleaned page of run v110) equals the record's box, and counts the drops in the check record (excluded). A record that matches no target is reported. Checked by eye on crops of the cleaned page beside the source scan (fix-s3 diagnosis, session 3): the gutter shadow of vermeersch.1932, the paper rim, desk and fore-edge of simpson.1968, the margin streak of keenan.1993. Session 4 (fix-s4 diagnosis, crops of the v110 cleaned page): the paper-edge wedge of keenan.1993 p6 (entry 79) and the paper rim, curl shadow, book-block edges and fore-edge in the claims of simpson.1968 entry 114 (only the large shapes; the small pieces there stay).",
  "records": [
   {"entry": 77, "sample": "keenan.1993", "page": 5, "box": [3374, 247, 3379, 256, 38], "why": "broken vertical streak and specks in the right margin, outside the text (header and folio 209 are other targets)"},
   {"entry": 77, "sample": "keenan.1993", "page": 5, "box": [3395, 370, 3403, 397, 130], "why": "broken vertical streak and specks in the right margin, outside the text (header and folio 209 are other targets)"},
@@ -213,6 +213,23 @@
   {"entry": 112, "sample": "simpson.1968", "page": 16, "box": [4183, 1769, 4188, 1781, 39], "why": "speck in the fore-edge of the leaves"},
   {"entry": 112, "sample": "simpson.1968", "page": 16, "box": [4216, 1886, 4219, 1891, 13], "why": "speck in the fore-edge of the leaves"},
   {"entry": 112, "sample": "simpson.1968", "page": 16, "box": [4230, 1924, 4235, 1927, 12], "why": "speck in the fore-edge of the leaves"},
-  {"entry": 112, "sample": "simpson.1968", "page": 16, "box": [4235, 1931, 4244, 1940, 61], "why": "speck in the fore-edge of the leaves"}
+  {"entry": 112, "sample": "simpson.1968", "page": 16, "box": [4235, 1931, 4244, 1940, 61], "why": "speck in the fore-edge of the leaves"},
+  {"entry": 79, "sample": "keenan.1993", "page": 6, "box": [1065, 0, 2310, 73, 28902], "why": "dark paper-edge wedge along the top of the frame, above the running header; the lost header and line ends are not in it (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 1, "box": [4352, 272, 4946, 334, 13424], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 1, "box": [5015, 280, 5166, 347, 4799], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 2, "box": [1254, 190, 1716, 352, 23887], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 2, "box": [1147, 335, 1672, 546, 32156], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 2, "box": [2058, 339, 2325, 520, 9315], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 2, "box": [1647, 465, 2033, 533, 12008], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 2, "box": [2863, 436, 3084, 490, 6777], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 3, "box": [2, 1, 3635, 5012, 61781], "why": "edge of the page and the stepped edges of the book block above the head (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 3, "box": [3271, 1132, 5913, 1198, 36876], "why": "edge of the page and the stepped edges of the book block above the head (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 12, "box": [1553, 396, 2179, 599, 29102], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 12, "box": [2197, 411, 2320, 635, 7567], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 12, "box": [2568, 742, 3223, 813, 23809], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 12, "box": [3886, 928, 3970, 2015, 16835], "why": "fore-edge of the leaves, a vertical bar at the outer edge (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 16, "box": [2701, 765, 3287, 907, 32477], "why": "curved shard of the paper rim and curl shadow above the guide words, not the printed rule (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 16, "box": [3989, 873, 4285, 2372, 75481], "why": "fore-edge of the leaves, a vertical bar at the outer edge (fix-s4 diagnosis, session 4)"},
+  {"entry": 114, "sample": "simpson.1968", "page": 16, "box": [0, 878, 1007, 1082, 18565], "why": "edge of the page and the stepped edges of the book block above the head (fix-s4 diagnosis, session 4)"}
  ]
 }

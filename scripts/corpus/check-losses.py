@@ -80,10 +80,14 @@ class Geo:
     """Cleaned page px (frame of the cache bitmap) <-> output px of one output page.
 
     Manifest boxes live in the layout frame, which is the cleaned page scaled by textBlockScale (width, height)
-    when the page carries one. Output px = (layout px - box + origin) * s, s = rendered size / canvas size
-    (normally outputDPI / processingDPI = 0.5). The output's pixel X covers layout px 2X-1..2X, hence the +0.5."""
+    when the page carries one. Output px = (layout px - box + origin) * s, with s = outputDPI / processingDPI of
+    the manifest (`scale`, normally 0.5). The rendered size is only a fallback: on an odd canvas width the page is
+    rounded to whole output px (1930 px for a 3861 px canvas), and rendered / canvas is then off by up to half an
+    output px at the far edge, which made the right half of such pages count as undrawn. The rendered size is used
+    only when it is more than 1 px away from canvas * scale on an axis (an output that was really scaled).
+    The output's pixel X covers layout px 2X-1..2X, hence the +0.5."""
 
-    def __init__(self, page, out_shape):
+    def __init__(self, page, out_shape, scale=None):
         lp = page['layoutPlan']
         tb = page.get('textBlockScale') or {}
         self.tw, self.th = float(tb.get('width', 1.0)), float(tb.get('height', 1.0))
@@ -94,6 +98,11 @@ class Geo:
         c = lp['canvasSize']
         self.H, self.W = out_shape
         self.sx, self.sy = self.W / c['width'], self.H / c['height']
+        if scale is not None:
+            if abs(c['width'] * scale - self.W) <= 1:
+                self.sx = scale
+            if abs(c['height'] * scale - self.H) <= 1:
+                self.sy = scale
 
     def f2o(self, xs, ys):
         X = np.floor((np.asarray(xs, float) * self.tw - self.bx + self.ox) * self.sx + 0.5).astype(np.int64)
@@ -205,6 +214,10 @@ class Variant:
     def cleaned(self, page):
         s = match_slice(page, slices_of(self.cache))
         return None if s is None else ck.unpack_bitmap(s['cleaned'])
+
+    def geo(self, page, out_shape):
+        """The mapping of one output page, at the manifest's output / processing resolution."""
+        return Geo(page, out_shape, scale=self.dpi / self.pdpi)
 
     def scale_note(self, page, out_shape):
         c = page['layoutPlan']['canvasSize']
@@ -428,7 +441,7 @@ def build_sample(job):
                 res['why'] = 'no cleaned page'
             else:
                 out = V.out(n)
-                geo = Geo(page, out.shape)
+                geo = V.geo(page, out.shape)
                 sn = V.scale_note(page, out.shape)
                 if sn:
                     notes.append('p%d: %s' % (n, sn))
@@ -773,7 +786,7 @@ def check_sample(job):
             cl = V.cleaned(page)
             if cl is not None:
                 out = V.out(n)
-                st.update(n=n, cl=cl, od=ndimage.binary_dilation(out, STRUCT8), geo=Geo(page, out.shape))
+                st.update(n=n, cl=cl, od=ndimage.binary_dilation(out, STRUCT8), geo=V.geo(page, out.shape))
             st['n'] = n
         memo[key] = st
         return st
@@ -967,7 +980,7 @@ def ink_sample(job):
         if cl is None:
             rec['why'] = 'no cleaned page'; pages.append(rec); continue
         out = V.out(n)
-        geo = Geo(page, out.shape)
+        geo = V.geo(page, out.shape)
         if not geo.has_box:
             rec['why'] = 'no content box'; pages.append(rec); continue
         pi = PageInk(cl, out, geo, page)
@@ -992,7 +1005,7 @@ def ink_sample(job):
                 rec['against'] = 'page absent'
             else:
                 oout = O.out(op['outputPageIndex'] + 1)
-                ogeo = Geo(op, oout.shape)
+                ogeo = O.geo(op, oout.shape)
                 ocl = O.cleaned(op)
                 if ocl is not None and ocl.shape != cl.shape:
                     rec['against'] = 'cleaned page differs in size'
@@ -1120,7 +1133,7 @@ def cmd_sheet(a):
             if cl is None:
                 continue
             out = V.out(n)
-            geo = Geo(page, out.shape)
+            geo = V.geo(page, out.shape)
             od = ndimage.binary_dilation(out, STRUCT8)
             for k, t in enumerate(c['targets']):
                 if len(tiles) >= 40:
@@ -1191,7 +1204,7 @@ def cmd_sheet_new(a):
                 loaded.clear()
                 page = V.pages[n]
                 out = V.out(n)
-                loaded[n] = (V.cleaned(page), out, Geo(page, out.shape))
+                loaded[n] = (V.cleaned(page), out, V.geo(page, out.shape))
             cl, out, geo = loaded[n]
             x0, y0, x1, y1, ink, cls = c
             w, h = max(CW, x1 - x0 + 40), max(CH, y1 - y0 + 40)
