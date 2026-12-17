@@ -36,7 +36,8 @@ public struct ContentBoxDetector: Sendable {
         /// everything outside the body block must pass as a running header, footer or page number: horizontal
         /// (no taller than twice its width), inside the body's columns and within ``strictMarginGapFraction`` of
         /// the body height from it. Thin line art is removed before clustering, and the body is the text block
-        /// found by fusing lines with a brick four times as tall.
+        /// found by fusing lines with a brick four times as tall, joined by the head and foot paragraphs of type
+        /// above and below it (``ContentBoxDetector/textBlock(_:fine:brickWidth:brickHeight:scale:)``).
         public var strictMargins: Bool
         /// Largest gap between the body and a header or footer in strict mode, as a fraction of the body height.
         public var strictMarginGapFraction: Double
@@ -760,15 +761,22 @@ public struct ContentBoxDetector: Sendable {
         var coreClusters = bodyCandidates.filter { cluster in
             cluster.foregroundPixels * 10 >= peakClusterMass || (!strict && cluster.exactBounds.width >= width / 5)
         }
-        // Strict margins: the core is the text block, found by fusing lines with a brick four times as tall.
-        // Clusters break apart once rules and rims are gone, and a mug rim can then rival a paragraph.
-        if strict, let block = Self.textBlock(cleaned, fine: fineComponents, brickWidth: brickW, brickHeight: 4 * brickH) {
-            let inBlock = bodyCandidates.filter { cluster in
-                let box = cluster.exactBounds
-                let inside = box.intersection(block).map { $0.width * $0.height } ?? 0
-                return inside * 2 >= box.width * box.height
+        // Strict margins: the core is the text block, found by fusing lines with a brick four times as tall, and
+        // grown by the head and foot paragraphs of type above and below it (`textBlock`). Clusters break apart once
+        // rules and rims are gone, and a mug rim can then rival a paragraph.
+        func mostlyInside(_ cluster: Cluster, _ block: Rect2I) -> Bool {
+            let box = cluster.exactBounds
+            let inside = box.intersection(block).map { $0.width * $0.height } ?? 0
+            return inside * 2 >= box.width * box.height
+        }
+        // The text block before the join (strict margins only), for the header test of a grown body.
+        var unjoinedBlock: Rect2I? = nil
+        if strict, let block = Self.textBlock(cleaned, fine: fineComponents, brickWidth: brickW, brickHeight: 4 * brickH, scale: scale) {
+            let inBlock = bodyCandidates.filter { mostlyInside($0, block.body) }
+            if !inBlock.isEmpty {
+                coreClusters = inBlock
+                if block.body != block.core { unjoinedBlock = block.core }
             }
-            if !inBlock.isEmpty { coreClusters = inBlock }
         }
 
         var coreBox = (coreClusters.first ?? bodyCandidates[0]).exactBounds
@@ -834,25 +842,41 @@ public struct ContentBoxDetector: Sendable {
         let pageCenterX = width / 2
         let centerBandHalfW = max(width / 6, mainBodyBox.width / 2)
 
-        let strictVertGap = max(2 * brickH, Int((Double(mainBodyBox.height) * configuration.strictMarginGapFraction).rounded()))
+        func strictGap(_ body: Rect2I) -> Int {
+            max(2 * brickH, Int((Double(body.height) * configuration.strictMarginGapFraction).rounded()))
+        }
+        let strictVertGap = strictGap(mainBodyBox)
         let bodyBox = mainBodyBox
-        // The header test of a camera page (strict margins): whether the cluster passes, and whether it is sparse
-        // line art. The page may sit anywhere in a camera slice, so "centered" means under the body, not the slice.
-        let strictHeaderTest: (Cluster) -> (passes: Bool, lineArt: Bool) = { cluster in
+        // The header test of a camera page (strict margins) against a body and the columns of what is kept: whether
+        // the cluster passes, and whether it is sparse line art. The page may sit anywhere in a camera slice, so
+        // "centered" means under the body, not the slice.
+        func headerTest(of cluster: Cluster, body: Rect2I, columns: Rect2I, maxGap: Int) -> (passes: Bool, lineArt: Bool) {
             let box = cluster.exactBounds
             let centerX = box.minX + box.width / 2
-            let withinBodyColumns = box.minX >= (bodyBox.minX - horizTol) && box.maxX <= (bodyBox.maxX + horizTol)
-            let vDist = max(0, max(bodyBox.minY - box.maxY, box.minY - bodyBox.maxY))
+            let withinColumns = box.minX >= (columns.minX - horizTol) && box.maxX <= (columns.maxX + horizTol)
+            let vDist = max(0, max(body.minY - box.maxY, box.minY - body.maxY))
             let area = max(1, box.width * box.height)
             let isLineArt = cluster.foregroundPixels * 100 < area * 8 && (box.width >= 4 * brickW || box.height >= 4 * brickH)
-            let underBody = centerX >= bodyBox.minX && centerX <= bodyBox.maxX
+            let underBody = centerX >= body.minX && centerX <= body.maxX
             // Headers, footers and page numbers are horizontal type; a tall sliver is a crease or an edge.
             let passes = !isLineArt
                 && box.height <= 2 * box.width
-                && (withinBodyColumns || underBody)
-                && vDist <= strictVertGap
+                && (withinColumns || underBody)
+                && vDist <= maxGap
                 && cluster.foregroundPixels >= max(4, minClusterPx / 4)
             return (passes, isLineArt)
+        }
+        // The body as it stood before the join of head and foot paragraphs (`nil` when nothing joined).
+        let unjoinedBody: Rect2I? = unjoinedBlock.flatMap { block in
+            retainedBody.filter { mostlyInside($0, block) }.map(\.exactBounds).reduce(nil) { $0?.union($1) ?? $1 }
+        }
+        // The header test against the body. A cluster that passes only because the body grew by the join must look
+        // like type by itself: 4 % of a taller body reaches the bands of a cutting mat and the paper's edge.
+        let strictHeaderTest: (Cluster) -> (passes: Bool, lineArt: Bool) = { cluster in
+            let test = headerTest(of: cluster, body: bodyBox, columns: bodyBox, maxGap: strictVertGap)
+            guard test.passes, let before = unjoinedBody,
+                  !headerTest(of: cluster, body: before, columns: before, maxGap: strictGap(before)).passes else { return test }
+            return (Self.looksLikeHeaderType(cluster, width: width, height: height, scale: scale), test.lineArt)
         }
         // Clusters rejected below as merely misplaced, for the header and folio rules that follow.
         let misplaced: Set<RejectionReason> = [.outerEdge, .loneGlyph, .notHeaderOrFooter, .deskResidue]
@@ -1877,10 +1901,34 @@ public struct ContentBoxDetector: Sendable {
         return (tied, Array(rectangles.values))
     }
 
-    /// Box of the text block: clusters of `bitmap` closed with a `brickWidth × brickHeight` brick, grown from the
-    /// heaviest by those with at least 10 % of its ink that share at least half their rows with the block so far
-    /// (ink measured by the fine components centred in each).
-    static func textBlock(_ bitmap: borrowing BinaryBitmap, fine: [ConnectedComponent], brickWidth: Int, brickHeight: Int) -> Rect2I? {
+    /// The text block of a camera page (strict margins), before and after the join of head and foot paragraphs.
+    struct StrictTextBlock: Equatable {
+        /// The heaviest block grown by the blocks that share its rows (further text columns).
+        var core: Rect2I
+        /// ``core`` grown by the blocks of type above and below it (``textBlock(_:fine:brickWidth:brickHeight:scale:)``).
+        var body: Rect2I
+    }
+
+    /// The text block of a camera page: blocks of `bitmap` closed with a `brickWidth × brickHeight` brick.
+    ///
+    /// The ``StrictTextBlock/core`` is the heaviest block grown by those with at least 10 % of its ink that share at
+    /// least half their rows with the block so far (ink measured by the fine components centred in each).
+    ///
+    /// The ``StrictTextBlock/body`` is the core grown by the head and foot paragraphs that a blank line or two
+    /// keeps apart from it (finding C4: a heading, the first lines of a page, a closing section). A block joins
+    /// when (lengths at 600 dpi, times `scale`):
+    /// 1. it lies above or below the core: it shares at most half its rows with it;
+    /// 2. it lies in the core's columns: at least half its width is within 0.15 in of them (the facing page's bleed,
+    ///    a strip of the next leaf and another column are beside them);
+    /// 3. it is within 4 in of the body so far, so blocks chain (a heading, then a paragraph);
+    /// 4. it looks like type (``joinsAsType(_:box:scale:)``).
+    ///
+    /// The nearest such block joins first, until none is left. Thin strokes (the paper's rim, printed rules) were
+    /// erased before, as strict line art; a desk band, a shadow, a finger or a blot is one large piece and a
+    /// cutting mat's grid is too sparse and too coarse, so none of them joins.
+    static func textBlock(
+        _ bitmap: borrowing BinaryBitmap, fine: [ConnectedComponent], brickWidth: Int, brickHeight: Int, scale: Double
+    ) -> StrictTextBlock? {
         let closed = BinaryMorphology.closeBrick(bitmap, width: brickWidth, height: brickHeight)
         let blocks = ConnectedComponentAnalyzer.extractComponents(from: closed, connectivity: .eight)
         guard !blocks.isEmpty else { return nil }
@@ -1893,16 +1941,83 @@ public struct ContentBoxDetector: Sendable {
             if let index = blocks.firstIndex(where: { $0.boundingBox.contains(center) }) { mass[index] += component.pixelCount }
         }
         guard let peak = mass.max(), peak > 0, let first = mass.firstIndex(of: peak) else { return nil }
-        // Grow from the heaviest block by further text columns, which share its rows. Anything above or below
-        // that the tall brick did not already fuse in (a mug on the desk, a distant footnote) is left to the
-        // header and footer rules.
-        var box = blocks[first].boundingBox
+        // Grow from the heaviest block by further text columns, which share its rows.
+        var core = blocks[first].boundingBox
         for index in mass.indices.sorted(by: { mass[$0] > mass[$1] }) where index != first && mass[index] * 10 >= peak {
             let b = blocks[index].boundingBox
-            let rows = min(b.maxY, box.maxY) - max(b.minY, box.minY)
-            if rows * 2 >= b.height { box = box.union(b) }
+            let rows = min(b.maxY, core.maxY) - max(b.minY, core.minY)
+            if rows * 2 >= b.height { core = core.union(b) }
         }
-        return box
+
+        // The join: blocks above or below the core, in its columns, that look like type.
+        let reach = Int((90.0 * scale).rounded())
+        let maxGap = Int((2400.0 * scale).rounded())
+        let placed = Set(blocks.indices.filter { index in
+            let b = blocks[index].boundingBox
+            let rows = max(0, min(b.maxY, core.maxY) - max(b.minY, core.minY))
+            let across = max(0, min(b.maxX, core.maxX + reach) - max(b.minX, core.minX - reach))
+            return index != first && rows * 2 <= b.height && across * 2 >= b.width
+        })
+        guard !placed.isEmpty else { return StrictTextBlock(core: core, body: core) }
+        // The pieces of each placed block: the fine components its closed mask holds.
+        var pieces = [Int: [ConnectedComponent]]()
+        var masks: [Int: BinaryBitmap] = [:]
+        for component in fine where placed.contains(where: { blocks[$0].boundingBox.contains(component.seedPoint) }) {
+            if let index = coarseIndex(holding: component, in: blocks, closed: closed, masks: &masks), placed.contains(index) {
+                pieces[index, default: []].append(component)
+            }
+        }
+        var joinable = placed.filter { joinsAsType(pieces[$0] ?? [], box: blocks[$0].boundingBox, scale: scale) }
+        var body = core
+        func gap(_ index: Int) -> Int {
+            let b = blocks[index].boundingBox
+            return max(0, max(b.minY - body.maxY, body.minY - b.maxY))
+        }
+        while let next = joinable.filter({ gap($0) <= maxGap }).min(by: { (gap($0), $0) < (gap($1), $1) }) {
+            body = body.union(blocks[next].boundingBox)
+            joinable.remove(next)
+        }
+        return StrictTextBlock(core: core, body: body)
+    }
+
+    /// Whether a block of the tall closing looks like type, by its connected components `pieces` and its `box`
+    /// (lengths at 600 dpi, times `scale`): at least 6 pieces of 20 px or more, their ink-weighted median height
+    /// 0.03 to 0.25 in, the largest piece at most 15 % of the ink, and the ink 8 to 60 % of the box. Text measured
+    /// 36 to 122 px tall, its largest piece 0.4 to 11 % and its density 0.10 to 0.24 on the camera pages of the
+    /// corpus; the grid of a cutting mat 0.27 to 0.44, 128 to 152 px and 0.05 to 0.07, a paper or desk band 0.54 to
+    /// 0.62.
+    static func joinsAsType(_ pieces: [ConnectedComponent], box: Rect2I, scale: Double) -> Bool {
+        let minPieceInk = max(1, Int((20.0 * scale * scale).rounded()))
+        guard pieces.filter({ $0.pixelCount >= minPieceInk }).count >= 6 else { return false }
+        let ink = pieces.reduce(0) { $0 + $1.pixelCount }
+        guard let largest = pieces.map(\.pixelCount).max(), largest * 100 <= ink * 15,
+              let height = inkWeightedMedian(pieces.map { ($0.boundingBox.height, $0.pixelCount) }),
+              Double(height) >= 18.0 * scale, Double(height) <= 150.0 * scale else { return false }
+        let area = Double(max(1, box.width * box.height))
+        return Double(ink) >= 0.08 * area && Double(ink) <= 0.60 * area
+    }
+
+    /// Whether a cluster outside the body looks like a line of type or a folio, by itself (lengths at 600 dpi, times
+    /// `scale`): 0.04 to 0.30 in tall and no taller than three times its width, not touching the border of the
+    /// `width × height` bitmap (within 3 px), and
+    /// - wider than 0.5 in: its largest piece holds at most 30 % of its ink;
+    /// - 0.25 to 0.5 in wide: at most 50 %;
+    /// - narrower (a folio): its ink fills at least 25 % of its box.
+    ///
+    /// On a camera page the header test asks it of a cluster that passes only because the body grew, by the join
+    /// of head and foot paragraphs or by marginal print: 4 % of a taller body reaches the bands of a cutting mat,
+    /// the paper's edge and rim strokes at the head of a photo.
+    static func looksLikeHeaderType(_ cluster: Cluster, width: Int, height: Int, scale: Double) -> Bool {
+        let box = cluster.exactBounds
+        let h = Double(box.height), w = Double(box.width), inch = 600.0 * scale
+        guard h >= 0.04 * inch, h <= 0.30 * inch, box.height <= 3 * box.width,
+              box.minX > 3, box.minY > 3, box.maxX < width - 3, box.maxY < height - 3 else { return false }
+        let ink = cluster.foregroundPixels
+        if w > 0.25 * inch {
+            guard let largest = cluster.largestComponentPixels else { return false }
+            return largest * 100 <= ink * (w > 0.5 * inch ? 30 : 50)
+        }
+        return Double(ink) >= 0.25 * w * h
     }
 
     /// Pass 2 Book-Wide Outlier Rejection:
