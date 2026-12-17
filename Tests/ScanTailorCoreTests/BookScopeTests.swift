@@ -372,6 +372,20 @@ struct BookScopeTests {
         #expect(manifest.pages[0].dimension?.dimensionClass == .outlier)
     }
 
+    @Test("A rectification or desk-mask switch for a cover drawn whole is reported as ignored (review B6)")
+    func coverEditIgnored() async throws {
+        let adjustments = try PageAdjustments.parse(Data(#"{"version":1,"scans":{"s1":{"disableDeskMask":true},"s3":{"disableDeskMask":true}}}"#.utf8))
+        let manifest = try await BookPipelineCoordinator(configuration: .init(
+            processingDPI: 300, outputDPI: 150, splitMode: .automatic, coverHandling: .keep,
+            enableDewarp: false, enableAutomaticFontScaleCalibration: false,
+            enablePerspectiveRectification: false, enableDeskMasking: false,
+            adjustments: adjustments, stopAfter: .layout
+        )).processGrayscalePages(Self.book(), writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil).manifest
+        let ignored = manifest.adjustments?.ignored ?? []
+        #expect(ignored.contains { $0.reference == "s1 disableDeskMask" && $0.reason.contains("cover drawn whole") })
+        #expect(!ignored.contains { $0.reference.hasPrefix("s3") })
+    }
+
     // MARK: - A kept cover is drawn whole
 
     @Test("A kept cover is drawn whole: its box is the whole page, it is not deskewed, and it is an outlier")

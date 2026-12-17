@@ -2483,6 +2483,20 @@ public struct BookPipelineCoordinator: Sendable {
         var finalDimensionSummary = dimensionResult.summary
         finalDimensionSummary.isolatedCanvasPages = isolatedOutputPages
 
+        // A cover drawn whole is not rectified or masked: a quad or a rectification or desk-mask switch for its scan has
+        // no effect, and the report says so (review B6).
+        for job in jobs where job.cover == .whole {
+            guard let edit = job.priorGeometry?.manualOverride else { continue }
+            var fields: [String] = []
+            if edit.overrideQuad != nil { fields.append("quad") }
+            if edit.disableRectification != nil { fields.append("disableRectification") }
+            if edit.disableDeskMask != nil { fields.append("disableDeskMask") }
+            if !fields.isEmpty {
+                resolver.note(scanAt: job.index, ignored: fields.joined(separator: ", "),
+                              reason: "the scan is a cover drawn whole: it is neither rectified nor masked")
+            }
+        }
+
         let adjustmentReport: AdjustmentReport? = resolver.isActive
             ? resolver.report(
                 outputPageCount: pass1Pages.count,

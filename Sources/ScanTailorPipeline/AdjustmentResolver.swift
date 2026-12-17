@@ -63,6 +63,12 @@ struct AdjustmentResolver: Sendable {
         pageNotes.append(AdjustmentReport.Ignored(reference: "page \(outputIndex + 1) \(field)", reason: reason))
     }
 
+    /// Notes that part of a scan's entry could not be applied (a cover drawn whole, review B6).
+    mutating func note(scanAt index: Int, ignored field: String, reason: String) {
+        guard index < scanNumbers.count else { return }
+        pageNotes.append(AdjustmentReport.Ignored(reference: "s\(scanNumbers[index]) \(field)", reason: reason))
+    }
+
     /// The final report.
     /// - Parameters:
     ///   - outputPageCount: Number of pages in the finished book.
