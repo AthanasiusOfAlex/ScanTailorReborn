@@ -552,6 +552,28 @@
    "why": "N1: an indented passage outnumbers the full-measure lines, so the text block is the indent; the page stands off by half the difference (0.42/0.58 on fix-s5b)"
   },
   {
+   "ruling": "N3",
+   "kind": "top",
+   "sample": "flannery.2001",
+   "pages": [
+    11
+   ],
+   "inches": 0.25,
+   "why": "N3: registration by the first body baseline moved it 0.27 in down to the foot, against its scan"
+  },
+  {
+   "ruling": "N3",
+   "kind": "clear",
+   "sample": "flannery.2001",
+   "pages": [
+    11
+   ],
+   "edges": [
+    "foot"
+   ],
+   "why": "N3: the foot was 0.00 in"
+  },
+  {
    "ruling": "N4",
    "kind": "boxCentred",
    "sample": "vermeersch.1932",

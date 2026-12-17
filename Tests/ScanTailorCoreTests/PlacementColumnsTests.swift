@@ -182,3 +182,74 @@ struct PlacementColumnsTests {
         #expect(flatbed.pagePlans[8].runningHeaderRefused == true)
     }
 }
+
+/// Rule N3: in a book where rule V applies, registration by the first body baseline keeps the harmonizer's position
+/// when the registered origin disagrees with the page's drop on its scan by more than the snap.
+@Suite("N3: registration under rule V")
+struct RegistrationUnderRuleVTests {
+    static let canvas = Size2I(width: 1000, height: 1400)
+    static let frame = Rect2I(x: 100, y: 150, width: 800, height: 1100)
+    /// Where the full pages' boxes start on the scans.
+    static let source = Rect2I(x: 100, y: 200, width: 800, height: 1100)
+
+    static func plan(_ index: Int, top: Int) -> MarginHarmonizer.PageLayoutPlan {
+        let box = Rect2I(x: 100, y: top, width: 800, height: 1100)
+        return MarginHarmonizer.PageLayoutPlan(
+            pageIndex: index, side: index % 2 == 0 ? .recto : .verso, tier: .fullBody, wasOutlierTrimmed: false,
+            sourceContentBox: box, retainedClusterBoxes: [box], rejectedClusterBoxes: [],
+            destinationOrigin: Point2I(x: 100, y: 150), canvasSize: canvas)
+    }
+
+    static func body(_ plan: MarginHarmonizer.PageLayoutPlan, offset: Int) -> PageTopAnchor {
+        let top = plan.sourceContentBox!.minY
+        return PageTopAnchor(
+            kind: .bodyBaseline, anchorY: top + offset, firstBodyLineTopY: top + offset - 20, firstBodyBaselineY: top + offset,
+            confidence: 0.9, flags: [])
+    }
+
+    /// Six pages whose first baseline is 26 to 33 px below the box top, and two pages whose first baseline is 10 px
+    /// below it (an ornament above the first line): page 6 starts at the head of the scan's frame, page 7 20 px below
+    /// it. The body line is the median offset, 29 px below the frame top: 179.
+    static func inputs() -> [VerticalRegistration.PageInput] {
+        let offsets = [28, 33, 30, 26, 31, 30]
+        var pages = offsets.enumerated().map { i, off -> VerticalRegistration.PageInput in
+            let p = plan(i, top: 200 + i)
+            return .init(plan: p, anchor: body(p, offset: off))
+        }
+        for (i, top) in [(6, 200), (7, 220)] {
+            let p = plan(i, top: top)
+            pages.append(.init(plan: p, anchor: body(p, offset: 10)))
+        }
+        return pages
+    }
+
+    @Test("A page registered 19 px below its drop on the scan stays where the harmonizer put it; one that agrees moves")
+    func disagreementKeepsTheHarmonizersPlace() throws {
+        let result = VerticalRegistration().register(
+            pages: Self.inputs(), versoFrame: Self.frame, rectoFrame: Self.frame, bodyLinePitch: 40,
+            placementSnapPixels: 15, versoSourceFrame: Self.source, rectoSourceFrame: Self.source)
+        // Page 6: registered at 169, its scan drop puts it at 150: 19 px > snap.
+        #expect(result.plans[6].destinationOrigin.y == 150)
+        #expect(result.records[6].method == .preserved)
+        #expect(result.records[6].flags.contains("registration:disagreesWithScan"))
+        #expect(result.records[6].shiftPixels == 0)
+        // Page 7: registered at 169, its scan drop is 20 px: it agrees.
+        #expect(result.plans[7].destinationOrigin.y == 169)
+        #expect(result.records[7].method == .bodyBaseline)
+        // The typical pages register as before.
+        for i in 0..<6 {
+            #expect(result.records[i].method == .bodyBaseline, "page \(i)")
+            #expect(result.records[i].anchorCanvasY == 179, "page \(i)")
+        }
+    }
+
+    @Test("Without rule V (no snap) registration moves the page as before")
+    func withoutRuleVTheOldRegistration() throws {
+        let result = VerticalRegistration().register(
+            pages: Self.inputs(), versoFrame: Self.frame, rectoFrame: Self.frame, bodyLinePitch: 40,
+            placementSnapPixels: nil, versoSourceFrame: Self.source, rectoSourceFrame: Self.source)
+        #expect(result.plans[6].destinationOrigin.y == 169)
+        #expect(result.records[6].method == .bodyBaseline)
+        #expect(!result.records[6].flags.contains("registration:disagreesWithScan"))
+    }
+}

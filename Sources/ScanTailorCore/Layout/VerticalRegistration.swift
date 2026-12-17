@@ -133,7 +133,9 @@ public struct VerticalRegistrationSummary: Sendable, Equatable, Codable {
 /// as title-like or with top sinkage. None of them feeds the header or body line. Pages whose anchor is ambiguous or
 /// weak stay on the box-top placement, and so does a page whose running header the harmonizer refused because it
 /// stands far below the head (``MarginHarmonizer/PageLayoutPlan/runningHeaderRefused``; flag
-/// `registration:headerRefused`).
+/// `registration:headerRefused`). In a book where rule V applies, a page whose first body baseline would move it more
+/// than the snap away from the drop it has on its scan keeps the harmonizer's position too (rule N3; flag
+/// `registration:disagreesWithScan`).
 public struct VerticalRegistration: Sendable {
     /// Tuning parameters.
     public struct Configuration: Sendable, Equatable {
@@ -216,13 +218,23 @@ public struct VerticalRegistration: Sendable {
     ///   - edgeClearancePixels: How far a box whose move is clamped at the head or foot of its canvas stays from the
     ///     edge (rule F1: the harmonizer's side clearance, ``MarginHarmonizer/Configuration/marginalFitClearanceInches``);
     ///     a box too tall for it is centred.
+    ///   - placementSnapPixels: The snap of rule V (``MarginHarmonizer/BookLayoutModel/placementSnapPixels``; `nil`
+    ///     when rule V did not apply). With it, a page registered by its first body baseline whose registered origin
+    ///     differs by more than the snap from its drop on the scan (the frame top plus its box's drop below its side's
+    ///     source frame) stays where the harmonizer put it (rule N3, flag `registration:disagreesWithScan`).
+    ///   - versoSourceFrame: Where the full verso pages' text block sits on their scans
+    ///     (``MarginHarmonizer/BookLayoutModel/versoSourceFrame``).
+    ///   - rectoSourceFrame: The same for the recto and single pages.
     /// - Returns: Adjusted plans, per-page records and a summary.
     public func register(
         pages: [PageInput],
         versoFrame: Rect2I,
         rectoFrame: Rect2I,
         bodyLinePitch: Double?,
-        edgeClearancePixels: Int = 0
+        edgeClearancePixels: Int = 0,
+        placementSnapPixels: Int? = nil,
+        versoSourceFrame: Rect2I? = nil,
+        rectoSourceFrame: Rect2I? = nil
     ) -> Result {
         var plans = pages.map(\.plan)
         var records = [PageVerticalRegistration](repeating: PageVerticalRegistration(method: .boxTop), count: pages.count)
@@ -368,6 +380,15 @@ public struct VerticalRegistration: Sendable {
             }
             // Rule F1: a move that would take the box past the canvas edge stops the fit's clearance short of it.
             let newY = MarginHarmonizer.clampOrigin(wantedY, span: box.height, canvasSpan: canvasH, clearance: edgeClearancePixels)
+            // Rule N3: under rule V a first body baseline that would move the page away from the drop it has on its scan
+            // (by more than the snap) is not trusted: the page has no header on a side with headers, or its first
+            // line is not where the full pages' first line is. The harmonizer's position stands.
+            if !candidate.forced, candidate.kind == .body, newY != currentY, let snap = placementSnapPixels,
+               let source = pages[i].plan.side == .verso ? versoSourceFrame : rectoSourceFrame,
+               abs(newY - (pageFrame.minY + box.minY - source.minY)) > snap {
+                records[i] = PageVerticalRegistration(method: .preserved, flags: ["registration:disagreesWithScan"])
+                continue
+            }
             if newY != wantedY { flags.append("registration:clamped") }
 
             plans[i].destinationOrigin = Point2I(x: plans[i].destinationOrigin.x, y: newY)
