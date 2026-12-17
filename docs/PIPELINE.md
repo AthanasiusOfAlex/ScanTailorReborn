@@ -294,6 +294,7 @@ A page is flagged below 0.75 (`lowConfidenceThreshold`). `inspect --pages` names
 - Own page: a box larger than the book's page, which got a page of its own (§13, `ownCanvasReason`). Nothing is lost, so it has no loss kind; the message asks to check that the box holds only print.
 - Fit shift: the page's text was moved by 0.1 in or more (`marginalFitShiftPixels` in the plan, §13) so that marginal print outside the side margin stays on the page. Nothing is lost, so it has no loss kind; the message names the distance and the direction.
 - Registration: `ambiguousTop`, `lowConfidence`, `shiftTooLarge` or `sinkage` on a page placed by box top or preserved, and `clamped`, on a book with at least three header pages.
+- Registration move: a page registered on the header or body line (§14) that registration moved by more than the placement snap of rule V (§13; 0.1 in where rule V did not apply), in any book: "registration moved the page N in down (more than the snap, M); check its head against its neighbours'". The page's anchor or the book's line may be wrong.
 - Loss guard: ten kinds, reported in `lossKinds`. Sizes are in units of the body's core height `c` (the height of a lower-case letter, from the running-header model; 0.06 in if it is missing or outside 0.03 to 0.12 in).
 
 | Kind | Fires when |
@@ -455,6 +456,7 @@ With it, Simpson 1968 lays out all 16 pages at 0.50/0.50/0.25/0.25 in.
 
   Shifts are clamped to the canvas, 0.05 in clear of its head and foot (or the margin there, when smaller); a box too tall for that is centered.
 - **Overrides:** `verticalRegistration: anchor` forces registration and skips the checks; `boxTop` turns it off for the page. A manual destination always wins. `--vertical-anchor box-top` turns registration off for the whole book.
+- **Pages to check:** a page registered on a line and moved by more than the placement snap (§13; 0.1 in without rule V) is listed: "registration moved the page N in down" (or up). A line set wrongly moves the pages that follow it, and this names them. On the corpus run fix-s6a, before the lines were taken without the pages N3 refuses, it named vasquez.1614 p6 and p9 (0.17 in down) and liguori.1905 p25 (a header clamped 0.20 in up, listed already as clamped).
 - **Telemetry:** the manifest's `verticalRegistration` records the header and body baseline spreads before and after. On Flannery the header spread went from 9 px to 0, and on Long from 15 px to 0.
 
 **Limitation:** the distance from header to first body line varies by up to about 20 px even in clean scans, so body lines can stay slightly off.
