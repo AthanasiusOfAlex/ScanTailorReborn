@@ -1259,3 +1259,107 @@ re-read 100 to 170 thousand tokens; the last 18 points went in 20 minutes on the
 arbiter turns. **For the next sessions:** a session this size (five rulings, three ring runs) is two sessions;
 keep one resumed implementer for at most two turns; let agents write their tables to files and return ten
 lines; read tables with `awk` filters, not whole.
+
+### Session 5, second part (2026-12-17): the rest of 2.4, the control, the page review and what it found
+
+**State saved at 14:20 with a wave still running; the end of this entry says what was finished.**
+
+**Commits on `fix/v110-findings` after `2710113`, in order, nothing pushed:** `2732f60` (F1), `764b500` (F2),
+`fd519df` (the line on print beside the text block), `70df992` (N1), `39a96b9` (N4), `5edd6e1` (N2), `e96233e`
+and `9fbec29` (N3), `2447f98` (printed rules erased for the clustering only), and the commits named at the end
+of this entry. Notes, tables and scripts of every agent: `<lib>/runs/fix/adhoc/s5c/`.
+
+**`fix-s5b` read** (the run on `a5c35cc`): ring 1 ok, ring 3 ok, ring 2 CHECK only for cajetan (p1 a new line of
+`a5c35cc`, p2 that line and the fit line); the loss checks equal to `fix-s4c` entry by entry; 37 of 44 placement
+cases (the 7 red ones were F1 and F2); against `fix-s5` no layout changed (torrell.2015 p6 origin only).
+
+**F1 and F2** (Opus 5.5 · high, test first; `EdgeClearanceTests`): as written at the end of the session 5 log.
+The 7 red cases pass. Beyond them: nine more pages that stood on the head or foot keep 0.05 in; keenan.1993 p10
+and vasquez.1631 p14 are too tall for the clearance and are centred; singer.1994 p5 goes to the frame's edge.
+
+**The line "box N in wide, its text block M in"** (of `a5c35cc`) fired on 51 pages of rings 2 and 3; a read-only
+diagnosis (pixels of the 20 newly listed pages, a replay over the manifests: `adhoc/s5c/wide-line/TABLE.md`)
+found 6 right (boyle.1978: pieces of the download stamp, retained and drawn), 3 useful, 12 false (folios,
+running heads, rules, a table, long lines on contents and title pages). The rule now (`fd519df`): only retained
+clusters that are not marginal print and lie wholly beside the text block count; the line fires when one stands
+level with the block beyond the notes' reach (no page of the corpus; a unit test holds the case) or recurs at
+the same place on at least 3 other pages ("a mark that recurs on N pages is drawn beside the text (a download
+stamp?)": boyle.1978 p1, 3, 5, 7, 9, 10, 11). The older line says "text block N in wide" where it measures the
+block. Limits recorded by the diagnosis: junk joined to a text line, and junk taken as marginal print (torrell.2015
+p2), are not seen.
+
+**The page review of `fix-s5b` against `fix-s4c`** (six reviewers, Opus 5.5 · medium, every sample;
+`<lib>/runs/fix/sheets/s5/r1` to `r6`, each with `REPORT.md` and sheets). No print lost on any page; the
+content boxes equal. Better: EN (text 0.63 to 0.65 in from the left, was 0.61 to 0.85), lugo.1893 (0.72 to
+0.76, was 0.65 to 1.09), liguori.1905 (one page size, 0.83 to 0.88 in on every full page, p2 sunk 2.84 in
+against 2.92 on the scan), vasquez.1631, boyle.1978 (0.51 to 0.53 in; it jumped between 0.71 and 0.93), SLE.2 p2
+(the whole table, centred), the openings of SLE.2, vermeersch.1934, miranda.2014.01, long.2015 p1, p3,
+donagan.1977 p1, pilsner.2006 p3, p6, anscombe.1963 p6 (all within about 0.1 in of their scans). Worse, with
+the diagnosis that followed (Opus 5.5 · high, read-only, simulated over the manifests of every sample:
+`adhoc/s5c/narrow-block/DIAGNOSIS.md`):
+- *The text block measured narrower than the body* (long.2015 p8, 9, 14, 21, 26; belmans.1979 p14; pilsner.2006
+  p11, p13; 0.08 to 0.30 in out of line): an indented quotation or footnote block has more lines than the full
+  measure, so the mode of the line edges is the indent. **N1** (`70df992`): after the canonical width is set, a
+  page is placed by its box without marginal print when that box is within 8 % of the canonical width, nearer to
+  it than the block, and both its edges are ends shared by at least 2 lines at most 0.35 in tall. Spreads of the
+  body's left distance: long.2015 0.26 to 0.04 in, belmans.1979 0.16 to 0.02, pilsner.2006 0.09 to 0.00,
+  keenan.1993 0.35 to 0.16; the books with side notes do not move. Rejected with numbers: the outermost end
+  shared by 3 lines at detection (moves 154 pages of SLE.2 and EN), the scan's offset from the source frame (10
+  of 18 pages move away), the box without marginal print unconditionally (follows a pen scribble on keenan.1993
+  p15). Side effect accepted: long.2015 p32 (Index opening, dropped 0.16 in on its scan) becomes tier 1 and hangs
+  from the top (0.14 in higher); about 95 pages move by 1 to 8 px.
+- *Camera books were under rule V* against the design: the gate took the 80th percentile of the head's jitter
+  over the full pages only, and torrell.2015 (0.32 in) and simpson.1968 (0.48 in) passed the 12 % tolerance.
+  **N2** (`5edd6e1`): rule V needs a jitter of at most 0.20 in (the largest flatbed value is 0.14 in). torrell.2015
+  p8, p11 and simpson.1968 p13 are back where `fix-s4c` had them.
+- *flannery.2001 p11* (head 0.52 in, last footnote line on the bottom edge), and with it long.2015 p7 and
+  timmermann.2015 p1 (at the foot since v1.1.0): the registration aligns the first body line of a page without a
+  detected header one header's depth lower and is clamped at the foot. **N3** (`e96233e`, `9fbec29`): in a book
+  under rule V a registration by the first body baseline is refused when the origin its anchor asks for (before
+  the clamp) differs from the page's drop on its scan by more than `snap`; the record says
+  `registration:disagreesWithScan`. The probes' p38 go to the top with it, p33 stay.
+- *vermeersch.1932 p1* (a title page whose 8 wide lines share no edge; "MORALI" 0.06 in from the left): **N4**
+  (`39a96b9`): a tier 3 page with fewer than 10 wide lines and no shared column edge is placed by its whole box.
+- **Not curable by placement, recorded:** gury.1866 p13 (a scan-edge rule fused with the line ends is in the box:
+  header 0.22 in low; six retained clusters of the corpus touch the top or left border: detection, session 6);
+  vasquez.1614 p10 (tier 3, on the foot line, which is the "Digitized by Google" watermark: header 0.13 in low)
+  and the body of vasquez.1614 varying from 0.93 to 1.31 in (lines fused with side notes: the cajetan pattern
+  without a rule); hofstadter.1970 p7, p11, torrell.2015 p6, keenan.1993 p7, p9 (fore-edge ticks and shadows taken
+  as marginal print move the text 0.08 to 0.48 in: any cap on the fit cuts something, so it is junk for session
+  9; the pieces are single glyph-sized marks 0.65 to 0.73 in from the block, real notes come in stacks at about
+  0.29 in); timmermann.2015 (the download stamp 0.04 in from the page edge on seven pages, the text 0.04 in off
+  on those); anscombe.1963 p14 and hofstadter.1970 p3 (a library stamp, an ink blot make the box larger than the
+  page).
+
+**The cajetan control: cured** (`2447f98`, Opus 5.5 · high in a worktree, squashed). Verified cause: on p2 the
+closing joined both columns, the column rule and the left notes into one cluster, which tied 1 to 1 with one line
+for the left edge. Long thin vertical printed rules are now erased from the bitmap the clusters are found on, in
+every mode, and kept as clusters of their own (drawn); print that a rule's chain covered stays drawn (SLE.2 p2:
+the row number "8"). Cure 1 of the session 5 log (only clusters at most 0.35 in tall vote for the edge) was
+built, guarded and then **withdrawn**: it moved EN p16 by 0.39 in and keenan.1993 p8, p15 off their column, and
+cure 2 alone is enough. cajetan: blocks 6.36 and 6.39 in, white left 0.99 and 0.98 in, no fit shift, notes 0.29
+in from the edge, the rule drawn, neither page listed. **The cost, taken by the arbiter:** vasquez.1631 finds its
+rule on some pages only (it is broken into pieces under the 0.5 in run length on the others), so the book has
+text blocks of two widths, a page 0.49 in wider, and p4, p13 0.20 to 0.28 in off the column of the others (the
+spread was 0.10 in); the R8 case of vasquez.1631 fails for p12 (+0.11 in). Not cured on camera pages (strict
+margins find the text block on the bitmap with its rules).
+
+**`fix-s5c`** (rings 1 to 3 on `2447f98`, 13:48 to 14:08): all three **ok**; no control has a new line (cajetan
+and timmermann.2015 have none at all); 51 of 52 placement cases (the vasquez.1631 one above); loss checks with
+the counts of `fix-s5b` and `fix-s4c` (ring 2 pass 51, manual 21, fail 10, stale 1; ring 3 pass 29, manual 7,
+fail 6), one check changed inside a failing entry (120, vasquez.1631 p13: 1 of 3 targets instead of 2, given to
+a refuter); flags against `fix-s5b` 0 new, 18 cleared; against `fix-s4c` 6 new (the boyle.1978 stamp five times,
+vasquez.1631 p9 a scan-edge sliver) and 15 cleared. 82 pages moved by more than 0.03 in against `fix-s5b`
+(`adhoc/s5c/moved-s5b-to-s5c.txt`); unexpected among them: torrell.2015 p1 (0.45 in left), p4, p9, p12,
+pellegrino.1988 p24 to p28 (about 0.10 in).
+
+**The independent review of `626908e..2447f98`** (Opus 5.5 · high, read-only: `adhoc/s5c/REVIEW.md`): no
+confirmed silent loss; one plausible new loss path (a printed-rule cluster is never text-like, so the pass-2
+width trim can drop a free-standing rule and letters touching it, unlisted), N4 reaching short text pages, F1
+overriding a configured margin under 0.05 in, the guard using the default clearance, N3 flagging tier 1 pages it
+does not hold back, tests that pass without their change, stale comments.
+
+**Running at 14:20:** the fixes for the review (Opus 5.5 · high); the refuter of entry 120 (Opus 5.5 · xhigh);
+three page reviewers on `fix-s5c` against `fix-s5b` (s1 flatbed pages that moved, s2 camera books and probes, s3
+cajetan and vasquez.1631). The documents (PIPELINE §8, §13, §14, README, skill, CHANGELOG, DEVELOPMENT) are
+edited by a Sonnet 5.5 · medium agent and **not committed**.
