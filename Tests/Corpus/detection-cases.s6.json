@@ -1,0 +1,1871 @@
+{
+ "version": 1,
+ "note": "Detection assertions of session 6 (causes C2 to C6, rulings R5 and R6, the scan edges and text blocks left by session 5, and the print seen missing since v1.1.0), checked by scripts/corpus/check-detection.py on a run. Pages by scan and side; inches of the cleaned page at the processing DPI unless a kind says otherwise; rectangles in px of the cleaned page of fix-s5d. Variants other than default come from scripts/corpus/s6-variants.sh. Where each number was measured: runs/fix/adhoc/s6/red-cases/REPORT.md.",
+ "cases": [
+  {
+   "cause": "C2",
+   "kind": "deskMask",
+   "sample": "vasquez.1614",
+   "pages": [
+    "s14",
+    "s15"
+   ],
+   "why": "v110 and fix-s5d: mode full (masked 0.81, 0.74); most of the page lost"
+  },
+  {
+   "cause": "C2",
+   "kind": "deskMask",
+   "sample": "vasquez.1631",
+   "pages": [
+    "s2",
+    "s5",
+    "s6",
+    "s16"
+   ],
+   "why": "v110 and fix-s5d: mode full (0.60 to 0.74); the whole body lost"
+  },
+  {
+   "cause": "C2",
+   "kind": "boxAtLeast",
+   "sample": "vasquez.1614",
+   "pages": [
+    "s14"
+   ],
+   "width": 6.0,
+   "height": 8.25,
+   "why": "printed area on the source scan 6.35 x 8.70 in (header to last line, side note to side note; 0.95 of it); fix-s5d box s14 5.99 x 3.81, s15 2.46 x 1.53"
+  },
+  {
+   "cause": "C2",
+   "kind": "boxAtLeast",
+   "sample": "vasquez.1614",
+   "pages": [
+    "s15"
+   ],
+   "width": 5.95,
+   "height": 8.15,
+   "why": "printed area on the source scan 6.26 x 8.59 in (header to last line, side note to side note; 0.95 of it); fix-s5d box s14 5.99 x 3.81, s15 2.46 x 1.53"
+  },
+  {
+   "cause": "C2",
+   "kind": "boxAtLeast",
+   "sample": "vasquez.1614",
+   "pages": [
+    "s13",
+    "s16"
+   ],
+   "width": 6.0,
+   "height": 8.25,
+   "why": "control: the neighbours of s14 and s15 (printed 6.30 x 8.77, 6.32 x 8.69; boxes 6.33 x 9.66, 6.34 x 9.70)"
+  },
+  {
+   "cause": "C2",
+   "kind": "boxAtLeast",
+   "sample": "vasquez.1631",
+   "pages": [
+    "s2"
+   ],
+   "width": 6.0,
+   "height": 9.45,
+   "why": "printed area on the source scan 6.35 x 9.95 in (0.95 of it); the --no-desk-mask proof run boxes s2 6.41 x 10.68, s5 6.38 x 10.19, s6 4.77 x 8.86 (still short), s16 6.28 x 10.59"
+  },
+  {
+   "cause": "C2",
+   "kind": "boxAtLeast",
+   "sample": "vasquez.1631",
+   "pages": [
+    "s5"
+   ],
+   "width": 6.0,
+   "height": 9.4,
+   "why": "printed area on the source scan 6.61 x 9.87 in (0.95 of it); the --no-desk-mask proof run boxes s2 6.41 x 10.68, s5 6.38 x 10.19, s6 4.77 x 8.86 (still short), s16 6.28 x 10.59"
+  },
+  {
+   "cause": "C2",
+   "kind": "boxAtLeast",
+   "sample": "vasquez.1631",
+   "pages": [
+    "s6"
+   ],
+   "width": 5.9,
+   "height": 9.35,
+   "why": "printed area on the source scan 6.19 x 9.86 in (0.95 of it); the --no-desk-mask proof run boxes s2 6.41 x 10.68, s5 6.38 x 10.19, s6 4.77 x 8.86 (still short), s16 6.28 x 10.59"
+  },
+  {
+   "cause": "C2",
+   "kind": "boxAtLeast",
+   "sample": "vasquez.1631",
+   "pages": [
+    "s16"
+   ],
+   "width": 5.8,
+   "height": 9.4,
+   "why": "printed area on the source scan 6.13 x 9.88 in (0.95 of it); the --no-desk-mask proof run boxes s2 6.41 x 10.68, s5 6.38 x 10.19, s6 4.77 x 8.86 (still short), s16 6.28 x 10.59"
+  },
+  {
+   "cause": "C2",
+   "kind": "boxAtLeast",
+   "sample": "vasquez.1631",
+   "pages": [
+    "s7",
+    "s14"
+   ],
+   "width": 5.9,
+   "height": 9.35,
+   "why": "control: full pages kept today (boxes 6.38 x 10.45, 6.52 x 10.93)"
+  },
+  {
+   "cause": "C3",
+   "kind": "boxAtLeast",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s1R"
+   ],
+   "width": 4.0,
+   "height": 7.3,
+   "why": "p1 title page: title to \"1988\" 4.10 x 7.41 in on the cleaned page (fix-s5d box 3.38 x 0.76)"
+  },
+  {
+   "cause": "C3",
+   "kind": "boxAtLeast",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s2R"
+   ],
+   "width": 4.45,
+   "height": 6.45,
+   "why": "p3 contents: heading to entry 13, 4.54 x 6.56 in (fix-s5d box 4.54 x 0.81)"
+  },
+  {
+   "cause": "C3",
+   "kind": "boxAtLeast",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s3L"
+   ],
+   "width": 4.45,
+   "height": 1.4,
+   "why": "p4 contents continued: \"xii\" to \"Index 231\", 4.58 x 1.52 in (fix-s5d box 3.54 x 0.47)"
+  },
+  {
+   "cause": "C3",
+   "kind": "boxAtLeast",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s3R"
+   ],
+   "width": 2.65,
+   "height": 1.25,
+   "why": "p5 part opening: \"I\" to \"OF BENEFICENCE\", 2.75 x 1.32 in (fix-s5d box 2.77 x 0.21)"
+  },
+  {
+   "cause": "C3",
+   "kind": "boxAtLeast",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s4R"
+   ],
+   "width": 4.55,
+   "height": 7.6,
+   "why": "p7 chapter opening: \"1\" to the folio 3, 4.65 x 7.72 in (fix-s5d box 4.66 x 3.96)"
+  },
+  {
+   "cause": "C3",
+   "kind": "boxAtLeast",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s5L",
+    "s5R",
+    "s6L",
+    "s6R",
+    "s7L",
+    "s7R",
+    "s8L",
+    "s8R",
+    "s9L",
+    "s9R",
+    "s10L",
+    "s10R",
+    "s11L",
+    "s11R",
+    "s12L",
+    "s12R",
+    "s13L",
+    "s13R",
+    "s14L",
+    "s14R",
+    "s15L",
+    "s15R"
+   ],
+   "width": 4.55,
+   "height": 7.6,
+   "why": "p8 to p29, full text pages: folio line to last line 4.67 x 7.72 to 7.95 in (fix-s5d boxes of the whole pages: s5R 4.67 x 7.75, s12R 4.69 x 7.92; cut ones 1.97 to 6.00 tall)"
+  },
+  {
+   "cause": "C3",
+   "kind": "boxAtLeast",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s16L"
+   ],
+   "width": 4.4,
+   "height": 3.8,
+   "why": "p30 index: \"240 Index\" to \"Youngner\", 4.50 x 3.90 in (fix-s5d box 4.15 x 3.60, header outside)"
+  },
+  {
+   "cause": "C3",
+   "kind": "oneCanvas",
+   "sample": "pellegrino.1988",
+   "why": "fix-s5d: canvas 5.73 x 5.06 and nine pages with a canvas of their own (6.38 to 8.76 in tall)"
+  },
+  {
+   "cause": "C3",
+   "kind": "canvasFits",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s5L",
+    "s5R",
+    "s6L",
+    "s6R",
+    "s7L",
+    "s7R",
+    "s8L",
+    "s8R",
+    "s9L",
+    "s9R",
+    "s10L",
+    "s10R",
+    "s11L",
+    "s11R",
+    "s12L",
+    "s12R",
+    "s13L",
+    "s13R",
+    "s14L",
+    "s14R",
+    "s15L",
+    "s15R",
+    "s1R",
+    "s2R",
+    "s3L",
+    "s3R",
+    "s4R",
+    "s16L"
+   ],
+   "minHeight": 8.4,
+   "why": "the canvas holds the tallest full text (7.95 in, s15L and s15R) plus 0.25 in head and foot, and no box is cut at the canvas (fix-s5d: canvas 5.06 in, boxes cut at the foot)"
+  },
+  {
+   "cause": "C6",
+   "kind": "blank",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s2L",
+    "s4L"
+   ],
+   "why": "control: blank versos kept inside, laid out blank"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s2L",
+    "s4L"
+   ],
+   "why": "control: blank versos kept inside, laid out blank (0 black px in fix-s5d)"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s1L"
+   ],
+   "rects": [
+    [
+     2411,
+     917,
+     2494,
+     963,
+     "folio 422"
+    ],
+    [
+     3376,
+     890,
+     4352,
+     1047,
+     "header"
+    ],
+    [
+     2405,
+     1091,
+     2695,
+     1155,
+     "first date c. 1230-1239"
+    ],
+    [
+     2918,
+     4761,
+     4039,
+     4853,
+     "last line De rationibus fidei"
+    ]
+   ],
+   "why": "p1: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s1R"
+   ],
+   "rects": [
+    [
+     109,
+     1254,
+     757,
+     1357,
+     "header CHRONOLOGIE SOMMAIRE"
+    ],
+    [
+     1955,
+     1347,
+     2029,
+     1388,
+     "folio 423"
+    ],
+    [
+     268,
+     1349,
+     2029,
+     1493,
+     "first line 1264-1283 Jean de Verceil"
+    ],
+    [
+     1073,
+     4781,
+     2589,
+     4963,
+     "last lines Expositio libri Metaphysicae"
+    ]
+   ],
+   "why": "p2: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s2L"
+   ],
+   "rects": [
+    [
+     1833,
+     804,
+     1889,
+     850,
+     "folio 434"
+    ],
+    [
+     2845,
+     796,
+     3917,
+     917,
+     "header"
+    ],
+    [
+     1824,
+     969,
+     3874,
+     1070,
+     "first line"
+    ],
+    [
+     1690,
+     4370,
+     3985,
+     4533,
+     "last line"
+    ]
+   ],
+   "why": "p3: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s2R"
+   ],
+   "rects": [
+    [
+     132,
+     698,
+     1475,
+     792,
+     "header CATALOGUE"
+    ],
+    [
+     2307,
+     755,
+     2394,
+     799,
+     "folio 435"
+    ],
+    [
+     296,
+     959,
+     1018,
+     1058,
+     "first line Summa contra Gentiles"
+    ],
+    [
+     360,
+     4671,
+     2884,
+     4797,
+     "last line"
+    ]
+   ],
+   "why": "p4: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s3L"
+   ],
+   "rects": [
+    [
+     2031,
+     690,
+     4176,
+     911,
+     "folio 436 and header"
+    ],
+    [
+     2017,
+     948,
+     4134,
+     1061,
+     "first line J. Bourke"
+    ],
+    [
+     1741,
+     4798,
+     4177,
+     4954,
+     "last line"
+    ]
+   ],
+   "why": "p5: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s3R"
+   ],
+   "rects": [
+    [
+     292,
+     927,
+     2642,
+     1045,
+     "first line"
+    ],
+    [
+     391,
+     4924,
+     2449,
+     5053,
+     "last line (De veritate section)"
+    ]
+   ],
+   "why": "p6: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s4L"
+   ],
+   "rects": [
+    [
+     1740,
+     1142,
+     4002,
+     1236,
+     "folio 438 and header"
+    ],
+    [
+     1970,
+     1302,
+     4004,
+     1460,
+     "first line grandes masses"
+    ],
+    [
+     1564,
+     4952,
+     3997,
+     5141,
+     "last line"
+    ]
+   ],
+   "why": "p7: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s4R"
+   ],
+   "rects": [
+    [
+     271,
+     1131,
+     2267,
+     1211,
+     "header CATALOGUE"
+    ],
+    [
+     2185,
+     1157,
+     2213,
+     1196,
+     "folio 439"
+    ],
+    [
+     275,
+     1293,
+     2285,
+     1394,
+     "first line de Aquino"
+    ],
+    [
+     379,
+     4890,
+     2261,
+     5068,
+     "last line"
+    ]
+   ],
+   "why": "p8: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s5L"
+   ],
+   "rects": [
+    [
+     2078,
+     1268,
+     4113,
+     1381,
+     "folio 440 and header"
+    ],
+    [
+     2060,
+     1537,
+     3104,
+     1629,
+     "heading De anima"
+    ],
+    [
+     2008,
+     5130,
+     4058,
+     5319,
+     "last line d'excellence habituel"
+    ]
+   ],
+   "why": "p9: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s5R"
+   ],
+   "rects": [
+    [
+     185,
+     971,
+     1456,
+     1041,
+     "header and folio 441"
+    ],
+    [
+     185,
+     1140,
+     2106,
+     1200,
+     "first line"
+    ],
+    [
+     263,
+     4762,
+     2570,
+     4952,
+     "last lines (De malo section)"
+    ]
+   ],
+   "why": "p10: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s6L"
+   ],
+   "rects": [
+    [
+     1642,
+     614,
+     3882,
+     743,
+     "folio 442 and header"
+    ],
+    [
+     1625,
+     805,
+     3877,
+     960,
+     "first lines"
+    ],
+    [
+     1326,
+     4859,
+     3888,
+     5005,
+     "last line"
+    ]
+   ],
+   "why": "p11: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s6R"
+   ],
+   "rects": [
+    [
+     179,
+     488,
+     1764,
+     602,
+     "header CATALOGUE"
+    ],
+    [
+     2481,
+     592,
+     2540,
+     637,
+     "folio 443"
+    ],
+    [
+     369,
+     690,
+     2591,
+     839,
+     "first line (Indiana), 1998"
+    ],
+    [
+     446,
+     4714,
+     1500,
+     4848,
+     "last line des problemes pratiques"
+    ]
+   ],
+   "why": "p12: first and last line, folio and header, rectangles on the cleaned page of fix-s5d"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "keenan.1993",
+   "pages": [
+    "s1R"
+   ],
+   "rects": [
+    [
+     1509,
+     411,
+     2753,
+     518,
+     "journal line"
+    ],
+    [
+     264,
+     1194,
+     2589,
+     1698,
+     "title, three lines"
+    ],
+    [
+     980,
+     1966,
+     1824,
+     2049,
+     "author"
+    ],
+    [
+     674,
+     2055,
+     2132,
+     2157,
+     "affiliation"
+    ],
+    [
+     279,
+     2465,
+     2702,
+     2577,
+     "first line This essay"
+    ],
+    [
+     156,
+     4687,
+     2626,
+     4867,
+     "last lines"
+    ]
+   ],
+   "why": "p1: journal line, title, author, affiliation, first line of the first paragraph (outside the box in fix-s5d), last line"
+  },
+  {
+   "cause": "C4",
+   "kind": "holds",
+   "sample": "keenan.1993",
+   "pages": [
+    "s4L"
+   ],
+   "rects": [
+    [
+     614,
+     214,
+     2313,
+     329,
+     "header 210 ... 24, 1993"
+    ],
+    [
+     2679,
+     442,
+     3211,
+     1528,
+     "line ends of the first ten lines"
+    ],
+    [
+     484,
+     4633,
+     845,
+     4733,
+     "last line"
+    ]
+   ],
+   "why": "p6: header with \"1993\", the gutter-side ends of the first lines, last line (entry 79; whole in fix-s5d)"
+  },
+  {
+   "cause": "SM",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s6L"
+   ],
+   "rects": [
+    [
+     1642,
+     614,
+     3882,
+     743,
+     "folio 442 and header"
+    ],
+    [
+     1550,
+     805,
+     3890,
+     2395,
+     "eight lines"
+    ]
+   ],
+   "why": "p11: folio 442, the header and the 8 lines above the box"
+  },
+  {
+   "cause": "SM",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s6R"
+   ],
+   "rects": [
+    [
+     179,
+     488,
+     1764,
+     602,
+     "header"
+    ],
+    [
+     426,
+     3454,
+     1538,
+     3551,
+     "heading Quaestiones de quolibet I-XII"
+    ],
+    [
+     426,
+     3454,
+     2953,
+     4848,
+     "the section"
+    ]
+   ],
+   "why": "p12: header lines and the section Quaestiones de quolibet at the foot"
+  },
+  {
+   "cause": "SM",
+   "kind": "holds",
+   "sample": "torrell.2015",
+   "pages": [
+    "s1L"
+   ],
+   "rects": [
+    [
+     2411,
+     917,
+     2494,
+     963,
+     "folio 422"
+    ]
+   ],
+   "why": "p1: folio 422 (inside the box, rejected)"
+  },
+  {
+   "cause": "SM",
+   "kind": "holds",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s3L"
+   ],
+   "rects": [
+    [
+     1870,
+     273,
+     1954,
+     332,
+     "xii"
+    ],
+    [
+     1859,
+     451,
+     1937,
+     514,
+     "14."
+    ],
+    [
+     2003,
+     865,
+     2519,
+     930,
+     "Notes 207"
+    ],
+    [
+     2003,
+     1014,
+     2506,
+     1080,
+     "Index 231"
+    ]
+   ],
+   "why": "p4: \"xii\", \"14.\", \"Notes 207\", \"Index 231\""
+  },
+  {
+   "cause": "C6",
+   "kind": "kept",
+   "sample": "SLE.2",
+   "pages": [
+    "s16"
+   ],
+   "why": "two-line colophon, 0.09 % ink, pruned as trailingBlank by Apple OCR"
+  },
+  {
+   "cause": "C6",
+   "kind": "kept",
+   "sample": "SLE.2",
+   "variant": "tesseract",
+   "pages": [
+    "s16"
+   ],
+   "why": "the same under Tesseract (kept in the report run sle2-tesseract)"
+  },
+  {
+   "cause": "C6",
+   "kind": "kept",
+   "sample": "keenan.1993",
+   "pages": [
+    "s1L"
+   ],
+   "why": "full-page advertisement (Concilium), pruned as leadingBlank"
+  },
+  {
+   "cause": "C6",
+   "kind": "blank",
+   "sample": "singer.1994",
+   "pages": [
+    "s5"
+   ],
+   "why": "endpaper with a faint streak: kept with a box 0.54 x 3.07 in in fix-s5d"
+  },
+  {
+   "cause": "C6",
+   "kind": "samePruned",
+   "sample": "vermeersch.1934",
+   "variant": "tesseract",
+   "against": "default",
+   "why": "the OCR engine does not decide which pages exist"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "singer.1994",
+   "pages": [
+    "s5"
+   ],
+   "why": "fix-s5d p5: 945 black px (the streak)"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "donagan.1977",
+   "pages": [
+    "s14"
+   ],
+   "why": "fix-s5d p14: 1064 black px (show-through kept as a box)"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "SLE.2",
+   "pages": [
+    "s5",
+    "s14"
+   ],
+   "why": "control: kept inside, laid out blank"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "anscombe.1963",
+   "pages": [
+    "s5"
+   ],
+   "why": "control: kept inside, laid out blank"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "belmans.1979",
+   "pages": [
+    "s2L"
+   ],
+   "why": "control"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "liguori.1905",
+   "pages": [
+    "s5L",
+    "s7L",
+    "s15L"
+   ],
+   "why": "control"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "long.2015",
+   "pages": [
+    "s3L",
+    "s14L"
+   ],
+   "why": "control"
+  },
+  {
+   "cause": "R6",
+   "kind": "pruned",
+   "sample": "pilsner.2006",
+   "pages": [
+    "s1"
+   ],
+   "word": "cover",
+   "why": "printed cover (white on dark grey)"
+  },
+  {
+   "cause": "R6",
+   "kind": "pruned",
+   "sample": "singer.1994",
+   "pages": [
+    "s1",
+    "s16"
+   ],
+   "word": "cover",
+   "why": "front and back of the dust jacket"
+  },
+  {
+   "cause": "R6",
+   "kind": "pruned",
+   "sample": "anscombe.1963",
+   "pages": [
+    "s1",
+    "s16"
+   ],
+   "word": "cover",
+   "why": "cloth covers, front with the title stamped, back with a library QR label (found by eye; not in the brief)"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "EN",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "SLE.2",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "anscombe.1963",
+   "pages": [
+    "s1",
+    "s16"
+   ],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "belmans.1979",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "boyle.1978",
+   "pages": [
+    "s1"
+   ],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "cajetan-ii-ii-64-7",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "donagan.1977",
+   "pages": [],
+   "allow": [
+    "s16"
+   ],
+   "why": "pages left out as a cover: exactly these (allowed either way: s16)"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "flannery.1993",
+   "pages": [
+    "s1"
+   ],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "flannery.2001",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "gury.1866",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "hofstadter.1970",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "keenan.1993",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "liguori.1905",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "long.2015",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "lugo.1893",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "miranda.2014.01",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "pellegrino.1988",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "pilsner.2006",
+   "pages": [
+    "s1"
+   ],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "singer.1994",
+   "pages": [
+    "s1",
+    "s16"
+   ],
+   "allow": [
+    "s2",
+    "s15"
+   ],
+   "why": "pages left out as a cover: exactly these (allowed either way: s2, s15)"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "timmermann.2015",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "torrell.2015",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "vasquez.1614",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "vasquez.1631",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "vermeersch.1932",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R6",
+   "kind": "coversOnly",
+   "sample": "vermeersch.1934",
+   "pages": [],
+   "why": "pages left out as a cover: exactly these"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "EN",
+   "pages": [
+    "s1",
+    "s16"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "SLE.2",
+   "pages": [
+    "s1"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "anscombe.1963",
+   "pages": [
+    "s2",
+    "s15"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "belmans.1979",
+   "pages": [
+    "s1R",
+    "s16L",
+    "s16R"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "boyle.1978",
+   "pages": [
+    "s2",
+    "s14"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "cajetan-ii-ii-64-7",
+   "pages": [
+    "s1",
+    "s2"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "donagan.1977",
+   "pages": [
+    "s1",
+    "s15"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "flannery.1993",
+   "pages": [
+    "s2",
+    "s16"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "flannery.2001",
+   "pages": [
+    "s1",
+    "s15"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "gury.1866",
+   "pages": [
+    "s1",
+    "s16"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "hofstadter.1970",
+   "pages": [
+    "s1",
+    "s16"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "keenan.1993",
+   "pages": [
+    "s1R",
+    "s8L",
+    "s8R"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "liguori.1905",
+   "pages": [
+    "s1R",
+    "s16L",
+    "s16R"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "long.2015",
+   "pages": [
+    "s1L",
+    "s1R",
+    "s16R"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "lugo.1893",
+   "pages": [
+    "s1",
+    "s8"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "miranda.2014.01",
+   "pages": [
+    "s1L",
+    "s1R",
+    "s14L",
+    "s14R"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "pellegrino.1988",
+   "pages": [
+    "s1R",
+    "s16L"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "pilsner.2006",
+   "pages": [
+    "s2",
+    "s16"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "singer.1994",
+   "pages": [
+    "s4",
+    "s14"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "timmermann.2015",
+   "pages": [
+    "s1",
+    "s13"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "torrell.2015",
+   "pages": [
+    "s1L",
+    "s1R",
+    "s6L",
+    "s6R"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "vasquez.1614",
+   "pages": [
+    "s1",
+    "s16"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "vasquez.1631",
+   "pages": [
+    "s1",
+    "s16"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "vermeersch.1932",
+   "pages": [
+    "s1R",
+    "s10L",
+    "s10R"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "kept",
+   "sample": "vermeersch.1934",
+   "pages": [
+    "s1R",
+    "s10L",
+    "s10R"
+   ],
+   "why": "first and last printed pages of the sample (not covers, judged by eye): must be kept"
+  },
+  {
+   "cause": "R5",
+   "kind": "noneLeftOut",
+   "sample": "pilsner.2006",
+   "variant": "cover-to-cover",
+   "why": "--scope cover-to-cover keeps every page"
+  },
+  {
+   "cause": "R5",
+   "kind": "noneLeftOut",
+   "sample": "singer.1994",
+   "variant": "cover-to-cover",
+   "why": "--scope cover-to-cover keeps every page"
+  },
+  {
+   "cause": "R5",
+   "kind": "noneLeftOut",
+   "sample": "donagan.1977",
+   "variant": "cover-to-cover",
+   "why": "--scope cover-to-cover keeps every page"
+  },
+  {
+   "cause": "R5",
+   "kind": "noneLeftOut",
+   "sample": "anscombe.1963",
+   "variant": "cover-to-cover",
+   "why": "--scope cover-to-cover keeps every page"
+  },
+  {
+   "cause": "C5",
+   "kind": "drawnWhole",
+   "sample": "pilsner.2006",
+   "variant": "cover-to-cover",
+   "pages": [
+    "s1"
+   ],
+   "regions": [
+    [
+     0.36,
+     0.06,
+     0.64,
+     0.14,
+     "publisher box OXFORD"
+    ],
+    [
+     0.13,
+     0.18,
+     0.87,
+     0.225,
+     "title line 1"
+    ],
+    [
+     0.13,
+     0.23,
+     0.87,
+     0.27,
+     "title line 2"
+    ],
+    [
+     0.07,
+     0.28,
+     0.93,
+     0.33,
+     "title line 3"
+    ],
+    [
+     0.28,
+     0.82,
+     0.72,
+     0.875,
+     "author"
+    ],
+    [
+     0.1,
+     0.895,
+     0.9,
+     0.925,
+     "series line"
+    ]
+   ],
+   "why": "the cover drawn whole: publisher box, three title lines, author, series (all kept by the --no-perspective proof run)"
+  },
+  {
+   "cause": "C5",
+   "kind": "drawnWhole",
+   "sample": "singer.1994",
+   "variant": "cover-to-cover",
+   "pages": [
+    "s1"
+   ],
+   "regions": [
+    [
+     0.07,
+     0.017,
+     1.0,
+     0.09,
+     "THINKING"
+    ],
+    [
+     0.3,
+     0.12,
+     0.74,
+     0.23,
+     "Life"
+    ],
+    [
+     0.2,
+     0.27,
+     0.84,
+     0.42,
+     "AND Death"
+    ],
+    [
+     0.07,
+     0.485,
+     0.93,
+     0.56,
+     "subtitle"
+    ],
+    [
+     0.34,
+     0.64,
+     0.93,
+     0.82,
+     "quotation"
+    ],
+    [
+     0.04,
+     0.9,
+     1.0,
+     0.96,
+     "PETER SINGER"
+    ]
+   ],
+   "why": "front of the jacket drawn whole"
+  },
+  {
+   "cause": "C5",
+   "kind": "drawnWhole",
+   "sample": "singer.1994",
+   "variant": "cover-to-cover",
+   "pages": [
+    "s16"
+   ],
+   "regions": [
+    [
+     0.03,
+     0.015,
+     1.0,
+     0.085,
+     "top lines"
+    ],
+    [
+     0.02,
+     0.09,
+     1.0,
+     0.28,
+     "quotation"
+    ],
+    [
+     0.03,
+     0.45,
+     1.0,
+     0.52,
+     "THE NEW COMMANDMENTS"
+    ],
+    [
+     0.02,
+     0.55,
+     1.0,
+     0.69,
+     "the five commandments"
+    ],
+    [
+     0.0,
+     0.7,
+     1.0,
+     1.0,
+     "blurb, ISBN and bar code"
+    ]
+   ],
+   "why": "back of the jacket drawn whole"
+  },
+  {
+   "cause": "C5",
+   "kind": "drawnWhole",
+   "sample": "anscombe.1963",
+   "variant": "cover-to-cover",
+   "pages": [
+    "s1"
+   ],
+   "regions": [
+    [
+     0.2,
+     0.085,
+     0.8,
+     0.14,
+     "INTENTION"
+    ],
+    [
+     0.4,
+     0.32,
+     0.6,
+     0.355,
+     "by"
+    ],
+    [
+     0.25,
+     0.37,
+     0.78,
+     0.41,
+     "author"
+    ],
+    [
+     0.25,
+     0.85,
+     0.9,
+     0.89,
+     "CORNELL UNIVERSITY PRESS"
+    ],
+    [
+     0.03,
+     0.82,
+     0.21,
+     0.97,
+     "library label"
+    ]
+   ],
+   "why": "front cloth cover drawn whole"
+  },
+  {
+   "cause": "C5",
+   "kind": "drawnWhole",
+   "sample": "anscombe.1963",
+   "variant": "cover-to-cover",
+   "pages": [
+    "s16"
+   ],
+   "regions": [
+    [
+     0.53,
+     0.68,
+     0.78,
+     0.83,
+     "library QR label"
+    ]
+   ],
+   "why": "back cloth cover drawn whole"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "singer.1994",
+   "variant": "cover-to-cover",
+   "pages": [
+    "s5"
+   ],
+   "why": "blank endpaper kept inside"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "donagan.1977",
+   "variant": "cover-to-cover",
+   "pages": [
+    "s14"
+   ],
+   "why": "blank page kept inside"
+  },
+  {
+   "cause": "R5",
+   "kind": "trulyBlank",
+   "sample": "anscombe.1963",
+   "variant": "cover-to-cover",
+   "pages": [
+    "s5"
+   ],
+   "why": "blank page kept inside"
+  },
+  {
+   "cause": "S5",
+   "kind": "printTop",
+   "sample": "gury.1866",
+   "pages": [
+    "s13"
+   ],
+   "rect": [
+    738,
+    200,
+    2258,
+    293,
+    "header line"
+   ],
+   "inches": 0.25,
+   "why": "the header line (folio and running title) 0.25 in from the top like p12 and p14; fix-s5d 0.45 in (a scan-edge cluster at y 2 sets the box)"
+  },
+  {
+   "cause": "S5",
+   "kind": "printTop",
+   "sample": "gury.1866",
+   "pages": [
+    "s12"
+   ],
+   "rect": [
+    624,
+    214,
+    2150,
+    289,
+    "header line"
+   ],
+   "inches": 0.25,
+   "why": "control"
+  },
+  {
+   "cause": "S5",
+   "kind": "offBorder",
+   "sample": "gury.1866",
+   "pages": [
+    "s13"
+   ],
+   "why": "fix-s5d: a 1260 x 2864 px cluster at y 2"
+  },
+  {
+   "cause": "S5",
+   "kind": "offBorder",
+   "sample": "gury.1866",
+   "pages": [
+    "s12",
+    "s14"
+   ],
+   "why": "control"
+  },
+  {
+   "cause": "S5",
+   "kind": "offBorder",
+   "sample": "donagan.1977",
+   "pages": [
+    "s14"
+   ],
+   "why": "fix-s5d: a 253 x 945 px cluster at x 3 (the page is blank: laid out blank passes)"
+  },
+  {
+   "cause": "S5",
+   "kind": "offBorder",
+   "sample": "vasquez.1631",
+   "pages": [
+    "s1",
+    "s4",
+    "s15"
+   ],
+   "why": "fix-s5d: four clusters on the top or left border (border2.out of session 5)"
+  },
+  {
+   "cause": "S5",
+   "kind": "sameBlockWidth",
+   "sample": "vasquez.1631",
+   "pages": [
+    "s1",
+    "s2",
+    "s3",
+    "s4",
+    "s5",
+    "s6",
+    "s7",
+    "s8",
+    "s9",
+    "s10",
+    "s11",
+    "s12",
+    "s13",
+    "s14",
+    "s15",
+    "s16"
+   ],
+   "tol": 0.15,
+   "why": "fix-s5d: text blocks 1.46 to 6.39 in (5.2 and 6.3 on the full pages)"
+  }
+ ]
+}
