@@ -217,6 +217,29 @@ struct BookScopeTests {
         #expect(BookEnds.covers(grounds: grounds, sizes: sizes, firstScan: nil, lastScan: nil).isEmpty)
     }
 
+    @Test("A small page photographed on a large desk at an end, and a run of two scans, give no cover (review B1)")
+    func pageOnDeskIsNotACover() {
+        let page = Size2I(width: 900, height: 1150)
+        // A page of a sixth of the frame on a desk: the ground is dark, most inner blocks and the ring too.
+        let onDesk = Self.inSurround(frame: page, origin: (260, 335), page: Size2I(width: 380, height: 480))
+        var grounds: [SheetGround?] = (0..<8).map { _ in SheetGround.measure(Self.paper(width: page.width, height: page.height)) }
+        grounds[0] = SheetGround.measure(onDesk)
+        let whole = grounds[0]!.whole
+        let paper = grounds[1]!.whole.innerMedian
+        #expect(whole.innerMedian < 0.6 * paper && whole.fraction(below: 0.6 * paper, ring: false) >= 0.6
+                && whole.fraction(below: 0.6 * paper, ring: true) >= 0.5, "the not-paper measure alone takes it for a cover")
+        let sizes = Array(repeating: page, count: 8)
+        #expect(BookEnds.covers(grounds: grounds, sizes: sizes, firstScan: 0, lastScan: 7).isEmpty)
+        // A dark cover on the same desk stays a cover.
+        grounds[7] = SheetGround(whole: Self.ground(90, dark: 0.95, ring: 0.9))
+        #expect(BookEnds.covers(grounds: grounds, sizes: sizes, firstScan: 0, lastScan: 7).keys.sorted() == [7])
+        // Two scans: the median would be the brighter one.
+        let dim = SheetGround(whole: Self.ground(90, dark: 0.95, ring: 0.9))
+        let bright = SheetGround(whole: Self.ground(235, dark: 0, ring: 0))
+        #expect(BookEnds.covers(grounds: [dim, bright], sizes: [page, page], firstScan: 0, lastScan: 1).isEmpty)
+        #expect(BookEnds.covers(grounds: [dim, bright, bright], sizes: [page, page, page], firstScan: 0, lastScan: 2).keys.sorted() == [0])
+    }
+
     /// A page of text (`page` × its size) pasted at `origin` on a black frame of `frame` (a copier's border, a desk).
     static func inSurround(frame: Size2I, origin: (Int, Int), page: Size2I) -> GrayscaleBuffer {
         let text = Self.paper(width: page.width, height: page.height)

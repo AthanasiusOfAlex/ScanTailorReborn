@@ -244,6 +244,7 @@ Phases 4–7 took the pipeline from flatbed scans to smartphone photographs of b
 - **Fixed: the crop of a flat copy grew over real paper where the paper runs off the frame** (review A5): the 0.02 in growth applies only where a paper edge was traced.
 - **Fixed: pages left out were announced nowhere a person reads** (review A6). The end-of-run summary, `inspect` and `inspect --pages` now list every page left out, one line each, with the scan and half, the reason and how to keep it (singer.1994's two covers were only in the manifest).
 - **Fixed: a `--scope` on the command line lost to a cover mode or pruning in the adjustments file's `book` section**, against the README's "the command line wins"; and `--apply-manifest` with a complete manifest ran under the default scope and cover mode, not the manifest's (review B5). The manifest now records `coverHandling` and `autoPruneBlankPages`.
+- **Fixed: a small page photographed on a large desk at an end of the book, or the dimmer of a run of two scans, could be taken for a cover and left out** (review B1). A page bordered by a desk with a fifth or more of its sheet light is not a cover; a run needs three measured scans for the cover test.
 - Cached scans from earlier versions are not reused.
 - Skill: new section on smoothing, resolution and dither; `disableDescreen` and `binarizeDPI` added to the adjustments keys.
 

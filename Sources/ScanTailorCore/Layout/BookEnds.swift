@@ -61,6 +61,11 @@ public enum BookEnds {
         public static let notPaperRing = 0.5
         /// An odd-sized end scan is a cover when at least this fraction of its inner blocks is dark.
         public static let oddSizedDark = 0.05
+        /// A scan bordered by a dark surround with at least this fraction of its inner blocks light is a page on a
+        /// desk, not a cover, however dark (review B1; the corpus's covers have at most 0.085 light).
+        public static let borderedPageLight = 0.2
+        /// The book's paper level needs this many measured scans: with two, the median is the brighter one.
+        public static let minimumScans = 3
     }
 
     /// The covers among the first and the last scan of the PDF.
@@ -70,7 +75,9 @@ public enum BookEnds {
     /// picture, a band) on the sheet itself: a dark surround round a light page (a desk, a copier's border; see
     /// ``SheetGround/Region/sheet(below:cut:)``) does not count. An odd-sized page of plain paper (a title page cropped
     /// otherwise, a page of text, also in a copier's border) is not a cover: losing print is worse than keeping a cover. On a spread only the outer half is tested: the left half of
-    /// the first scan, the right half of the last. The book's paper level is the median of every scan's.
+    /// the first scan, the right half of the last. The book's paper level is the median of every scan's; with fewer than
+    /// three measured scans no cover is found. A dark scan bordered by a surround (``SheetGround/Region/Sheet/bordered``)
+    /// with a fifth or more of its inner blocks light is a page photographed on a desk, not a cover (review B1).
     /// - Parameters:
     ///   - grounds: The measure of every scan of the run (`nil` where it is not known).
     ///   - sizes: Raster size of every scan.
@@ -81,7 +88,7 @@ public enum BookEnds {
         grounds: [SheetGround?], sizes: [Size2I], firstScan: Int?, lastScan: Int?, tolerance: Double = 0.08
     ) -> [Int: CoverFinding] {
         let levels = grounds.compactMap { $0?.whole.innerMedian }.sorted()
-        guard !levels.isEmpty, grounds.count >= 2 else { return [:] }
+        guard levels.count >= CoverLimits.minimumScans else { return [:] }
         let paper = levels[levels.count / 2]
         guard paper > 0 else { return [:] }
         let odd = Set(printedCoverScans(sizes: sizes, tolerance: tolerance))
@@ -102,10 +109,13 @@ public enum BookEnds {
             let ratio = region.innerMedian / paper
             let dark = region.fraction(below: limit, ring: false)
             let ring = region.fraction(below: limit, ring: true)
-            let notPaper = ratio < CoverLimits.notPaperGround && dark >= CoverLimits.notPaperDark && ring >= CoverLimits.notPaperRing
             // A dark surround round a light page (a desk, a copier's border) is not the sheet's dark area (review A2).
             let cut: SheetGround.FrameSide? = half == .left ? .right : half == .right ? .left : nil
-            let sheetDark = region.sheet(below: limit, cut: cut)?.darkOnSheet ?? dark
+            let sheet = region.sheet(below: limit, cut: cut)
+            let sheetDark = sheet?.darkOnSheet ?? dark
+            let pageOnDesk = sheet.map { $0.bordered && $0.light >= CoverLimits.borderedPageLight } ?? false
+            let notPaper = ratio < CoverLimits.notPaperGround && dark >= CoverLimits.notPaperDark && ring >= CoverLimits.notPaperRing
+                && !pageOnDesk
             if notPaper {
                 result[index] = CoverFinding(half: half, notPaper: true, groundRatio: ratio, darkFraction: dark)
             } else if odd.contains(index) && sheetDark >= CoverLimits.oddSizedDark {
