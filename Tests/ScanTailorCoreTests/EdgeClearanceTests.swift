@@ -5,15 +5,18 @@ import ScanTailorContracts
 @testable import ScanTailorPipeline
 import ScanTailorCLI
 
-/// Rule F1 (part of what is left of finding 2.4 after session 5).
+/// Rules F1 and F2 (what is left of finding 2.4 after session 5).
 ///
 /// F1: a box pushed in to fit top to bottom keeps the side clearance (0.05 in) from the head and foot of the canvas,
 /// in the harmonizer and in the vertical registration; a box too tall for it is centred. The loss guard's `flush`
 /// line fires at head and foot up to the clearance plus 2 px and says the box "stands at" the edge it does not touch.
 ///
+/// F2: a tier 3 page whose kept sideways offset would put the box off the canvas or within the side clearance stands
+/// at the frame's edge on that side; an offset that fits is kept.
+///
 /// The harmonizer cases use the hand-built book of ``VerticalPlacementTests`` (300 dpi: canvas 1800 × 2550 px, frame
 /// 1500 × 2400 at (150, 75), source frame at (300, 300) on scans 2100 × 3000), where the clearance is 15 px.
-@Suite("F1: clearance at head and foot")
+@Suite("F1, F2: clearance at head and foot, a tier 3 page at the frame's edge")
 struct EdgeClearanceTests {
     typealias V = VerticalPlacementTests
     static let clearance = 15
@@ -108,5 +111,37 @@ struct EdgeClearanceTests {
         // A box that touches the head still touches it.
         let touching = try #require(L.third(L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 1)) }))
         #expect(touching.reasons.contains("the text block touches the top edge of the page: it may have been pushed in to fit"), "\(L.text(touching))")
+    }
+
+    // MARK: - F2
+
+    /// A tier 3 block 600 × 400 px whose left edge is at `x` on the scan.
+    static func floating(_ x: Int, width: Int = 600) -> MarginHarmonizer.PageLayoutPlan {
+        let block = Rect2I(x: x, y: 800, width: width, height: 400)
+        let plan = V.harmonize(V.fullPages() + [V.input(8, block)]).pagePlans[8]
+        #expect(plan.tier == .standaloneFloating)
+        return plan
+    }
+
+    @Test("F2: a tier 3 block whose offset would put it off the canvas, or within the clearance, stands at the frame's left edge")
+    func floatingBlockAtTheLeftFrameEdge() {
+        // The scan's frame is centred at x = 1050; a block at x = 50 keeps an offset of -700 px: x = -100 on the canvas.
+        #expect(Self.floating(50).destinationOrigin.x == 150)
+        // At x = 160 the offset would leave it 10 px from the edge: within the clearance.
+        #expect(Self.floating(160).destinationOrigin.x == 150)
+    }
+
+    @Test("F2: a tier 3 block whose offset would put it off the canvas at the right stands at the frame's right edge")
+    func floatingBlockAtTheRightFrameEdge() {
+        // Offset +700 px: x = 1300, its right edge at 1900 on an 1800 px canvas. The frame ends at 1650.
+        #expect(Self.floating(1450).destinationOrigin.x == 1650 - 600)
+    }
+
+    @Test("F2: a tier 3 block whose offset fits keeps it")
+    func floatingBlockThatFitsKeepsItsOffset() {
+        // Offset +350 px: x = 1000, its right edge 300 px from the canvas edge.
+        #expect(Self.floating(1150, width: 500).destinationOrigin.x == 1000)
+        // Offset -560 px: x = 40, clear of the 15 px clearance.
+        #expect(Self.floating(190).destinationOrigin.x == 40)
     }
 }

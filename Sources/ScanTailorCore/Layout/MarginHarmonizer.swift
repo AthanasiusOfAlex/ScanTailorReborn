@@ -767,14 +767,32 @@ public struct MarginHarmonizer: Sendable {
             let reachesFoot = bottomDistance <= topDistance && bottomDistance <= edgeAnchorTolerance
             let bottomY = Self.clampOrigin(
                 targetFrame.maxY - box.height, span: box.height, canvasSpan: canvasSize.height, clearance: clearance)
+            // What the fit keeps on the canvas, left to right: the box and the marks hanging at its line ends.
+            let fitMinX = det.hangingMarks.reduce(box.minX) { min($0, $1.minX) }
+            let fitMaxX = det.hangingMarks.reduce(box.maxX) { max($0, $1.maxX) }
+            let fitWidth = fitMaxX - fitMinX
             // Left to right: tier 1 and 2 pages are centred; a tier 3 page keeps its offset from the centre of the
-            // scan's text block unless it was centred on it.
+            // scan's text block unless it was centred on it. Rule F2: an offset that would put the box off the canvas
+            // or within the side clearance puts it at the frame's edge on that side instead (a flap or a slip whose
+            // text stood near the scan's edge); a box too wide for the clearance is left to the fit.
             let placedX: Int
             if tier == .standaloneFloating {
                 let offsetFromCenter = (placed.minX + placed.width / 2) - (source.minX + source.width / 2)
-                placedX = abs(offsetFromCenter) <= centeredTolerance
-                    ? centeredPlacedX
-                    : targetFrame.minX + targetFrame.width / 2 + offsetFromCenter - placed.width / 2
+                if abs(offsetFromCenter) <= centeredTolerance {
+                    placedX = centeredPlacedX
+                } else {
+                    let kept = targetFrame.minX + targetFrame.width / 2 + offsetFromCenter - placed.width / 2
+                    let keptFitMinX = kept - (placed.minX - fitMinX)
+                    if fitWidth > canvasSize.width - 2 * clearance {
+                        placedX = kept
+                    } else if keptFitMinX < clearance {
+                        placedX = targetFrame.minX
+                    } else if keptFitMinX + fitWidth > canvasSize.width - clearance {
+                        placedX = targetFrame.maxX - placed.width
+                    } else {
+                        placedX = kept
+                    }
+                }
             } else {
                 placedX = centeredPlacedX
             }
@@ -858,10 +876,6 @@ public struct MarginHarmonizer: Sendable {
             // The fit: the whole box lies on the canvas, `clearance` clear of its side edges, moved by the least
             // amount that achieves it; a box too wide for the clearance but not for the canvas is centred on it. A
             // box wider than the canvas starts at its left edge (and gets a canvas of its own below).
-            // What the fit keeps on the canvas, left to right: the box and the marks hanging at its line ends.
-            let fitMinX = det.hangingMarks.reduce(box.minX) { min($0, $1.minX) }
-            let fitMaxX = det.hangingMarks.reduce(box.maxX) { max($0, $1.maxX) }
-            let fitWidth = fitMaxX - fitMinX
             /// The box's x when the box and its hanging marks lie on the canvas, `clearance` clear of its side edges,
             /// moved by the least amount from `boxX`; centred when too wide for the clearance but not for the canvas.
             /// When the marks make it wider than the canvas, the box alone is fitted.
