@@ -2062,7 +2062,9 @@ public struct BookPipelineCoordinator: Sendable {
                 pages: inputs,
                 versoFrame: bookLayout.versoCanonicalFrame,
                 rectoFrame: bookLayout.rectoCanonicalFrame,
-                bodyLinePitch: VerticalRegistration.typicalPitch(of: runningHeaderModel)
+                bodyLinePitch: VerticalRegistration.typicalPitch(of: runningHeaderModel),
+                edgeClearancePixels: Int(
+                    (configuration.harmonizerConfiguration.marginalFitClearanceInches * Double(configuration.processingDPI)).rounded())
             )
             overriddenPlans = registered.plans
             registrationRecords = registered.records.map(Optional.some)

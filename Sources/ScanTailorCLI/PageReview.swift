@@ -84,7 +84,8 @@ extension ScanTailorCLI {
     /// - `crease`: at least three pieces of print were joined to the crease at the cut and freed when only its spine
     ///   was erased (`creaseJoinedPieceBoxes`), level with the box: the letters beside the crease may be shaved;
     /// - `overflow`: the box runs past an edge of the canvas;
-    /// - `flush`: the box touches an edge of the canvas;
+    /// - `flush`: the box touches an edge of the canvas, or stands at its head or foot within the fit's clearance
+    ///   (0.05 in) plus 2 px, where a box pushed in to fit is left (rule F1);
     /// - `hang`: a mark at a line end is drawn past the canvas.
     ///
     /// A cluster counts as print-sized by the body's core height; a box that recurs on three other pages (a download
@@ -494,10 +495,22 @@ extension ScanTailorCLI {
             loss.reasons.append("box overflows the canvas at the \(joined(over.map(\.0))) (\(f(inches(most))) in): "
                 + "what lies past the page edge is cut off")
         }
-        let flush = margins.filter { -overflowPx <= Double($0.1) && $0.1 <= LossGuard.flushPixels }
+        // A box pushed in at the head or foot keeps the fit's side clearance from the edge (rule F1): there it is
+        // flush up to the clearance plus 2 px, and stands at the edge it does not touch.
+        let headFootFlush = Double(LossGuard.flushPixels)
+            + (MarginHarmonizer.Configuration.defaultMarginalFitClearanceInches * dpi).rounded()
+        let flush = margins.filter { name, margin in
+            let limit = name == "top" || name == "bottom" ? headFootFlush : Double(LossGuard.flushPixels)
+            return -overflowPx <= Double(margin) && Double(margin) <= limit
+        }
         if !flush.isEmpty {
             loss.kinds.append("flush")
-            loss.reasons.append("the text block touches the \(joined(flush.map(\.0))) edge of the page: it may have been pushed in to fit")
+            let touching = flush.filter { $0.1 <= LossGuard.flushPixels }, standing = flush.filter { $0.1 > LossGuard.flushPixels }
+            let place = [
+                touching.isEmpty ? nil : "touches the \(joined(touching.map(\.0))) edge",
+                standing.isEmpty ? nil : "stands at the \(joined(standing.map(\.0))) edge",
+            ].compactMap { $0 }.joined(separator: " and ")
+            loss.reasons.append("the text block \(place) of the page: it may have been pushed in to fit")
         }
         let fallingOff = (plan.hangingMarkBoxes ?? []).filter { r in
             let x0 = o.x + r.minX - box.minX, y0 = o.y + r.minY - box.minY

@@ -1,0 +1,112 @@
+import Foundation
+import Testing
+import ScanTailorContracts
+@testable import ScanTailorCore
+@testable import ScanTailorPipeline
+import ScanTailorCLI
+
+/// Rule F1 (part of what is left of finding 2.4 after session 5).
+///
+/// F1: a box pushed in to fit top to bottom keeps the side clearance (0.05 in) from the head and foot of the canvas,
+/// in the harmonizer and in the vertical registration; a box too tall for it is centred. The loss guard's `flush`
+/// line fires at head and foot up to the clearance plus 2 px and says the box "stands at" the edge it does not touch.
+///
+/// The harmonizer cases use the hand-built book of ``VerticalPlacementTests`` (300 dpi: canvas 1800 × 2550 px, frame
+/// 1500 × 2400 at (150, 75), source frame at (300, 300) on scans 2100 × 3000), where the clearance is 15 px.
+@Suite("F1: clearance at head and foot")
+struct EdgeClearanceTests {
+    typealias V = VerticalPlacementTests
+    static let clearance = 15
+
+    // MARK: - F1, the clamp
+
+    @Test("The clamp keeps a box pushed in the clearance from both edges, centres one too tall for it, leaves one that fits")
+    func clampKeepsTheClearance() {
+        // Pushed in at the foot and at the head.
+        #expect(MarginHarmonizer.clampOrigin(2375, span: 600, canvasSpan: 2550, clearance: 15) == 2550 - 15 - 600)
+        #expect(MarginHarmonizer.clampOrigin(-225, span: 600, canvasSpan: 2550, clearance: 15) == 15)
+        // A box that stands clear already does not move.
+        #expect(MarginHarmonizer.clampOrigin(75, span: 2400, canvasSpan: 2550, clearance: 15) == 75)
+        // Too tall for the clearance, not for the canvas: centred.
+        #expect(MarginHarmonizer.clampOrigin(75, span: 2540, canvasSpan: 2550, clearance: 15) == 5)
+        #expect(MarginHarmonizer.clampOrigin(-40, span: 2541, canvasSpan: 2550, clearance: 15) == 4)
+        // Taller than the canvas: at the head, as before.
+        #expect(MarginHarmonizer.clampOrigin(75, span: 2600, canvasSpan: 2550, clearance: 15) == 0)
+    }
+
+    @Test("F1 in the harmonizer: a block pushed in at the foot or the head stands 0.05 in clear of the canvas edge")
+    func harmonizerKeepsTheClearance() throws {
+        // A forced tier 3 keeps its offset on the scan: 2.3 in below the head of the frame, so it would run 0.5 in past
+        // the foot of the canvas; one above the scan's frame would run past the head.
+        let low = Rect2I(x: 900, y: 300 + 2300, width: 300, height: 600)
+        let high = Rect2I(x: 900, y: 0, width: 300, height: 600)
+        let book = V.harmonize(V.fullPages() + [V.input(8, low), V.input(9, high)], forced: [8: .standaloneFloating, 9: .standaloneFloating])
+        #expect(book.canvasSize == Size2I(width: 1800, height: 2550))
+        #expect(book.pagePlans[8].destinationOrigin.y == 2550 - Self.clearance - 600)
+        #expect(book.pagePlans[9].destinationOrigin.y == Self.clearance)
+    }
+
+    @Test("F1 in the harmonizer: a box too tall for the clearance is centred top to bottom")
+    func harmonizerCentresTheTooTallBox() throws {
+        let tall = Rect2I(x: 900, y: 300, width: 300, height: 2540)
+        let book = V.harmonize(V.fullPages() + [V.input(8, tall)], forced: [8: .standaloneFloating])
+        #expect(book.canvasSize == Size2I(width: 1800, height: 2550))
+        #expect(book.pagePlans[8].destinationOrigin.y == 5)
+    }
+
+    @Test("A camera book's low narrow block, pushed in at the foot, stands 0.05 in clear of it")
+    func jitteryBookLowBlock() {
+        let plan = V.harmonize(V.jitteryBook()).pagePlans[11]
+        #expect(plan.destinationOrigin.y == 2550 - Self.clearance - 600)
+    }
+
+    // MARK: - F1, the registration
+
+    @Test("F1 in the registration: a move clamped at the canvas edge keeps the clearance; a box too tall for it is centred")
+    func registrationKeepsTheClearance() throws {
+        let R = VerticalRegistrationTests.self
+        let relaxed = VerticalRegistration.Configuration(maxShiftPitches: 10, maxShiftFrameFraction: 0.5)
+        func registered(_ height: Int, destY: Int) -> (Int, [String]) {
+            var tall = R.plan(10, top: 200, height: height, destY: destY)
+            tall.sourceContentBox = Rect2I(x: 100, y: 200, width: 800, height: height)
+            var inputs = R.headerBook()
+            inputs.append(.init(plan: tall, anchor: R.header(tall, offset: 20)))
+            let result = VerticalRegistration(configuration: relaxed).register(
+                pages: inputs, versoFrame: R.frame, rectoFrame: R.frame, bodyLinePitch: R.pitch, edgeClearancePixels: 15)
+            return (result.plans[8].destinationOrigin.y, result.records[8].flags)
+        }
+        // Wanted y = 176; the canvas is 1400 px tall: 1300 px leave room for the clearance at 1400 - 15 - 1300.
+        let (y, flags) = registered(1300, destY: 90)
+        #expect(y == 85)
+        #expect(flags == ["registration:clamped"])
+        // 1380 px leave 20 px: less than twice the clearance, so the box is centred.
+        let (centred, _) = registered(1380, destY: 10)
+        #expect(centred == 10)
+        let (centredToo, _) = registered(1376, destY: 10)
+        #expect(centredToo == 12)
+    }
+
+    // MARK: - F1, the loss guard
+
+    @Test("F1 in the loss guard: head and foot within the clearance plus 2 px stand at the edge; the sides keep 2 px")
+    func guardStandsAtTheEdge() throws {
+        typealias L = PageReviewLossTests
+        // 600 dpi: the clearance is 30 px. The foot 32 px from the edge is listed; 33 px is not.
+        let foot = try #require(L.third(L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 1168)) }))
+        #expect(foot.lossKinds == ["flush"])
+        #expect(foot.reasons.contains("the text block stands at the bottom edge of the page: it may have been pushed in to fit"), "\(L.text(foot))")
+        #expect(L.findings(L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 1167)) }).isEmpty)
+        // The head, likewise.
+        let head = try #require(L.third(L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 32)) }))
+        #expect(head.reasons.contains("the text block stands at the top edge of the page: it may have been pushed in to fit"), "\(L.text(head))")
+        #expect(L.findings(L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 33)) }).isEmpty)
+        // A side 32 px from the edge is not listed; 2 px touches.
+        #expect(L.findings(L.book { $0[2] = L.page(2, origin: Point2I(x: 1168, y: 600)) }).isEmpty)
+        let both = try #require(L.third(L.book { $0[2] = L.page(2, origin: Point2I(x: 1198, y: 1168)) }))
+        #expect(both.reasons.contains("the text block touches the right edge and stands at the bottom edge of the page: it may have been pushed in to fit"),
+                "\(L.text(both))")
+        // A box that touches the head still touches it.
+        let touching = try #require(L.third(L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 1)) }))
+        #expect(touching.reasons.contains("the text block touches the top edge of the page: it may have been pushed in to fit"), "\(L.text(touching))")
+    }
+}

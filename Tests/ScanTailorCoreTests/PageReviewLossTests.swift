@@ -195,12 +195,12 @@ struct PageReviewLossTests {
         #expect(just.lossKinds == ["flush"])
     }
 
-    @Test("flush: a margin of 2 px is reported with the side; 3 px is not")
+    @Test("flush: a margin of 2 px is reported with the side; 3 px at a side is not (head and foot: see rule F1)")
     func flush() throws {
         let f = try #require(Self.third(Self.book { $0[2] = Self.page(2, origin: Point2I(x: 600, y: 1198)) }))
         #expect(f.lossKinds == ["flush"])
         #expect(f.reasons.contains("the text block touches the bottom edge of the page: it may have been pushed in to fit"), "\(Self.text(f))")
-        #expect(Self.findings(Self.book { $0[2] = Self.page(2, origin: Point2I(x: 600, y: 1197)) }).isEmpty)
+        #expect(Self.findings(Self.book { $0[2] = Self.page(2, origin: Point2I(x: 1197, y: 600)) }).isEmpty)
     }
 
     @Test("hang: a mark at a line end drawn past the canvas is reported; one that ends on the edge is not")

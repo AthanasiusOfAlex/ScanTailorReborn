@@ -196,7 +196,7 @@ struct VerticalPlacementTests {
             "fullBody 150,75 1800x2550 -",
             "edgeAnchoredPartial 150,75 1800x2550 top",
             "edgeAnchoredPartial 150,75 1800x2550 top",
-            "standaloneFloating 750,1950 1800x2550 -",
+            "standaloneFloating 750,1935 1800x2550 -",   // pushed in at the foot: 0.05 in clear (rule F1)
             "edgeAnchoredPartial 150,975 1800x2550 bottom",
         ]
         #expect(got == expected, "\(got)")

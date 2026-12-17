@@ -758,14 +758,15 @@ public struct MarginHarmonizer: Sendable {
             let tolerance = configuration.fullWidthToleranceFraction
             let placed = matchesCanonicalWidth || Double(box.width) > Double(canonicalTextWidth) * (1 + tolerance) ? block : box
             let centeredPlacedX = targetFrame.minX + (targetFrame.width - placed.width) / 2
-            let topY = Self.clampOrigin(targetFrame.minY, span: box.height, canvasSpan: canvasSize.height)
+            let topY = Self.clampOrigin(targetFrame.minY, span: box.height, canvasSpan: canvasSize.height, clearance: clearance)
             let naturalY = Self.clampOrigin(
-                targetFrame.minY + (box.minY - source.minY), span: box.height, canvasSpan: canvasSize.height
+                targetFrame.minY + (box.minY - source.minY), span: box.height, canvasSpan: canvasSize.height, clearance: clearance
             )
             let topDistance = abs(box.minY - source.minY)
             let bottomDistance = abs(box.maxY - source.maxY)
             let reachesFoot = bottomDistance <= topDistance && bottomDistance <= edgeAnchorTolerance
-            let bottomY = Self.clampOrigin(targetFrame.maxY - box.height, span: box.height, canvasSpan: canvasSize.height)
+            let bottomY = Self.clampOrigin(
+                targetFrame.maxY - box.height, span: box.height, canvasSpan: canvasSize.height, clearance: clearance)
             // Left to right: tier 1 and 2 pages are centred; a tier 3 page keeps its offset from the centre of the
             // scan's text block unless it was centred on it.
             let placedX: Int
@@ -781,10 +782,10 @@ public struct MarginHarmonizer: Sendable {
             var destY: Int
             var anchorEdge: VerticalAnchorEdge? = nil
             /// Rules 4 and 5 keep the box `verticalClearance` clear of the canvas's top and foot when it is short
-            /// enough; a taller box is clamped as before.
+            /// enough; a taller box keeps the fit's clearance (rule F1).
             func clearOfTheEdges(_ y: Int) -> Int {
                 guard box.height <= canvasSize.height - 2 * verticalClearance else {
-                    return Self.clampOrigin(y, span: box.height, canvasSpan: canvasSize.height)
+                    return Self.clampOrigin(y, span: box.height, canvasSpan: canvasSize.height, clearance: clearance)
                 }
                 return min(max(y, verticalClearance), canvasSize.height - verticalClearance - box.height)
             }
@@ -904,7 +905,8 @@ public struct MarginHarmonizer: Sendable {
                         (destY, anchorEdge) = keepsItsHeight(topD: box.minY - pooled.minY, botD: pooled.maxY - box.maxY)
                     } else {
                         destY = Self.clampOrigin(
-                            targetFrame.minY + (targetFrame.height - box.height) / 2, span: box.height, canvasSpan: canvasSize.height)
+                            targetFrame.minY + (targetFrame.height - box.height) / 2, span: box.height, canvasSpan: canvasSize.height,
+                            clearance: clearance)
                         anchorEdge = nil
                     }
                     destOrigin = Point2I(x: fitted(centeredPlacedX - (placed.minX - box.minX)), y: destY)
@@ -1132,9 +1134,15 @@ public struct MarginHarmonizer: Sendable {
         return Int((Double(sorted[lo]) * (1.0 - frac) + Double(sorted[hi]) * frac).rounded())
     }
 
-    private static func clampOrigin(_ origin: Int, span: Int, canvasSpan: Int) -> Int {
+    /// The origin of a span pushed in to lie on the canvas, `clearance` clear of both its edges (rule F1: the side
+    /// clearance of the fit, ``Configuration/marginalFitClearanceInches``, kept at head and foot too). A span that
+    /// lies clear already keeps its origin; one too long for the clearance but not for the canvas is centred; one
+    /// longer than the canvas starts at its leading edge.
+    static func clampOrigin(_ origin: Int, span: Int, canvasSpan: Int, clearance: Int = 0) -> Int {
         guard canvasSpan > span else { return 0 }
-        return min(max(0, origin), canvasSpan - span)
+        let clearance = max(0, clearance)
+        guard span <= canvasSpan - 2 * clearance else { return (canvasSpan - span) / 2 }
+        return min(max(clearance, origin), canvasSpan - clearance - span)
     }
 
     private static func proportionalOrigin(

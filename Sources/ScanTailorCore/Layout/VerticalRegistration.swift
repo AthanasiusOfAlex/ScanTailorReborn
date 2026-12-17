@@ -213,12 +213,16 @@ public struct VerticalRegistration: Sendable {
     ///   - versoFrame: Canonical frame for verso pages.
     ///   - rectoFrame: Canonical frame for recto and single pages.
     ///   - bodyLinePitch: Typical body line pitch in pixels (`nil` if unknown); bounds the shift guard.
+    ///   - edgeClearancePixels: How far a box whose move is clamped at the head or foot of its canvas stays from the
+    ///     edge (rule F1: the harmonizer's side clearance, ``MarginHarmonizer/Configuration/marginalFitClearanceInches``);
+    ///     a box too tall for it is centred.
     /// - Returns: Adjusted plans, per-page records and a summary.
     public func register(
         pages: [PageInput],
         versoFrame: Rect2I,
         rectoFrame: Rect2I,
-        bodyLinePitch: Double?
+        bodyLinePitch: Double?,
+        edgeClearancePixels: Int = 0
     ) -> Result {
         var plans = pages.map(\.plan)
         var records = [PageVerticalRegistration](repeating: PageVerticalRegistration(method: .boxTop), count: pages.count)
@@ -362,12 +366,8 @@ public struct VerticalRegistration: Sendable {
                     continue
                 }
             }
-            var newY = wantedY
-            if canvasH > box.height {
-                newY = min(max(0, wantedY), canvasH - box.height)
-            } else {
-                newY = 0
-            }
+            // Rule F1: a move that would take the box past the canvas edge stops the fit's clearance short of it.
+            let newY = MarginHarmonizer.clampOrigin(wantedY, span: box.height, canvasSpan: canvasH, clearance: edgeClearancePixels)
             if newY != wantedY { flags.append("registration:clamped") }
 
             plans[i].destinationOrigin = Point2I(x: plans[i].destinationOrigin.x, y: newY)
