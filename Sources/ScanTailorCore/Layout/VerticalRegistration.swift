@@ -134,8 +134,8 @@ public struct VerticalRegistrationSummary: Sendable, Equatable, Codable {
 /// weak stay on the box-top placement, and so does a page whose running header the harmonizer refused because it
 /// stands far below the head (``MarginHarmonizer/PageLayoutPlan/runningHeaderRefused``; flag
 /// `registration:headerRefused`). In a book where rule V applies, a page whose first body baseline would move it more
-/// than the snap away from the drop it has on its scan keeps the harmonizer's position too (rule N3; flag
-/// `registration:disagreesWithScan`).
+/// than the snap away from the drop it has on its scan, and more than the snap from where the harmonizer put it,
+/// keeps the harmonizer's position too (rule N3; flag `registration:disagreesWithScan`).
 public struct VerticalRegistration: Sendable {
     /// Tuning parameters.
     public struct Configuration: Sendable, Equatable {
@@ -216,12 +216,15 @@ public struct VerticalRegistration: Sendable {
     ///   - rectoFrame: Canonical frame for recto and single pages.
     ///   - bodyLinePitch: Typical body line pitch in pixels (`nil` if unknown); bounds the shift guard.
     ///   - edgeClearancePixels: How far a box whose move is clamped at the head or foot of its canvas stays from the
-    ///     edge (rule F1: the harmonizer's side clearance, ``MarginHarmonizer/Configuration/marginalFitClearanceInches``);
+    ///     edge (rule F1: the harmonizer's side clearance, ``MarginHarmonizer/Configuration/marginalFitClearanceInches``),
+    ///     or the book's margin there when smaller (the frame's top; below the frame, the canvas of `canvasHeight`);
     ///     a box too tall for it is centred.
+    ///   - canvasHeight: The book's canvas height, for the margin below the frame (`nil`: each page's canvas).
     ///   - placementSnapPixels: The snap of rule V (``MarginHarmonizer/BookLayoutModel/placementSnapPixels``; `nil`
     ///     when rule V did not apply). With it, a page registered by its first body baseline whose registered origin
-    ///     (before the clamp to the canvas) differs by more than the snap from its drop on the scan (the frame top plus its box's drop below its side's
-    ///     source frame) stays where the harmonizer put it (rule N3, flag `registration:disagreesWithScan`).
+    ///     (before the clamp to the canvas) differs by more than the snap from its drop on the scan (the frame top
+    ///     plus its box's drop below its side's source frame), and that registration would move by more than the
+    ///     snap from where the harmonizer put it, stays there (rule N3, flag `registration:disagreesWithScan`).
     ///   - versoSourceFrame: Where the full verso pages' text block sits on their scans
     ///     (``MarginHarmonizer/BookLayoutModel/versoSourceFrame``).
     ///   - rectoSourceFrame: The same for the recto and single pages.
@@ -232,6 +235,7 @@ public struct VerticalRegistration: Sendable {
         rectoFrame: Rect2I,
         bodyLinePitch: Double?,
         edgeClearancePixels: Int = 0,
+        canvasHeight: Int? = nil,
         placementSnapPixels: Int? = nil,
         versoSourceFrame: Rect2I? = nil,
         rectoSourceFrame: Rect2I? = nil
@@ -378,14 +382,20 @@ public struct VerticalRegistration: Sendable {
                     continue
                 }
             }
-            // Rule F1: a move that would take the box past the canvas edge stops the fit's clearance short of it.
-            let newY = MarginHarmonizer.clampOrigin(wantedY, span: box.height, canvasSpan: canvasH, clearance: edgeClearancePixels)
+            // Rule F1: a move that would take the box past the canvas edge stops the fit's clearance short of it, or
+            // the book's margin there when smaller.
+            let clearance = max(0, edgeClearancePixels)
+            let head = min(clearance, max(0, pageFrame.minY))
+            let foot = min(clearance, max(0, (canvasHeight ?? canvasH) - pageFrame.maxY))
+            let newY = MarginHarmonizer.clampOrigin(wantedY, span: box.height, canvasSpan: canvasH, lead: head, trail: foot)
             // Rule N3: under rule V a first body baseline that would move the page away from the drop it has on its scan
             // (by more than the snap) is not trusted: the page has no header on a side with headers, or its first
             // line is not where the full pages' first line is. The harmonizer's position stands. The origin compared
             // is the one the anchor asks for, before the clamp: a clamp that happens to stop near the scan's drop
-            // does not make the anchor right, and one that stops away from it does not make it wrong.
-            if !candidate.forced, candidate.kind == .body, newY != currentY, let snap = placementSnapPixels,
+            // does not make the anchor right, and one that stops away from it does not make it wrong. A move within
+            // the snap of the harmonizer's position is a baseline correction, not a page moved: a full page that
+            // hangs from the top though its scan's head strays beyond the snap is registered as any other.
+            if !candidate.forced, candidate.kind == .body, let snap = placementSnapPixels, abs(newY - currentY) > snap,
                let source = pages[i].plan.side == .verso ? versoSourceFrame : rectoSourceFrame,
                abs(wantedY - (pageFrame.minY + box.minY - source.minY)) > snap {
                 records[i] = PageVerticalRegistration(method: .preserved, flags: ["registration:disagreesWithScan"])

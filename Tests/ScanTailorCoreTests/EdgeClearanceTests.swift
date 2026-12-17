@@ -113,6 +113,90 @@ struct EdgeClearanceTests {
         #expect(touching.reasons.contains("the text block touches the top edge of the page: it may have been pushed in to fit"), "\(L.text(touching))")
     }
 
+    // MARK: - F1 under margins smaller than the clearance (findings 2.2, 2.3)
+
+    /// The book of ``VerticalPlacementTests`` laid out with `margins`.
+    static func harmonize(_ pages: [MarginHarmonizer.PageInput], margins: PublicationMargins,
+                          forced: [Int: MarginHarmonizer.PlacementTier] = [:]) -> MarginHarmonizer.BookLayoutModel {
+        MarginHarmonizer(configuration: .init(margins: margins)).harmonizeBook(pages: pages, forcedTiers: forced)
+    }
+
+    static let zero = PublicationMargins.Dimension(value: 0)
+
+    @Test("F1 keeps no more than the margin: with a head margin of 0 the full pages hang at the top edge, as configured")
+    func zeroHeadMargin() throws {
+        let book = Self.harmonize(V.fullPages(), margins: PublicationMargins(top: Self.zero))
+        #expect(book.canvasSize == Size2I(width: 1800, height: 2400 + 75))
+        for plan in book.pagePlans { #expect(plan.destinationOrigin.y == 0, "\(V.describe(plan))") }
+    }
+
+    @Test("F1 keeps no more than the margin: with a foot margin of 0 a block pushed in at the foot ends at the edge")
+    func zeroFootMargin() throws {
+        let low = Rect2I(x: 900, y: 300 + 2300, width: 300, height: 600)
+        let book = Self.harmonize(V.fullPages() + [V.input(8, low)], margins: PublicationMargins(bottom: Self.zero),
+                                  forced: [8: .standaloneFloating])
+        #expect(book.canvasSize == Size2I(width: 1800, height: 75 + 2400))
+        #expect(book.pagePlans[8].destinationOrigin.y == 2475 - 600)
+    }
+
+    @Test("The sides likewise: with a left margin of 0 the full pages stand at the left edge, not 0.05 in in")
+    func zeroLeftMargin() throws {
+        let book = Self.harmonize(V.fullPages(), margins: PublicationMargins(left: Self.zero))
+        #expect(book.canvasSize == Size2I(width: 1650, height: 2550))
+        for plan in book.pagePlans {
+            #expect(plan.destinationOrigin.x == 0, "\(V.describe(plan))")
+            #expect(plan.marginalFitShiftPixels == nil)
+        }
+    }
+
+    @Test("F1 in the registration keeps no more than the margin: with no margin below the frame a clamped move ends at the foot")
+    func registrationUnderAZeroFootMargin() throws {
+        let R = VerticalRegistrationTests.self
+        let relaxed = VerticalRegistration.Configuration(maxShiftPitches: 10, maxShiftFrameFraction: 0.5)
+        // The frame runs to the canvas foot (1400): no margin below it.
+        let frame = Rect2I(x: 100, y: 150, width: 800, height: 1250)
+        var tall = R.plan(10, top: 200, height: 1300, destY: 90)
+        tall.sourceContentBox = Rect2I(x: 100, y: 200, width: 800, height: 1300)
+        var inputs = R.headerBook()
+        inputs.append(.init(plan: tall, anchor: R.header(tall, offset: 20)))
+        let result = VerticalRegistration(configuration: relaxed).register(
+            pages: inputs, versoFrame: frame, rectoFrame: frame, bodyLinePitch: R.pitch, edgeClearancePixels: 15,
+            canvasHeight: 1400)
+        #expect(result.plans[8].destinationOrigin.y == 100)
+        #expect(result.records[8].flags == ["registration:clamped"])
+    }
+
+    @Test("The loss guard: a box where margins of 0 put it is not flush; one nearer an edge than the frame is")
+    func guardUnderZeroMargins() throws {
+        typealias L = PageReviewLossTests
+        // The book's frame at the top edge: a page at y = 0 stands where the margins put it.
+        var atEdge = L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 0)) }
+        atEdge.rectoCanonicalFrame = Rect2I(x: 600, y: 0, width: 3000, height: 4800)
+        atEdge.versoCanonicalFrame = atEdge.rectoCanonicalFrame
+        #expect(L.findings(atEdge).isEmpty, "\(L.findings(atEdge).map(L.text))")
+        // With the frame 600 px down, the same page touches the top edge.
+        let pushed = try #require(L.third(L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 0)) }))
+        #expect(pushed.lossKinds == ["flush"])
+        // A margin of 18 px (under the clearance): 18 px is where the frame stands; 10 px is nearer and stands at it.
+        var small = L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 10)) }
+        small.rectoCanonicalFrame = Rect2I(x: 600, y: 18, width: 3000, height: 4800)
+        let nearer = try #require(L.third(small))
+        #expect(nearer.reasons.contains("the text block stands at the top edge of the page: it may have been pushed in to fit"), "\(L.text(nearer))")
+        small.pages[2] = L.page(2, origin: Point2I(x: 600, y: 18))
+        #expect(L.third(small) == nil)
+    }
+
+    @Test("The loss guard uses the clearance the run recorded")
+    func guardUsesTheRecordedClearance() throws {
+        typealias L = PageReviewLossTests
+        var m = L.book { $0[2] = L.page(2, origin: Point2I(x: 600, y: 62)) }
+        #expect(L.findings(m).isEmpty, "the default clearance (30 px) plus 2 px")
+        m.marginalFitClearancePixels = 60
+        #expect(L.third(m)?.lossKinds == ["flush"])
+        m.pages[2] = L.page(2, origin: Point2I(x: 600, y: 63))
+        #expect(L.findings(m).isEmpty)
+    }
+
     // MARK: - F2
 
     /// A tier 3 block 600 × 400 px whose left edge is at `x` on the scan.

@@ -98,20 +98,27 @@ struct PlacementColumnsTests {
         #expect(plan.textBlockBox?.minX == 375, "the text block is still the detector's")
     }
 
-    @Test("N1: the same page with a smudge widening the box by 0.4 in on one side (no line ends there) keeps its text block")
+    @Test("N1: the same page with a smudge widening the box by 0.33 in on one side (no line ends there) keeps its text block")
     func smudgeKeepsTheBlock() throws {
-        let smudge = Rect2I(x: 180, y: 1500, width: 120, height: 100)
+        // The box without marginal print is 1600 px wide: within the tolerance (1620) and nearer the frame than the
+        // indent (1350), so the line ends, not the tolerance, decide: no two lines start at 200.
+        let smudge = Rect2I(x: 200, y: 1500, width: 100, height: 100)
         let plan = Self.harmonize(Self.page(lines: Self.indentedLines, textBlock: Self.indent, marginal: [Self.folio], extra: [smudge]))
         #expect(plan.placementColumns == nil)
         #expect(plan.tier == .standaloneFloating)
     }
 
-    @Test("N1: a page whose three lines fused with a side note share an outer end beyond the frame's tolerance keeps its text block")
+    @Test("N1: a page whose line fused with a side note ends alone, within the frame's tolerance, keeps its text block")
     func fusedNoteKeepsTheBlock() throws {
+        // Line 10 fused with a note out to x = 1900: the box without marginal print is 1600 px wide, within the
+        // tolerance (1620) and nearer the frame than the indent, so only the line ends stop it: no other line ends
+        // within 0.03 in of 1900.
         let lines = Self.indentedLines.enumerated().map { k, line in
-            (10..<13).contains(k) ? Rect2I(minX: 300, minY: line.minY, maxX: 1950, maxY: line.maxY) : line
+            k == 10 ? Rect2I(minX: 300, minY: line.minY, maxX: 1900, maxY: line.maxY) : line
         }
-        let plan = Self.harmonize(Self.page(lines: lines, textBlock: Self.indent))
+        let detection = Self.page(lines: lines, textBlock: Self.indent)
+        #expect(detection.contentBoxWithoutMarginalia?.width == 1600)
+        let plan = Self.harmonize(detection)
         #expect(plan.placementColumns == nil)
         #expect(plan.tier == .standaloneFloating)
     }
@@ -154,6 +161,27 @@ struct PlacementColumnsTests {
         #expect(plan.placementColumns == nil)
         // The block centred (1440 px at 180) puts the box at -30: the fit keeps it 15 px in.
         #expect(plan.destinationOrigin.x == 15)
+    }
+
+    /// A short page of text without a header (four wide lines; two start 0.25 in in, a paragraph indent, so the left
+    /// edge is the end of only two lines) and a side note 0.8 in out on the left.
+    static func shortPageWithNote() -> Detection {
+        let ends: [(Int, Int)] = [(375, 1800), (300, 1800), (375, 1800), (300, 1200)]
+        let lines = ends.enumerated().map { k, e in Rect2I(minX: e.0, minY: 1000 + 70 * k, maxX: e.1, maxY: 1030 + 70 * k) }
+        let note = Rect2I(x: 60, y: 1070, width: 100, height: 30)
+        return page(lines: lines, textBlock: Rect2I(minX: 300, minY: 0, maxX: 1800, maxY: 1), marginal: [note])
+    }
+
+    @Test("N4 is for title pages: a short page of text with a side note keeps its text block, and the fit's shift is listed (finding 2.1)")
+    func shortPageWithANoteKeepsItsBlock() throws {
+        let detection = Self.shortPageWithNote()
+        #expect(!MarginHarmonizer.hasColumnEdges(detection, scale: 0.5), "an edge of two lines: N4's test alone would take it")
+        let plan = Self.harmonize(detection)
+        #expect(plan.tier == .standaloneFloating)
+        #expect(plan.placementColumns == nil)
+        // The block centred at 150 puts the note at -90: the fit moves it 105 px in, 15 px from the edge.
+        #expect(Self.canvasX(plan, 300) == 255, "text block at \(Self.canvasX(plan, 300))")
+        #expect(plan.marginalFitShiftPixels == 105)
     }
 
     // MARK: - N2
@@ -256,6 +284,32 @@ struct RegistrationUnderRuleVTests {
         #expect(result.plans[7].destinationOrigin.y == 100)
         #expect(result.records[7].method == .bodyBaseline)
         #expect(result.records[7].flags == ["registration:clamped"])
+    }
+
+    @Test("With the fit's clearance the clamp stops 30 px short of the foot; the anchor's origin decides as before (finding 3.3)")
+    func theClampWithTheClearance() throws {
+        let result = VerticalRegistration().register(
+            pages: Self.inputs([(180, 1300), (239, 1300)]), versoFrame: Self.frame, rectoFrame: Self.frame, bodyLinePitch: 40,
+            edgeClearancePixels: 30, placementSnapPixels: 35, versoSourceFrame: Self.source, rectoSourceFrame: Self.source)
+        #expect(result.plans[6].destinationOrigin.y == 150)
+        #expect(result.records[6].flags == ["registration:disagreesWithScan"])
+        #expect(result.plans[7].destinationOrigin.y == 1400 - 30 - 1300)
+        #expect(result.records[7].flags == ["registration:clamped"])
+    }
+
+    @Test("A full page hung from the top whose scan's head strays beyond the snap is registered by its small correction, not flagged (finding 2.4)")
+    func strayHeadIsRegistered() throws {
+        // Page 6 starts 40 px below the scan's frame (beyond the snap of 15), its first baseline 26 px below its top:
+        // the anchor asks for 154 (the body line is 30 px below the frame top), 4 px from where the harmonizer hung it.
+        var pages = Self.inputs([])
+        let p = Self.plan(6, top: 240)
+        pages.append(.init(plan: p, anchor: Self.body(p, offset: 26)))
+        let result = VerticalRegistration().register(
+            pages: pages, versoFrame: Self.frame, rectoFrame: Self.frame, bodyLinePitch: 40,
+            placementSnapPixels: 15, versoSourceFrame: Self.source, rectoSourceFrame: Self.source)
+        #expect(result.records[6].method == .bodyBaseline)
+        #expect(result.records[6].flags.isEmpty, "\(result.records[6].flags)")
+        #expect(result.plans[6].destinationOrigin.y == 154)
     }
 
     @Test("Without rule V (no snap) registration moves the page as before")

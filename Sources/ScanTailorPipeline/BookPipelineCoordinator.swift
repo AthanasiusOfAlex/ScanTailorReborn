@@ -357,6 +357,10 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// The snap of rule V3 in pixels (``MarginHarmonizer/BookLayoutModel/placementSnapPixels``; `nil` when rule V did
     /// not apply and for manifests written before it was recorded).
     public var placementSnapPixels: Int?
+    /// The clearance the fit keeps from the canvas edges in pixels (rule F1,
+    /// ``MarginHarmonizer/Configuration/marginalFitClearanceInches``; on an edge whose margin is smaller, the margin).
+    /// The page review's `flush` line uses it. `nil` for manifests written before it was recorded (the default then).
+    public var marginalFitClearancePixels: Int?
     /// Book-wide vertical registration summary (`nil` when no anchors were available or for
     /// manifests written before Substep 6.1.2).
     public var verticalRegistration: VerticalRegistrationSummary?
@@ -464,6 +468,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case versoSourceFrame
         case rectoSourceFrame
         case placementSnapPixels
+        case marginalFitClearancePixels
         case verticalRegistration
         case dimensionConsensus
         case adjustments
@@ -496,6 +501,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.versoSourceFrame = try container.decodeIfPresent(Rect2I.self, forKey: .versoSourceFrame)
         self.rectoSourceFrame = try container.decodeIfPresent(Rect2I.self, forKey: .rectoSourceFrame)
         self.placementSnapPixels = try container.decodeIfPresent(Int.self, forKey: .placementSnapPixels)
+        self.marginalFitClearancePixels = try container.decodeIfPresent(Int.self, forKey: .marginalFitClearancePixels)
         self.verticalRegistration = try container.decodeIfPresent(VerticalRegistrationSummary.self, forKey: .verticalRegistration)
         self.dimensionConsensus = try container.decodeIfPresent(DimensionConsensusSummary.self, forKey: .dimensionConsensus)
         self.adjustments = try container.decodeIfPresent(AdjustmentReport.self, forKey: .adjustments)
@@ -2065,6 +2071,7 @@ public struct BookPipelineCoordinator: Sendable {
                 bodyLinePitch: VerticalRegistration.typicalPitch(of: runningHeaderModel),
                 edgeClearancePixels: Int(
                     (configuration.harmonizerConfiguration.marginalFitClearanceInches * Double(configuration.processingDPI)).rounded()),
+                canvasHeight: bookLayout.canvasSize.height,
                 placementSnapPixels: bookLayout.placementSnapPixels,
                 versoSourceFrame: bookLayout.versoSourceFrame,
                 rectoSourceFrame: bookLayout.rectoSourceFrame
@@ -2389,6 +2396,8 @@ public struct BookPipelineCoordinator: Sendable {
         manifest.versoSourceFrame = bookLayout.versoSourceFrame
         manifest.rectoSourceFrame = bookLayout.rectoSourceFrame
         manifest.placementSnapPixels = bookLayout.placementSnapPixels
+        manifest.marginalFitClearancePixels = Int(
+            (configuration.harmonizerConfiguration.marginalFitClearanceInches * Double(configuration.processingDPI)).rounded())
 
         manifest.smoothing = configuration.binarizerConfiguration.smoothing.rawValue
         manifest.binarizeDPI = configuration.processingDPI * configuration.binarizerConfiguration.supersampling

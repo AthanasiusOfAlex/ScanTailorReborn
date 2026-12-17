@@ -534,13 +534,21 @@ extension ScanTailorCLI {
             loss.reasons.append("box overflows the canvas at the \(joined(over.map(\.0))) (\(f(inches(most))) in): "
                 + "what lies past the page edge is cut off")
         }
-        // A box pushed in at the head or foot keeps the fit's side clearance from the edge (rule F1): there it is
-        // flush up to the clearance plus 2 px, and stands at the edge it does not touch.
-        let headFootFlush = Double(LossGuard.flushPixels)
-            + (MarginHarmonizer.Configuration.defaultMarginalFitClearanceInches * dpi).rounded()
+        // A box pushed in at the head or foot keeps the fit's side clearance from the edge (rule F1), or the book's
+        // margin there when smaller: there it is flush up to that clearance plus 2 px, and stands at the edge it does
+        // not touch. A box no nearer an edge than the book's frame stands where the margins put it (margins of 0):
+        // that is not flush.
+        let frame = plan.side == .verso ? manifest.versoCanonicalFrame : manifest.rectoCanonicalFrame
+        let book = manifest.canonicalCanvasSizeAtProcessingDPI
+        let frameMargins = [
+            "top": frame.minY, "left": frame.minX, "right": book.width - frame.maxX, "bottom": book.height - frame.maxY,
+        ]
+        let clearance = manifest.marginalFitClearancePixels
+            ?? Int((MarginHarmonizer.Configuration.defaultMarginalFitClearanceInches * dpi).rounded())
         let flush = margins.filter { name, margin in
-            let limit = name == "top" || name == "bottom" ? headFootFlush : Double(LossGuard.flushPixels)
-            return -overflowPx <= Double(margin) && Double(margin) <= limit
+            let frameMargin = frameMargins[name] ?? 0
+            let edgeClearance = name == "top" || name == "bottom" ? min(clearance, max(0, frameMargin)) : 0
+            return -overflowPx <= Double(margin) && margin <= LossGuard.flushPixels + edgeClearance && margin < frameMargin
         }
         if !flush.isEmpty {
             loss.kinds.append("flush")

@@ -32,7 +32,7 @@ import ScanTailorContracts
 /// 4. A block within the snap of the foot stands on the median foot line of the full pages.
 /// 5. Anything else keeps its drop from the head.
 /// Rules 4 and 5 keep the box 0.1 in clear of the canvas's top and foot
-/// (``Configuration/verticalEdgeClearanceInches``). When the full pages' tops stray by more than the cap or more than
+/// (``Configuration/verticalEdgeClearanceInches``), or the margin there when it is smaller. When the full pages' tops stray by more than the cap or more than
 /// 0.20 in (rule N2: the scans share no frame, camera books), when no page is full size, and on a page whose tier was forced, the rules before
 /// rule V apply: tier 1 on the frame top; tier 2 on the top with a header, else on the frame bottom or the top
 /// within the cap, else natural; tier 3 natural, or on the frame bottom when a narrower opening reaches the foot.
@@ -48,9 +48,10 @@ import ScanTailorContracts
 /// frame). Its text block here is its placement columns (rule N1): the box without its marginal print when that has
 /// the frame's width, nearer it than the detector's block, and its side edges are line ends shared by two lines (an
 /// indented passage that outnumbers the full measure does not narrow the page). A tier 3 page whose text block has no
-/// column edges (rule N4: under 10 wide lines, an edge shared by fewer than 3) is placed by its whole box. Then the
-/// whole content box is fitted on the canvas, 0.05 in clear of its edges
-/// (``Configuration/marginalFitClearanceInches``): print is never cut, and a kept speck far out moves the text only
+/// column edges (rule N4: under 10 wide lines, an edge shared by fewer than 3, and no marginal print) is placed by its
+/// whole box. Then the whole content box is fitted on the canvas, 0.05 in clear of its edges
+/// (``Configuration/marginalFitClearanceInches``; on an edge whose margin is smaller, the margin): print is never
+/// cut, and a kept speck far out moves the text only
 /// by the least amount needed (``PageLayoutPlan/marginalFitShiftPixels``).
 public struct MarginHarmonizer: Sendable {
     /// Logical book page side for recto/verso margin symmetry.
@@ -298,7 +299,8 @@ public struct MarginHarmonizer: Sendable {
         public var runningHeaderRefused: Bool?
         /// The columns the page was placed by left to right, in source page coordinates (the box's rows), when they
         /// are not its text block's: the box without the marginal print whose side edges are line ends (rule N1), or
-        /// the whole box of a tier 3 page whose text block has no column edges (rule N4). `nil` otherwise, and in
+        /// the whole box of a tier 3 page without marginal print whose text block has no column edges (rule N4).
+        /// `nil` otherwise, and in
         /// plans written before the field existed.
         public var placementColumns: Rect2I?
 
@@ -780,21 +782,27 @@ public struct MarginHarmonizer: Sendable {
             let tolerance = configuration.fullWidthToleranceFraction
             let byBlock = matchesCanonicalWidth || Double(box.width) > Double(canonicalTextWidth) * (1 + tolerance)
             // Rule N4: a tier 3 page whose text block has no column edges (few wide lines that end each elsewhere: a
-            // title page) is placed by its whole box. R7's fits test below keeps the block.
+            // title page) is placed by its whole box. R7's fits test below keeps the block. Not a page with marginal
+            // print: a short page of text whose indents leave an edge without three lines is no title page, and its
+            // notes would take it off its column (placed by its block, a note too far out moves it only as far as the
+            // fit needs, and the page review lists that shift).
             let withoutColumnEdges = tier == .standaloneFloating && byBlock && !byLineEnds && block != box
+                && det.marginaliaBoxes.isEmpty
                 && !Self.hasColumnEdges(det, scale: Double(max(72, page.dpi)) / 600.0)
             let placed = byBlock && !withoutColumnEdges ? block : box
             let placedColumns: Rect2I? = withoutColumnEdges ? box : (byLineEnds && placed == block ? block : nil)
             let centeredPlacedX = targetFrame.minX + (targetFrame.width - placed.width) / 2
-            let topY = Self.clampOrigin(targetFrame.minY, span: box.height, canvasSpan: canvasSize.height, clearance: clearance)
-            let naturalY = Self.clampOrigin(
-                targetFrame.minY + (box.minY - source.minY), span: box.height, canvasSpan: canvasSize.height, clearance: clearance
-            )
+            // Rule F1 and the fit keep `clearance` from each edge of the canvas, or the margin there when smaller.
+            let edge = Self.edgeClearances(clearance: clearance, frame: targetFrame, canvas: canvasSize)
+            func clampY(_ y: Int) -> Int {
+                Self.clampOrigin(y, span: box.height, canvasSpan: canvasSize.height, lead: edge.top, trail: edge.bottom)
+            }
+            let topY = clampY(targetFrame.minY)
+            let naturalY = clampY(targetFrame.minY + (box.minY - source.minY))
             let topDistance = abs(box.minY - source.minY)
             let bottomDistance = abs(box.maxY - source.maxY)
             let reachesFoot = bottomDistance <= topDistance && bottomDistance <= edgeAnchorTolerance
-            let bottomY = Self.clampOrigin(
-                targetFrame.maxY - box.height, span: box.height, canvasSpan: canvasSize.height, clearance: clearance)
+            let bottomY = clampY(targetFrame.maxY - box.height)
             // What the fit keeps on the canvas, left to right: the box and the marks hanging at its line ends.
             let fitMinX = det.hangingMarks.reduce(box.minX) { min($0, $1.minX) }
             let fitMaxX = det.hangingMarks.reduce(box.maxX) { max($0, $1.maxX) }
@@ -811,11 +819,11 @@ public struct MarginHarmonizer: Sendable {
                 } else {
                     let kept = targetFrame.minX + targetFrame.width / 2 + offsetFromCenter - placed.width / 2
                     let keptFitMinX = kept - (placed.minX - fitMinX)
-                    if fitWidth > canvasSize.width - 2 * clearance {
+                    if fitWidth > canvasSize.width - edge.left - edge.right {
                         placedX = kept
-                    } else if keptFitMinX < clearance {
+                    } else if keptFitMinX < edge.left {
                         placedX = targetFrame.minX
-                    } else if keptFitMinX + fitWidth > canvasSize.width - clearance {
+                    } else if keptFitMinX + fitWidth > canvasSize.width - edge.right {
                         placedX = targetFrame.maxX - placed.width
                     } else {
                         placedX = kept
@@ -827,13 +835,13 @@ public struct MarginHarmonizer: Sendable {
 
             var destY: Int
             var anchorEdge: VerticalAnchorEdge? = nil
-            /// Rules 4 and 5 keep the box `verticalClearance` clear of the canvas's top and foot when it is short
-            /// enough; a taller box keeps the fit's clearance (rule F1).
+            /// Rules 4 and 5 keep the box `verticalClearance` clear of the canvas's top and foot (or the margin there,
+            /// when smaller) when it is short enough; a taller box keeps the fit's clearance (rule F1).
             func clearOfTheEdges(_ y: Int) -> Int {
-                guard box.height <= canvasSize.height - 2 * verticalClearance else {
-                    return Self.clampOrigin(y, span: box.height, canvasSpan: canvasSize.height, clearance: clearance)
-                }
-                return min(max(y, verticalClearance), canvasSize.height - verticalClearance - box.height)
+                let head = min(verticalClearance, max(0, targetFrame.minY))
+                let foot = min(verticalClearance, max(0, canvasSize.height - targetFrame.maxY))
+                guard box.height <= canvasSize.height - head - foot else { return clampY(y) }
+                return min(max(y, head), canvasSize.height - foot - box.height)
             }
 
             /// Rules 3 to 5 of rule V3, for a box `topD` below the head of its source frame and `botD` above its foot.
@@ -901,20 +909,22 @@ public struct MarginHarmonizer: Sendable {
                 }
             }
 
-            // The fit: the whole box lies on the canvas, `clearance` clear of its side edges, moved by the least
-            // amount that achieves it; a box too wide for the clearance but not for the canvas is centred on it. A
-            // box wider than the canvas starts at its left edge (and gets a canvas of its own below).
-            /// The box's x when the box and its hanging marks lie on the canvas, `clearance` clear of its side edges,
-            /// moved by the least amount from `boxX`; centred when too wide for the clearance but not for the canvas.
-            /// When the marks make it wider than the canvas, the box alone is fitted.
+            // The fit: the whole box lies on the canvas, `clearance` clear of its side edges (or the margin there,
+            // when smaller), moved by the least amount that achieves it; a box too wide for the clearance but not for
+            // the canvas is centred on it. A box wider than the canvas starts at its left edge (and gets a canvas of
+            // its own below).
+            /// The box's x when the box and its hanging marks lie on the canvas, clear of its side edges as the fit
+            /// keeps, moved by the least amount from `boxX`; centred when too wide for the clearance but not for the
+            /// canvas. When the marks make it wider than the canvas, the box alone is fitted.
             func fitted(_ boxX: Int) -> Int {
-                let lead = box.minX - fitMinX
-                if fitWidth <= canvasSize.width - 2 * clearance {
-                    return min(max(boxX - lead, clearance), canvasSize.width - clearance - fitWidth) + lead
+                let marks = box.minX - fitMinX
+                let room = canvasSize.width - edge.left - edge.right
+                if fitWidth <= room {
+                    return min(max(boxX - marks, edge.left), canvasSize.width - edge.right - fitWidth) + marks
                 } else if fitWidth <= canvasSize.width {
-                    return (canvasSize.width - fitWidth) / 2 + lead
-                } else if box.width <= canvasSize.width - 2 * clearance {
-                    return min(max(boxX, clearance), canvasSize.width - clearance - box.width)
+                    return (canvasSize.width - fitWidth) / 2 + marks
+                } else if box.width <= room {
+                    return min(max(boxX, edge.left), canvasSize.width - edge.right - box.width)
                 } else if box.width <= canvasSize.width {
                     return (canvasSize.width - box.width) / 2
                 }
@@ -937,7 +947,7 @@ public struct MarginHarmonizer: Sendable {
                 let fits = Double(block.width) <= Double(canonicalTextWidth) * (1 + tolerance)
                     && Double(box.height) <= Double(canonicalTextHeight) * (1 + tolerance)
                     && box.height <= canvasSize.height
-                    && fitWidth <= canvasSize.width - 2 * clearance
+                    && fitWidth <= canvasSize.width - edge.left - edge.right
                 if fits {
                     // Vertical: by rule V against the pooled source frame when the scan has the book's height,
                     // else centred in the frame.
@@ -946,9 +956,7 @@ public struct MarginHarmonizer: Sendable {
                     if usesRuleV, sameHeight, let pooled = pooledSourceFrame {
                         (destY, anchorEdge) = keepsItsHeight(topD: box.minY - pooled.minY, botD: pooled.maxY - box.maxY)
                     } else {
-                        destY = Self.clampOrigin(
-                            targetFrame.minY + (targetFrame.height - box.height) / 2, span: box.height, canvasSpan: canvasSize.height,
-                            clearance: clearance)
+                        destY = clampY(targetFrame.minY + (targetFrame.height - box.height) / 2)
                         anchorEdge = nil
                     }
                     destOrigin = Point2I(x: fitted(centeredPlacedX - (placed.minX - box.minX)), y: destY)
@@ -1113,7 +1121,8 @@ public struct MarginHarmonizer: Sendable {
     /// (``ContentBoxDetector/DetectionResult/contentBoxWithoutMarginalia``) when that box is within `tolerance` of
     /// `canonicalWidth`, strictly nearer it than the text block, and each of its side edges lies within 0.03 in of the
     /// ``lineEnds(of:rows:minWide:scale:)`` of the wide lines (at least max(0.8 in, a quarter of that box's width)
-    /// wide), level with the text block. A smudge, a figure or a note fused with a line sets no line end.
+    /// wide), level with the text block. A smudge, a figure or a note fused with a single line sets no line end
+    /// (notes fused with two lines at the same end would).
     /// - Returns: The columns, and whether they are the box without its marginal print.
     static func placementColumns(
         of detection: ContentBoxDetector.DetectionResult, box: Rect2I, canonicalWidth: Int, tolerance: Double, scale: Double
@@ -1247,14 +1256,32 @@ public struct MarginHarmonizer: Sendable {
     }
 
     /// The origin of a span pushed in to lie on the canvas, `clearance` clear of both its edges (rule F1: the side
-    /// clearance of the fit, ``Configuration/marginalFitClearanceInches``, kept at head and foot too). A span that
+    /// clearance of the fit, ``Configuration/marginalFitClearanceInches``, kept at head and foot too; on an edge
+    /// whose margin is smaller, the margin: ``edgeClearances(clearance:frame:canvas:)``). A span that
     /// lies clear already keeps its origin; one too long for the clearance but not for the canvas is centred; one
     /// longer than the canvas starts at its leading edge.
     static func clampOrigin(_ origin: Int, span: Int, canvasSpan: Int, clearance: Int = 0) -> Int {
+        clampOrigin(origin, span: span, canvasSpan: canvasSpan, lead: clearance, trail: clearance)
+    }
+
+    /// As ``clampOrigin(_:span:canvasSpan:clearance:)``, `lead` clear of the leading edge and `trail` of the trailing
+    /// one (``edgeClearances(clearance:frame:canvas:)``).
+    static func clampOrigin(_ origin: Int, span: Int, canvasSpan: Int, lead: Int, trail: Int) -> Int {
         guard canvasSpan > span else { return 0 }
-        let clearance = max(0, clearance)
-        guard span <= canvasSpan - 2 * clearance else { return (canvasSpan - span) / 2 }
-        return min(max(clearance, origin), canvasSpan - clearance - span)
+        let lead = max(0, lead), trail = max(0, trail)
+        guard span <= canvasSpan - lead - trail else { return (canvasSpan - span) / 2 }
+        return min(max(lead, origin), canvasSpan - trail - span)
+    }
+
+    /// The clearance kept from each edge of the canvas: `clearance`, or the book's margin on that edge (the frame's
+    /// distance from it) when smaller. A margin set below the clearance is the user's choice: a page is not pushed
+    /// in further than the frame stands (with margins of 0 the text block stands at the edge, as configured).
+    static func edgeClearances(clearance: Int, frame: Rect2I, canvas: Size2I) -> (top: Int, bottom: Int, left: Int, right: Int) {
+        let c = max(0, clearance)
+        return (
+            min(c, max(0, frame.minY)), min(c, max(0, canvas.height - frame.maxY)),
+            min(c, max(0, frame.minX)), min(c, max(0, canvas.width - frame.maxX))
+        )
     }
 
     private static func proportionalOrigin(
