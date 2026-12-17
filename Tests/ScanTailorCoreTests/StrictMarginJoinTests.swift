@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import ScanTailorContracts
 @testable import ScanTailorCore
@@ -118,6 +119,59 @@ struct StrictMarginJoinTests {
         let retained = result.retainedClusters.map(\.exactBounds)
         #expect(!retained.contains { $0.intersection(blot) != nil })
         #expect(!retained.contains { $0.intersection(sliver) != nil })
+    }
+
+    // MARK: - The render
+
+    @Test("A tilted T-shaped rule is drawn whole, though the rectangle of a rejected arc covers its end (simpson.1968 p15)")
+    func ruleUnderLineArtRectangleIsDrawn() throws {
+        var page = BinaryBitmap(width: 4400, height: 5000, initialBlack: false)
+        // Two columns of 60 lines, guide words above the rule.
+        var lines: [Rect2I] = []
+        for i in 0..<60 {
+            lines.append(glyphs(&page, x: 700, y: 500 + 70 * i, width: 1600))
+            lines.append(glyphs(&page, x: 2440, y: 500 + 70 * i, width: 1600))
+        }
+        let guides = [glyphs(&page, x: 1200, y: 400, width: 300), glyphs(&page, x: 3700, y: 400, width: 300)]
+        // The rule under the guide words, 6 px thick across both columns, joined to a column rule 6 px wide that
+        // drifts 70 px to the right over its height (about 1°): one component, under 8 % of its box inked, so
+        // strict line art erases it before clustering and, lying inside the box, does not list it.
+        var rule: [Rect2I] = [Rect2I(minX: 700, minY: 460, maxX: lines[1].maxX, maxY: 466)]
+        let columnTop = 460, columnBottom = lines.last!.maxY
+        for y in columnTop..<columnBottom {
+            let x = 2340 + 70 * (y - columnTop) / (columnBottom - columnTop)
+            rule.append(Rect2I(x: x, y: y, width: 6, height: 1))
+        }
+        for r in rule { fill(&page, r) }
+        // An arc of the page stack, 4 px thick, in the top left corner outside the text: its rectangle reaches over
+        // the left end of the rule and the starts of the first lines.
+        var t = 90.0
+        while t <= 180.0 {
+            let x = Int((1000 + 850 * cos(t * .pi / 180)).rounded()), y = Int((1100 - 850 * sin(t * .pi / 180)).rounded())
+            fill(&page, Rect2I(x: x, y: y, width: 4, height: 4))
+            t += 0.05
+        }
+
+        let detection = Self.strict.detect(in: page, dpi: 600)
+        let arc = try #require(detection.rejectedClusters.first { $0.reason == .lineArt && $0.box.minX < 300 })
+        let box = try #require(detection.contentBox)
+        #expect(arc.box.intersection(box)?.intersection(rule[0]) != nil, "the arc's rectangle \(arc.box) covers the rule's end")
+        let harmonizer = MarginHarmonizer()
+        let model = harmonizer.harmonizeBook(pages: [
+            MarginHarmonizer.PageInput(
+                pageIndex: 0, side: .recto, pageSize: Size2I(width: page.width, height: page.height), dpi: 600, detection: detection
+            )
+        ])
+        let plan = try #require(model.pagePlans.first)
+        let rendered = harmonizer.renderPage(from: page, plan: plan)
+        let source = try #require(plan.sourceContentBox)
+        func drawn(_ r: Rect2I) -> Int {
+            rendered.cropped(to: r.offsetBy(dx: plan.destinationOrigin.x - source.minX, dy: plan.destinationOrigin.y - source.minY)).countBlackPixels()
+        }
+        let rulePixels = rule.reduce(0) { $0 + $1.width * $1.height }
+        let ruleDrawn = rule.reduce(0) { $0 + drawn($1) }
+        #expect(ruleDrawn * 100 >= rulePixels * 99, "\(ruleDrawn) of \(rulePixels) rule pixels drawn")
+        for line in lines + guides { #expect(drawn(line) == page.cropped(to: line).countBlackPixels(), "line \(line) is whole") }
     }
 
     // MARK: - Helpers

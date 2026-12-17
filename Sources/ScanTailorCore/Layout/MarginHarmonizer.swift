@@ -1071,10 +1071,17 @@ public struct MarginHarmonizer: Sendable {
 
         canvas.blit(from: sourceBitmap.cropped(to: contentBox), at: plan.destinationOrigin, blendMode: .replace)
 
-        let erased = (plan.rejectedClusters ?? [])
-            .filter(\.reason.erasedInsideBox)
-            .compactMap { $0.box.clamped(to: contentBox) }
-        for box in erased {
+        let erasedClusters = (plan.rejectedClusters ?? []).filter(\.reason.erasedInsideBox)
+        let erased = erasedClusters.compactMap { $0.box.clamped(to: contentBox) }
+        for cluster in erasedClusters {
+            guard let box = cluster.box.clamped(to: contentBox) else { continue }
+            if cluster.reason == .lineArt {
+                // Line art (a rim, an outline curve of the page stack) is erased by its own pixels: the connected
+                // components that lie wholly inside its rectangle. A printed rule that its rectangle crosses is part
+                // of no cluster, so no retained rectangle would bring it back (simpson.1968 p15).
+                eraseComponents(within: cluster.box, of: sourceBitmap, inside: contentBox, from: &canvas, at: destination)
+                continue
+            }
             canvas.blit(
                 from: BinaryBitmap(width: box.width, height: box.height, initialBlack: false),
                 at: destination(of: box), blendMode: .replace
@@ -1100,6 +1107,32 @@ public struct MarginHarmonizer: Sendable {
         }
 
         return canvas
+    }
+
+    /// Erases from `canvas`, where they lie inside `contentBox`, the connected components of `source` that lie wholly
+    /// inside `rect`; a component that reaches past `rect` (a printed rule crossing it) is left. `destination` maps a
+    /// rectangle of `source` to its place on the canvas.
+    private func eraseComponents(
+        within rect: Rect2I,
+        of source: borrowing BinaryBitmap,
+        inside contentBox: Rect2I,
+        from canvas: inout BinaryBitmap,
+        at destination: (Rect2I) -> Point2I
+    ) {
+        // One pixel around `rect`: a component that reaches past `rect` has a pixel there.
+        let page = Rect2I(x: 0, y: 0, width: source.width, height: source.height)
+        guard let window = Rect2I(minX: rect.minX - 1, minY: rect.minY - 1, maxX: rect.maxX + 1, maxY: rect.maxY + 1).clamped(to: page),
+              rect.clamped(to: contentBox) != nil else { return }
+        let origin = destination(contentBox)
+        for piece in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: source.cropped(to: window), connectivity: .eight) {
+            let box = piece.component.boundingBox.offsetBy(dx: window.minX, dy: window.minY)
+            guard rect.intersection(box) == box, let shown = box.clamped(to: contentBox) else { continue }
+            for y in shown.minY..<shown.maxY {
+                for x in shown.minX..<shown.maxX where piece.mask[x - box.minX, y - box.minY] {
+                    canvas.setPixel(x: origin.x + x - contentBox.minX, y: origin.y + y - contentBox.minY, isBlack: false)
+                }
+            }
+        }
     }
 
     /// The page's text block left to right and its content box top to bottom: the x-range of

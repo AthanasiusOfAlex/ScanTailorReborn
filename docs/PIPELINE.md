@@ -195,7 +195,7 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
 | :--- | :--- | :--- |
 | `creaseSliver` | At the cut of a split scan: a component of the strip taller than 0.3 in (or, where letters are joined to it, its spine, one box per 0.5 in stretch), or a tall, thin sliver hugging the strip. Erased by its own pixels before clustering | yes |
 | `edgeStack` | A band of leaf edges (below) | yes |
-| `lineArt` | Thin line art on a camera page (strict margins) | yes |
+| `lineArt` | Thin line art on a camera page (strict margins) | yes, by its own pixels: the connected components wholly inside its rectangle. A printed rule that the rectangle crosses (the guide-word rule of simpson.1968 p15 under the rectangle of an outline curve of the page stack) belongs to no cluster, so no retained rectangle would bring it back |
 | `borderLine` | A tall, thin line along the left or right edge of the scan | yes |
 | `marginOutlier` | A small cluster more than 8 % of the page width from the text: a smudge, unless the rules for marginal print (below) take it back | yes |
 | `widthTrim` | Trimmed in pass 2 because it made the box wider than the book's text block and is not text-like (below) | yes |
