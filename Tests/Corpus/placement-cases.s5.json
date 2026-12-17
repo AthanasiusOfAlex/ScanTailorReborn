@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "Placement assertions of session 5 (rulings R8, R3, R4, R7 and finding 2.4), read from a run's manifest by scripts/corpus/check-placement.py. Inches on the output page. The R8 cases are the pages whose text a kept speck moved sideways in fix-s4b and fix-s4c and the pages with side notes on one side; the R3, R4 and R7 cases carry the position measured on the source scan. The N1 to N4 cases (session 5, second part) are the pages of the narrow-block diagnosis (runs/fix/adhoc/s5c/narrow-block/DIAGNOSIS.md).",
+ "note": "Placement assertions of session 5 (rulings R8, R3, R4, R7 and finding 2.4), read from a run's manifest by scripts/corpus/check-placement.py. Inches on the output page. The R8 cases are the pages whose text a kept speck moved sideways in fix-s4b and fix-s4c and the pages with side notes on one side; the R3, R4 and R7 cases carry the position measured on the source scan. The N1 to N4 cases (session 5, second part) are the pages of the narrow-block diagnosis (runs/fix/adhoc/s5c/narrow-block/DIAGNOSIS.md). Session 6 (2026-12-17): the pages of keenan.1993 (+1: the advertisement of scan 1 is now page 1) and of anscombe.1963, pilsner.2006, singer.1994 (-1: the front cover is left out by default) were renumbered to the output pages of fix-s6a.",
  "cases": [
   {
    "ruling": "R8",
@@ -26,8 +26,8 @@
    "kind": "centred",
    "sample": "keenan.1993",
    "pages": [
-    7,
-    15
+    8,
+    16
    ],
    "why": "page-edge crumbs in the box"
   },
@@ -190,7 +190,7 @@
    "kind": "top",
    "sample": "anscombe.1963",
    "pages": [
-    6
+    5
    ],
    "inches": 0.82,
    "tol": 0.1,
@@ -256,7 +256,7 @@
    "kind": "top",
    "sample": "pilsner.2006",
    "pages": [
-    6
+    5
    ],
    "inches": 0.84,
    "tol": 0.1,
@@ -502,7 +502,7 @@
    "kind": "left",
    "sample": "singer.1994",
    "pages": [
-    2
+    1
    ],
    "inches": 0.5,
    "tol": 0.05,
@@ -513,7 +513,7 @@
    "kind": "right",
    "sample": "singer.1994",
    "pages": [
-    15
+    14
    ],
    "inches": 0.5,
    "tol": 0.05,
@@ -546,8 +546,8 @@
    "kind": "bodyCentred",
    "sample": "pilsner.2006",
    "pages": [
-    11,
-    13
+    10,
+    12
    ],
    "why": "N1: an indented passage outnumbers the full-measure lines, so the text block is the indent; the page stands off by half the difference (0.42/0.58 on fix-s5b)"
   },
