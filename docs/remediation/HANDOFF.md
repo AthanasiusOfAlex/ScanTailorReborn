@@ -1460,7 +1460,7 @@ followed each other in the checkout; every diagnosis simulated its rule on the m
 
 ### Session 6 (2026-12-17): desk mask, flat copy, camera pages, scope and covers, the blank check
 
-**State saved at 19:15 with work still running; the end of this entry says what was finished.**
+**State saved at 19:00 with work still running; the end of this entry says what was finished.**
 
 **Commits on `fix/v110-findings` (cut again from `main` at `1d1fb12`), in order, nothing pushed:** `08d01b2`
 (corpus: `scripts/corpus/check-detection.py` with `Tests/Corpus/detection-cases.s6.json`, 123 cases, and
