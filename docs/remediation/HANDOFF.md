@@ -1457,3 +1457,64 @@ The arbiter's context reached 78 % (310 thousand tokens) without being summarize
 take 20 to 23 minutes. **What made this part fit one window:** the first review ran on the run that existed
 while the implementers built; three writers worked at once only because one had a worktree and the other two
 followed each other in the checkout; every diagnosis simulated its rule on the manifests before anyone built.
+
+### Session 6 (2026-12-17): desk mask, flat copy, camera pages, scope and covers, the blank check
+
+**State saved at 19:15 with work still running; the end of this entry says what was finished.**
+
+**Commits on `fix/v110-findings` (cut again from `main` at `1d1fb12`), in order, nothing pushed:** `08d01b2`
+(corpus: `scripts/corpus/check-detection.py` with `Tests/Corpus/detection-cases.s6.json`, 123 cases, and
+`s6-variants.sh`), `13550e1` (C2: the desk mask refuses "full" mode when the flood holds type), `068dd2e`
+(`--scope`, covers dropped by default), `2c02c04` (a kept cover is drawn whole), `47b6c02` (the blank check; kept
+blank pages drawn blank), `9eb6d10` (C3: a flat copy is not a camera photo), `2a960c1` (the crop of a flat copy
+grows 0.02 in at top and bottom), `8478930` (C4: head and foot paragraphs join the body on camera pages),
+`3cb5a1c` (the header test once more after marginal print), `3d48b14` (rejected line art erased by its own
+pixels), `a5d5060` and `e4ff984` (cases renumbered and corrected).
+
+**How it ran.** Wave 1 (six agents, Opus 5.5 · high, 17:05): a tracer of pellegrino.1988, three read-only
+diagnoses (desk mask, camera pages, scan edges), the writer of the red cases, and the implementer of the scope,
+covers and blank check in a worktree. Each fix was then built test-first by an implementer in its own worktree
+from the diagnosis' report, with its own binary and run id, and cherry-picked (three conflicts, in
+`ScanProcessing.swift` around the camera outline and in `docs/PIPELINE.md`, resolved keeping both sides). One
+CLI run at a time on the machine through a lock directory (`<lib>/runs/fix/adhoc/s6/RUNLOCK`, rules in
+`adhoc/s6/COMMON.md`); the rings take the lock too. Every report is under `<lib>/runs/fix/adhoc/s6/<agent>/`.
+
+**What was found and built.**
+- **C2** (`diag-deskmask`, `impl-mask`): on flat scans dense type is classed "not paper", the flood enters the
+  text block from a dark strip at a frame edge and covers 63 to 83 % of the frame. "Full" mode is refused when at
+  least 7.5 % of the flooded region is ink on a paper-bright ground (real desks at most 0.052, flooded text 0.123
+  to 0.255); recorded as `skipped:textInDesk` with `floodInkFraction`; not camera evidence. Exactly 7 scans
+  change (vasquez.1631 s2, s5, s6, s16; vasquez.1614 s14, s15; singer.1994 s16); simpson.1968 and torrell.2015
+  keep their masks (reviewer r5: masks equal on every scan).
+- **C3** (`trace-perspective`, `impl-flatcopy`): nothing is rectified on pellegrino.1988; a rejected quad with a
+  declined desk mask made every scan a camera photo, and that class turned on strict margins and text-block
+  scaling. A flat copy (illumination spread at most 0.04, a straight-edged quad candidate of confidence at
+  least 0.30) keeps the crop to the paper and the split, and gets neither. Only the 16 scans of pellegrino.1988
+  change class. Reviewer r1: 20 pages better, 10 same, none worse; one page size 5.68 x 8.51 in; p4 lacks "xii"
+  and "14." (`isolatedColumn`, listed); nine pages are listed for junk beside the box (false alarms).
+- **C4** (`diag-camera`, `impl-camera`): a head or foot paragraph is a block of its own and failed the strict
+  header gap. On camera pages a block above or below the body, in its columns, within 4 in, that looks like type
+  joins it; the header test runs once more after marginal print. torrell.2015 p5 holds its first and last line;
+  the red cases of torrell.2015 and keenan.1993 pass. The rule under the guide words of simpson.1968 p15 (+0.47
+  in) and p9 (+0.14 in) is whole (reviewer r5; the other 14 pages pixel-identical).
+- **R5, R6, C5, C6** (`impl-scope`): `--scope substantive|cover-to-cover`; `--cover-handling keep|sheets|auto`
+  (`auto`, the default, drops covers; `strip` is another name for it); the cover test finds anscombe.1963 s1,
+  s16, pilsner.2006 s1, singer.1994 s1, s16; a kept cover is drawn whole; a line of 5 glyphs or a picture is
+  print whatever OCR reads (SLE.2 s16 and the keenan.1993 advertisement are pages); kept blank pages have no
+  black pixel (singer.1994 s5, donagan.1977 s14, long.2015 s16L). Reviewer r4: 5 better, 2 junk, none worse.
+
+**`fix-s6a`** (rings 1 to 3 on `3d48b14`, 18:23 to 18:46, then the variants `tesseract` of SLE.2 and
+vermeersch.1934 and `cover-to-cover` of pilsner.2006, singer.1994, donagan.1977, anscombe.1963): ring 1 ok;
+rings 2 and 3 CHECK only for the share of ink drawn on four pages (looked at by the reviewers: no print);
+loss checks ring 2 pass 55, manual 21, fail 6, stale 1 (entries 28, 90, 96, 97 from fail to pass), ring 3 as
+`fix-s5d`; nothing worse than the baseline; the four controls without a new line; `check-detection.py` 116 of
+123 (60 on `fix-s5d`); `check-placement.py` 51 of 52.
+
+**Running at the save:** `impl-camera`, second task (the border cut, two guards for junk on torrell.2015 p6 and
+p11, the gated column-rule finder for vasquez.1631, which is committed only if p9 does not get worse; worktree
+`.claude/worktrees/agent-a12f8d168254420c7`, run `dev-s6-edgefix`); `impl-reviewfix` (the five confirmed
+faults A1 to A5 of the independent review `adhoc/s6/review-a/REVIEW.md` and A6, covers left out are announced
+only in the manifest; worktree `.claude/worktrees/agent-ac0dca32bc758b4ed`, run `dev-s6-reviewfix`); reviewer
+r2 (torrell.2015, keenan.1993); `diag-heads` (vasquez.1614 p6, p9 stand 0.17 in lower since p14, p15 are whole).
+**Then:** cherry-pick both, rings 1 to 3 again as `fix-s6b`, the reviewers on what changed, a review of the
+second diff, the documents, the closure table, RESUME.md.
