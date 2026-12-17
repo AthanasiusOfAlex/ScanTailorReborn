@@ -268,6 +268,13 @@ struct BookScopeTests {
         #expect(manifest.prunedPages.map(\.kind) == ["cover", "cover"])
         #expect(manifest.prunedPages.map(\.sourcePageIndex) == [0, 7])
         #expect(manifest.prunedPages[0].reason.contains("not a paper page"))
+        // Announced where a person reads (review A6): the run's summary, `inspect` and `inspect --pages`.
+        let leftOut = try #require(ScanTailorCLI.formatPagesLeftOut(manifest))
+        #expect(leftOut.hasPrefix("Pages left out: 2"))
+        #expect(leftOut.contains("  - s1: Cover (not a paper page") && leftOut.contains("  - s8: Cover"))
+        #expect(leftOut.contains("--scope cover-to-cover") && leftOut.contains(#""s1": { "keep": true }"#))
+        #expect(ScanTailorCLI.formatPageTable(manifest).contains("Pages left out: 2"))
+        #expect(ScanTailorCLI.formatManifestSummary(manifest).contains("  - s8: Cover"))
     }
 
     @Test("sheets and keep leave the covers in the book")

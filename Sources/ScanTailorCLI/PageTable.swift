@@ -178,8 +178,32 @@ extension ScanTailorCLI {
         if !flagged.isEmpty {
             lines.append("Low-confidence pages: " + flagged.joined(separator: ", "))
         }
+        if let leftOut = formatPagesLeftOut(manifest) { lines.append(leftOut) }
         lines.append(formatReview(reviewFindings(manifest)))
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Every page left out of the book, one line each: the scan (and half), why, and how to keep it (`nil` when no
+    /// page was left out). Printed at the end of a run and by `inspect`: whatever is not kept is announced.
+    public static func formatPagesLeftOut(_ manifest: BookProcessingManifest) -> String? {
+        guard !manifest.prunedPages.isEmpty else { return nil }
+        var lines = ["Pages left out: \(manifest.prunedPages.count)"]
+        for pruned in manifest.prunedPages {
+            let number = manifest.sourceScanNumbers.indices.contains(pruned.sourcePageIndex)
+                ? manifest.sourceScanNumbers[pruned.sourcePageIndex] : pruned.sourcePageIndex + 1
+            let scan = "s\(number)" + (pruned.splitSide == .leftVerso ? "L" : pruned.splitSide == .rightRecto ? "R" : "")
+            let entry = "\"\(scan)\": { \"keep\": true } in the adjustments file"
+            let keep: String
+            switch pruned.kind {
+            case "cover": keep = "to keep it: --scope cover-to-cover, or \(entry)"
+            case "coverSheet": keep = "to keep it: --cover-handling keep (or --scope cover-to-cover), or \(entry)"
+            case "leadingBlank", "trailingBlank": keep = "to keep it: --scope cover-to-cover, or \(entry)"
+            case "adjustment": keep = "to keep it: remove \"drop\" from its entry in the adjustments file"
+            default: keep = "to keep it: \(entry)"
+            }
+            lines.append("  - \(scan): \(pruned.reason); \(keep)")
+        }
         return lines.joined(separator: "\n")
     }
 }

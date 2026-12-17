@@ -883,9 +883,10 @@ public struct ScanTailorCLI {
         printReviewSummary(result.manifest)
     }
 
-    /// One line naming the pages that need a look, with the command that explains why, and one on the marks taken
-    /// for stamps.
+    /// The pages left out, one line each; one line naming the pages that need a look, with the command that explains
+    /// why; and one on the marks taken for stamps.
     private static func printReviewSummary(_ manifest: BookProcessingManifest) {
+        if let leftOut = formatPagesLeftOut(manifest) { print(leftOut) }
         let pages = reviewFindings(manifest).map { $0.page > 0 ? String($0.page) : "left out \($0.scan)" }
         if !pages.isEmpty {
             print("Pages to check (\(pages.count)): [\(pages.joined(separator: ", "))]. Reasons and adjustments-file entries: scantailor-reborn-cli inspect <manifest.json> --pages")
@@ -1146,12 +1147,7 @@ public struct ScanTailorCLI {
             lines.append("Typography & Scale: \(modeStr) | body≈\(bodyPt)pt (x=\(xH)px, cap=\(capH)px, stroke=\(strokeW)px @ \(scale.processingDPI) DPI) | page=\(pageIn)")
         }
         lines.append("Total Output Pages: \(manifest.pages.count) (from \(manifest.sourcePageSplits.count) source scan(s))")
-        if !manifest.prunedPages.isEmpty {
-            lines.append("Pages left out: \(manifest.prunedPages.count)")
-            for pruned in manifest.prunedPages {
-                lines.append("  - Source scan #\(manifest.sourceScanNumbers.indices.contains(pruned.sourcePageIndex) ? manifest.sourceScanNumbers[pruned.sourcePageIndex] : pruned.sourcePageIndex + 1) (\(pruned.splitSide.rawValue)): \(pruned.reason)")
-            }
-        }
+        if let leftOut = formatPagesLeftOut(manifest) { lines.append(leftOut) }
         lines.append("-----------------------------------------")
         for page in manifest.pages {
             let skewStr = String(format: "%+.2f°", page.skewAngleDegrees)
