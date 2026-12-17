@@ -22,7 +22,7 @@ struct PageReviewRegistrationTests {
     @Test("A page registered 102 px down, more than the snap of 77 px, is listed with the distance and the direction")
     func movedBeyondTheSnap() throws {
         let manifest = Self.book(snap: 77, PageVerticalRegistration(method: .bodyBaseline, shiftPixels: 102, anchorCanvasY: 360))
-        #expect(Self.moved(manifest) == ["registration moved the page 0.17 in down (more than the snap, 0.13); check its head against its neighbours'"],
+        #expect(Self.moved(manifest) == ["registration moved the page 0.17 in down (more than the snap, 0.13 in); check its head against its neighbours'"],
                 "\(PageReviewLossTests.text(PageReviewLossTests.third(manifest)))")
         let up = Self.book(snap: 77, PageVerticalRegistration(method: .header, shiftPixels: -120, anchorCanvasY: 200))
         #expect(Self.moved(up).first?.hasPrefix("registration moved the page 0.20 in up") == true, "\(Self.moved(up))")

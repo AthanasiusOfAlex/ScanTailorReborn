@@ -239,7 +239,7 @@ extension ScanTailorCLI {
                 let snap = manifest.placementSnapPixels ?? Int((reviewFitShiftInches * dpi).rounded())
                 if abs(registration.shiftPixels) > snap {
                     reasons.append("registration moved the page \(f(inches(abs(registration.shiftPixels)))) in "
-                        + "\(registration.shiftPixels > 0 ? "down" : "up") (more than the snap, \(f(inches(snap)))); check its head against its neighbours'")
+                        + "\(registration.shiftPixels > 0 ? "down" : "up") (more than the snap, \(f(inches(snap))) in); check its head against its neighbours'")
                 }
             }
 
