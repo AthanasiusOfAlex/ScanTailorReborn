@@ -128,11 +128,99 @@ struct BlankCheckTests {
         #expect(streakEvidence.holdsOnlySpecksAndStreaks)
     }
 
+    /// A "2" of `h` px (top bar, diagonal, foot), 2 px strokes, with its top left at `(x, y)`.
+    static func two(x: Int, y: Int, h: Int, into gray: inout GrayscaleBuffer) {
+        let w = h * 2 / 3
+        fill(Rect2I(x: x, y: y, width: w, height: 2), into: &gray)
+        segment(from: (x + w - 2, y + 1), to: (x, y + h - 2), width: 2, into: &gray)
+        fill(Rect2I(x: x, y: y + h - 2, width: w, height: 2), into: &gray)
+    }
+
+    /// A "0" of `h` px, an outline 2 px thick, with its top left at `(x, y)`.
+    static func zero(x: Int, y: Int, h: Int, into gray: inout GrayscaleBuffer) {
+        outline(Rect2I(x: x, y: y, width: h * 2 / 3, height: h), stroke: 2, into: &gray)
+    }
+
+    /// The folio "20" in figures 0.06 in tall (old-style figures of 10 pt type) at the foot of the page.
+    static let smallFolioPage = lowInk { two(x: 285, y: 650, h: 18, into: &$0); zero(x: 300, y: 650, h: 18, into: &$0) }
+    /// The folio "11" in figures 0.067 in tall, each "1" a bar 0.01 in thick.
+    static let onesFolioPage = lowInk { fill(Rect2I(x: 290, y: 650, width: 3, height: 20), into: &$0); fill(Rect2I(x: 303, y: 650, width: 3, height: 20), into: &$0) }
+
+    @Test("Two small figures side by side, a folio of \"1\"s, or one small glyph make a page possibly printed; leaf-edge fragments and dust do not (review B F1)")
+    func smallFigures() {
+        let dpi = 300
+        let folio = BlankEvidence.measure(Self.bitmap(Self.smallFolioPage), dpi: dpi)
+        #expect(folio.markCount == 0 && folio.longestLine < BlankEvidence.possibleGlyphs, "under 0.08 in and only two")
+        #expect(folio.figurePairs == 1 && folio.possiblyPrinted)
+        #expect(folio.possiblePrint(dpi: dpi)?.contains("1 pair of figures of type size side by side") == true)
+
+        let ones = BlankEvidence.measure(Self.bitmap(Self.onesFolioPage), dpi: dpi)
+        #expect(ones.markCount == 0 && ones.smallGlyphCount == 0)
+        #expect(ones.figurePairs == 1 && ones.possiblyPrinted)
+
+        let lone = BlankEvidence.measure(Self.bitmap(Self.lowInk { Self.zero(x: 300, y: 400, h: 18, into: &$0) }), dpi: dpi)
+        #expect(lone.figurePairs == 0 && lone.smallGlyphCount == 1 && lone.possiblyPrinted)
+        #expect(lone.possiblePrint(dpi: dpi)?.contains("1 small piece shaped like a glyph") == true)
+
+        let dust = BlankEvidence.measure(Self.bitmap(Self.lowInk {
+            Self.fill(Rect2I(x: 290, y: 650, width: 3, height: 20), into: &$0)      // leaf-edge fragments of two heights
+            Self.fill(Rect2I(x: 299, y: 650, width: 3, height: 27), into: &$0)
+            Self.fill(Rect2I(x: 400, y: 300, width: 3, height: 20), into: &$0)      // two almost touching
+            Self.fill(Rect2I(x: 404, y: 300, width: 3, height: 20), into: &$0)
+            Self.fill(Rect2I(x: 150, y: 200, width: 12, height: 17), into: &$0)     // a blot 0.04 x 0.057 in
+            Self.fill(Rect2I(x: 200, y: 500, width: 6, height: 14), into: &$0)      // dust 0.047 in tall
+        }), dpi: dpi)
+        #expect(dust.figurePairs == 0 && dust.smallGlyphCount == 0 && dust.markCount == 0)
+        #expect(dust.holdsOnlySpecksAndStreaks)
+    }
+
+    @Test("A kept or left-out page whose only print is a small folio is listed as possibly printed (review B F1)")
+    func smallFolioListed() async throws {
+        for folio in [Self.smallFolioPage, Self.onesFolioPage] {
+            let kept = try await Self.pipeline()
+                .processGrayscalePages(Self.book(middle: folio, last: BookScopeTests.paper()),
+                                       writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+                .manifest
+            #expect(kept.pages[3].blankEvidence?.possiblyPrinted == true)
+            let finding = ScanTailorCLI.reviewFindings(kept).first { $0.page == 4 }
+            #expect(finding?.reasons.contains { $0.contains("possibly printed") && $0.contains("figures of type size") } == true)
+
+            let leftOut = try await Self.pipeline()
+                .processGrayscalePages(Self.book(middle: Self.streakPage, last: folio),
+                                       writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+                .manifest
+            #expect(leftOut.prunedPages.first?.possiblyPrinted == true)
+            #expect(ScanTailorCLI.reviewFindings(leftOut).filter { $0.page == 0 }.map(\.scan) == ["s7"])
+        }
+    }
+
+    @Test("On a page drawn blank the loss guard counts a compact print-sized cluster, and a long one in the edge band (review B F1)")
+    func blankPageClustersCounted() async throws {
+        let manifest = try await Self.pipeline()
+            .processGrayscalePages(Self.book(middle: Self.streakPage, last: BookScopeTests.paper()),
+                                   writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+            .manifest
+        #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil && manifest.pages[3].blankEvidence?.pageSize != nil)
+        func lines(adding piece: Rect2I) -> [String] {
+            var m = manifest
+            m.pages[3].layoutPlan.rejectedClusters = (m.pages[3].layoutPlan.rejectedClusters ?? [])
+                + [ContentBoxDetector.RejectedCluster(box: piece, reason: .blankPage)]
+            return ScanTailorCLI.reviewFindings(m).first { $0.page == 4 }?.reasons ?? []
+        }
+        // A folio-sized cluster the detector kept on the page, now laid out blank.
+        #expect(lines(adding: Rect2I(x: 285, y: 650, width: 33, height: 18)).contains { $0.contains("drawn blank") })
+        // A long cluster wholly inside the page: the blank check saw its pixels (a slanted hairline's box).
+        #expect(!lines(adding: Rect2I(x: 100, y: 100, width: 60, height: 300)).contains { $0.contains("drawn blank") })
+        // A long thick one reaching into the edge band, where the blank check does not look: a line of type.
+        #expect(lines(adding: Rect2I(x: 120, y: 720, width: 360, height: 24)).contains { $0.contains("drawn blank") })
+    }
+
     @Test("Records written before marks were counted decode with none")
     func legacyEvidence() throws {
         let json = #"{"glyphCount":2,"longestLine":1,"pictureCount":0}"#
         let evidence = try JSONDecoder().decode(BlankEvidence.self, from: Data(json.utf8))
         #expect(evidence.markCount == 0 && evidence.largestMark == nil && !evidence.possiblyPrinted)
+        #expect(evidence.figurePairs == 0 && evidence.smallGlyphCount == 0 && evidence.pageSize == nil)
     }
 
     // MARK: - Pipeline

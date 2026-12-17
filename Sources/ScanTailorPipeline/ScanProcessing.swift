@@ -270,7 +270,7 @@ extension BookPipelineCoordinator {
         var hasher = KeyHasher()
         for part in [
             "dpi=\(c.processingDPI);out=\(c.outputDPI);gutter=\(c.gutterTrimWidth)",
-            "blank=\(c.blankPageInkDensityThreshold);blankCheck=glyphLines+marks;ground=grid",
+            "blank=\(c.blankPageInkDensityThreshold);blankCheck=glyphLines+marks+figures;ground=grid",
             "dewarp=\(c.enableDewarp);sag=\(c.minDewarpSagPixelsAt600DPI);heldBeyondLines=1",
             String(reflecting: c.binarizerConfiguration),
             String(reflecting: c.cleanerConfiguration),

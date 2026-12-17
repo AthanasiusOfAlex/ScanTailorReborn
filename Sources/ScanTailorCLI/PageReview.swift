@@ -444,7 +444,7 @@ extension ScanTailorCLI {
         }
         let c = bodyCoreHeight(manifest, side: plan.side)
         // A page laid out blank by the blank check held nothing but specks and streaks (dust, a scanner streak, leaf
-        // edges): what it held is not counted as print. A possibly printed page (glyphs in a row short of a line, a
+        // edges): streaks on it are not counted as print. A possibly printed page (glyphs in a row short of a line, a
         // mark) is reported and drawn as found, and its clusters are judged like any page's.
         let possiblyPrinted = record.blankEvidence?.possiblyPrinted == true
         let checkedBlank = record.blankEvidence != nil && !possiblyPrinted
@@ -457,11 +457,21 @@ extension ScanTailorCLI {
             // longer than wide, and thin) is one too, also in the edge band the check does not look at (singer.1994
             // s5: a 0.04 x 0.23 in piece of a hairline at the slice's edge). A line of type there is thicker, and is
             // reported like anything else (review B F2).
+            func long(_ r: Rect2I) -> Bool { max(r.width, r.height) >= 3 * min(r.width, r.height) }
             func streakShaped(_ r: Rect2I) -> Bool {
-                max(r.width, r.height) >= 3 * min(r.width, r.height) && Double(min(r.width, r.height)) <= LossGuard.streakThickness * dpi
+                long(r) && Double(min(r.width, r.height)) <= LossGuard.streakThickness * dpi
+            }
+            // The clusters the detector kept on the page are judged too (review B F1): a compact one of print size
+            // (a folio, a word) is reported. A long one lying wholly where the blank check looked (0.1 in inside the
+            // page) held only specks and streaks by its pixels (a slanted hairline has a wide box), and is not.
+            let edge = Int(0.1 * dpi)
+            func measuredStreak(_ cluster: ContentBoxDetector.RejectedCluster) -> Bool {
+                guard cluster.reason == .blankPage, long(cluster.box), let size = record.blankEvidence?.pageSize else { return false }
+                let r = cluster.box
+                return r.minX >= edge && r.minY >= edge && r.maxX <= size.width - edge && r.maxY <= size.height - edge
             }
             let ink = (plan.rejectedClusters ?? []).filter {
-                mayBePrint($0.reason, pageHasBox: false) && !(checkedBlank && ($0.reason == .blankPage || streakShaped($0.box)))
+                mayBePrint($0.reason, pageHasBox: false) && !(checkedBlank && (streakShaped($0.box) || measuredStreak($0)))
                     && !stamps.contains($0.box) && isPrintSized($0.box, core: c)
             }.map(\.box)
             if !ink.isEmpty && !loss.kinds.contains("blank") {
