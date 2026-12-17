@@ -29,6 +29,10 @@ public struct DeskMaskResult: Sendable, Equatable, Codable {
     public var deskBrightness: Double
     /// Diagnostic flags: `skipped:<reason>`, `capped:depth`, `capped:coverage`.
     public var flags: [String]
+    /// Share of the flooded region that is ink on a paper-bright ground, measured whenever the flood is large
+    /// enough for full mode (`nil` otherwise); at or above
+    /// ``PaperRegionMasker/Configuration/maximumFloodInkFraction`` the flood is refused as `skipped:textInDesk`.
+    public var floodInkFraction: Double?
 
     /// Creates a desk mask result.
     public init(
@@ -37,7 +41,8 @@ public struct DeskMaskResult: Sendable, Equatable, Codable {
         maskedDepthBySide: DocumentQuadDetection.SideMetrics = .zero,
         paperBrightness: Double = 0,
         deskBrightness: Double = 0,
-        flags: [String] = []
+        flags: [String] = [],
+        floodInkFraction: Double? = nil
     ) {
         self.mode = mode
         self.maskedFraction = maskedFraction
@@ -45,6 +50,7 @@ public struct DeskMaskResult: Sendable, Equatable, Codable {
         self.paperBrightness = paperBrightness
         self.deskBrightness = deskBrightness
         self.flags = flags
+        self.floodInkFraction = floodInkFraction
     }
 
     /// A result reporting that nothing was masked.
@@ -53,7 +59,7 @@ public struct DeskMaskResult: Sendable, Equatable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mode, maskedFraction, maskedDepthBySide, paperBrightness, deskBrightness, flags
+        case mode, maskedFraction, maskedDepthBySide, paperBrightness, deskBrightness, flags, floodInkFraction
     }
 
     public init(from decoder: any Decoder) throws {
@@ -64,6 +70,7 @@ public struct DeskMaskResult: Sendable, Equatable, Codable {
         self.paperBrightness = try c.decodeIfPresent(Double.self, forKey: .paperBrightness) ?? 0
         self.deskBrightness = try c.decodeIfPresent(Double.self, forKey: .deskBrightness) ?? 0
         self.flags = try c.decodeIfPresent([String].self, forKey: .flags) ?? []
+        self.floodInkFraction = try c.decodeIfPresent(Double.self, forKey: .floodInkFraction)
     }
 }
 
@@ -88,8 +95,11 @@ public struct DeskMaskResult: Sendable, Equatable, Codable {
 /// rejected/disabled detection), the full extent found is masked (``DeskMaskResult/Mode/full``),
 /// unless the "paper" region itself fails to form a solid, bounded block (texture that merely
 /// resembles paper over most of the frame, such as bare wood grain with no document at all), in
-/// which case nothing is masked. On a page where only small residual slivers remain (the usual case
-/// after rectification), masking is restricted to a thin band near each edge and capped in total
+/// which case nothing is masked. Nor is anything masked when the flood holds type: on a flat scan the
+/// classifier window can put a dense text block in the "not paper" class, and a dark strip at a frame
+/// edge then lets the flood run through the lines, so a flood with more than a few percent of ink on a
+/// paper-bright ground is refused (`skipped:textInDesk`). On a page where only small residual slivers
+/// remain (the usual case after rectification), masking is restricted to a thin band near each edge and capped in total
 /// area (``DeskMaskResult/Mode/residual``), so a mistaken classification can only leave desk visible
 /// for Substep 5.2.2 to clean up — never silently erase page content.
 public enum PaperRegionMasker {
@@ -117,6 +127,15 @@ public enum PaperRegionMasker {
         /// discontinuity, so variance right at an arbitrary threshold crossing along it is no higher
         /// than anywhere else (default `3.0`).
         public var minimumBoundarySharpnessStd: Double
+        /// In full mode, the share of the flooded region that may be ink on a paper-bright ground before the flood is
+        /// taken for type, not desk, and nothing is masked (`skipped:textInDesk`). On a flat scan the classifier
+        /// window puts dense type in the "not paper" class, and a dark strip at a frame edge lets the flood run into
+        /// the text block; real desks and dark surrounds hold at most about 5 % such marks, flooded text 12 % or more
+        /// (default `0.075`).
+        public var maximumFloodInkFraction: Double
+        /// How many gray levels a working pixel must lie below its grey closing to count as ink for
+        /// ``maximumFloodInkFraction`` (default `40.0`).
+        public var floodInkContrast: Double
 
         /// Creates a configuration; out-of-range values are clamped to safe bounds.
         public init(
@@ -125,7 +144,9 @@ public enum PaperRegionMasker {
             residualModeAreaThreshold: Double = 0.25,
             residualDepthFraction: Double = 0.08,
             residualAreaCap: Double = 0.15,
-            minimumBoundarySharpnessStd: Double = 3.0
+            minimumBoundarySharpnessStd: Double = 3.0,
+            maximumFloodInkFraction: Double = 0.075,
+            floodInkContrast: Double = 40.0
         ) {
             self.workingLongSide = min(4096, max(256, workingLongSide))
             self.minimumBoundaryContrast = min(128.0, max(1.0, minimumBoundaryContrast))
@@ -133,11 +154,14 @@ public enum PaperRegionMasker {
             self.residualDepthFraction = min(0.5, max(0.01, residualDepthFraction))
             self.residualAreaCap = min(0.9, max(0.01, residualAreaCap))
             self.minimumBoundarySharpnessStd = min(64.0, max(0.0, minimumBoundarySharpnessStd))
+            self.maximumFloodInkFraction = min(1.0, max(0.0, maximumFloodInkFraction))
+            self.floodInkContrast = min(255.0, max(1.0, floodInkContrast))
         }
 
         private enum CodingKeys: String, CodingKey {
             case workingLongSide, minimumBoundaryContrast, residualModeAreaThreshold
             case residualDepthFraction, residualAreaCap, minimumBoundarySharpnessStd
+            case maximumFloodInkFraction, floodInkContrast
         }
 
         public init(from decoder: any Decoder) throws {
@@ -149,7 +173,9 @@ public enum PaperRegionMasker {
                 residualModeAreaThreshold: try c.decodeIfPresent(Double.self, forKey: .residualModeAreaThreshold) ?? d.residualModeAreaThreshold,
                 residualDepthFraction: try c.decodeIfPresent(Double.self, forKey: .residualDepthFraction) ?? d.residualDepthFraction,
                 residualAreaCap: try c.decodeIfPresent(Double.self, forKey: .residualAreaCap) ?? d.residualAreaCap,
-                minimumBoundarySharpnessStd: try c.decodeIfPresent(Double.self, forKey: .minimumBoundarySharpnessStd) ?? d.minimumBoundarySharpnessStd
+                minimumBoundarySharpnessStd: try c.decodeIfPresent(Double.self, forKey: .minimumBoundarySharpnessStd) ?? d.minimumBoundarySharpnessStd,
+                maximumFloodInkFraction: try c.decodeIfPresent(Double.self, forKey: .maximumFloodInkFraction) ?? d.maximumFloodInkFraction,
+                floodInkContrast: try c.decodeIfPresent(Double.self, forKey: .floodInkContrast) ?? d.floodInkContrast
             )
         }
     }
@@ -254,10 +280,27 @@ public enum PaperRegionMasker {
         // desk. This does not apply in residual mode, where the desk region is small by definition
         // and a hull near 1.0 is the expected, legitimate case (a rectified page with a small
         // residual border defect).
+        var floodInkFraction: Double?
         if mode == .full {
             guard deskAreaFraction <= 0.95, convexHullAreaFraction(paperClass, width: w, height: h) < Self.fullFrameAreaFraction else {
                 return (page.copy(), .skipped(reason: "noPaper"))
             }
+            // A flood that holds type is not a desk. On a flat scan the classifier window puts a dense text block in
+            // the "not paper" class, and a dark strip at a frame edge (a digitizer's page-edge strip or footer) lets
+            // the flood run in through every line that touches it. Type is dark marks, narrower than a grey closing
+            // of radius 2·statRadius, on a ground that the closing brings back to paper brightness; the grain of a
+            // dark desk sits on a dark ground and does not count. Nothing is masked then, not even a residual band,
+            // which would still cut the line starts and marginal notes at the strip.
+            let inkFraction = Self.floodInkFraction(
+                values, flood: deskRegion, paperClass: paperClass, width: w, height: h,
+                closingRadius: 2 * statRadius, contrast: cfg.floodInkContrast
+            )
+            guard inkFraction < cfg.maximumFloodInkFraction else {
+                return (page.copy(), DeskMaskResult(
+                    mode: .skipped, maskedFraction: 0, flags: ["skipped:textInDesk"], floodInkFraction: inkFraction
+                ))
+            }
+            floodInkFraction = inkFraction
         }
 
         var finalMask = deskRegion
@@ -328,7 +371,8 @@ public enum PaperRegionMasker {
             maskedDepthBySide: sideDepthFractions(finalMask, width: w, height: h),
             paperBrightness: paperBrightness,
             deskBrightness: deskBrightness,
-            flags: flags
+            flags: flags,
+            floodInkFraction: floodInkFraction
         )
         return (GrayscaleBuffer(width: width, height: height, dpi: page.dpi, pixels: outPixels), result)
     }
@@ -387,6 +431,70 @@ public enum PaperRegionMasker {
         guard !hullInput.isEmpty else { return 0 }
         let hull = K.convexHull(hullInput)
         return K.signedArea(hull) / Double(w * h)
+    }
+
+    /// Share of `flood` that is ink on a paper-bright ground: a pixel lying more than `contrast` gray levels below the
+    /// grey closing of `values` (radius `closingRadius`), where that closing is at least the midpoint between the
+    /// mean of the paper class and the mean of the flood.
+    private static func floodInkFraction(
+        _ values: [Float], flood: [UInt8], paperClass: [UInt8], width w: Int, height h: Int,
+        closingRadius: Int, contrast: Double
+    ) -> Double {
+        let envelope = greyClosing(values, width: w, height: h, radius: closingRadius)
+        let groundFloor = Float((meanBrightness(values, where: paperClass, width: w, height: h)
+            + meanBrightness(values, where: flood, width: w, height: h)) / 2.0)
+        let depth = Float(contrast)
+        var floodCount = 0
+        var inkCount = 0
+        for i in 0..<(w * h) where flood[i] != 0 {
+            floodCount += 1
+            if envelope[i] - values[i] > depth, envelope[i] >= groundFloor { inkCount += 1 }
+        }
+        return floodCount > 0 ? Double(inkCount) / Double(floodCount) : 0
+    }
+
+    /// Grey closing by a `(2·radius + 1)²` square: a running maximum, then a running minimum of the same size. The
+    /// window is cut at the frame, which gives the same extremes as replicating the border pixels.
+    private static func greyClosing(_ values: [Float], width w: Int, height h: Int, radius r: Int) -> [Float] {
+        let dilated = runningExtreme(values, width: w, height: h, radius: r, takeMaximum: true)
+        return runningExtreme(dilated, width: w, height: h, radius: r, takeMaximum: false)
+    }
+
+    /// Separable running maximum (or minimum) over a `(2·r + 1)²` square, one monotonic queue per line.
+    private static func runningExtreme(_ values: [Float], width w: Int, height h: Int, radius r: Int, takeMaximum: Bool) -> [Float] {
+        guard r > 0 else { return values }
+        var rows = [Float](repeating: 0, count: w * h)
+        var out = [Float](repeating: 0, count: w * h)
+        var queue = [Int](repeating: 0, count: max(w, h))
+        func line(_ src: UnsafeBufferPointer<Float>, _ dst: UnsafeMutableBufferPointer<Float>, base: Int, step: Int, count n: Int) {
+            var head = 0
+            var tail = 0
+            var next = 0
+            for i in 0..<n {
+                while next <= min(n - 1, i + r) {
+                    let v = src[base + next * step]
+                    while tail > head, takeMaximum ? src[base + queue[tail - 1] * step] <= v : src[base + queue[tail - 1] * step] >= v {
+                        tail -= 1
+                    }
+                    queue[tail] = next
+                    tail += 1
+                    next += 1
+                }
+                while queue[head] < i - r { head += 1 }
+                dst[base + i * step] = src[base + queue[head] * step]
+            }
+        }
+        values.withUnsafeBufferPointer { src in
+            rows.withUnsafeMutableBufferPointer { dst in
+                for y in 0..<h { line(src, dst, base: y * w, step: 1, count: w) }
+            }
+        }
+        rows.withUnsafeBufferPointer { src in
+            out.withUnsafeMutableBufferPointer { dst in
+                for x in 0..<w { line(src, dst, base: x, step: w, count: h) }
+            }
+        }
+        return out
     }
 
     /// Flood fill of `nonPaper == 1` pixels starting from the image border.

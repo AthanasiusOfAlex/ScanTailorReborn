@@ -212,6 +212,77 @@ struct DeskMaskingTests {
         #expect(tinyOutput == tiny)
     }
 
+    /// A flat scan whose paper fills the frame: a dark page-edge strip down the left edge, a dark footer band along the
+    /// bottom (a digitizer's strip and footer), and two dense columns of glyph-sized marks, the first starting right
+    /// at the strip. The 9×9 classifier window puts the type in the "not paper" class, so the flood from the frame
+    /// runs from the strip through every line of the first column (vasquez.1614 and vasquez.1631, FINDINGS C2).
+    static func flatScanWithTextReachingTheFrame() -> GrayscaleBuffer {
+        let w = 760, h = 1000
+        var ideal = [Double](repeating: 236, count: w * h)
+        for (x0, x1) in [(20, 370), (395, 740)] {
+            for y0 in stride(from: 40, to: 940, by: 10) {
+                for (i, gx) in stride(from: x0, through: x1 - 3, by: 5).enumerated() where i % 7 != 6 {
+                    for y in y0..<(y0 + 6) { for x in gx..<(gx + 3) { ideal[y * w + x] = 50 } }
+                }
+            }
+        }
+        for y in 0..<h { for x in 0..<20 { ideal[y * w + x] = 100 } }
+        for y in 970..<h { for x in 0..<w { ideal[y * w + x] = 100 } }
+        var rng = QuadDetectionKernels.SplitMix64(seed: 7)
+        let pixels = ContiguousArray(ideal.map { v in
+            UInt8(min(255.0, max(0.0, (v + 3.0 * Fixtures.unitNoise[Int(rng.next() >> 52)]).rounded())))
+        })
+        return GrayscaleBuffer(width: w, height: h, dpi: 300, pixels: pixels)
+    }
+
+    @Test("Flat scan with dense type flooded from a dark frame strip: full mode is refused and nothing is painted")
+    func textInDeskRefusesFullMode() {
+        let image = Self.flatScanWithTextReachingTheFrame()
+        let (output, result) = PaperRegionMasker.mask(image)
+        #expect(result.mode != .full, "flags: \(result.flags), fraction \(result.maskedFraction)")
+        #expect(result.mode == .skipped)
+        #expect(result.flags == ["skipped:textInDesk"])
+        #expect(result.maskedFraction == 0)
+        let unchanged = output == image   // a Bool, so a failure does not print both bitmaps
+        #expect(unchanged)
+
+        // Without the refusal the same page passes every other guard and loses its text block, so the fixture
+        // reproduces the defect rather than tripping an older guard.
+        let (unguarded, unguardedResult) = PaperRegionMasker.mask(
+            image, configuration: PaperRegionMasker.Configuration(maximumFloodInkFraction: 1.0)
+        )
+        #expect(unguardedResult.mode == .full, "flags: \(unguardedResult.flags)")
+        let painted = unguarded != image
+        #expect(painted)
+    }
+
+    @Test("A desk mask refused for text in the flood is not camera evidence: no camera crop, no strict margins")
+    func textInDeskIsNotCameraEvidence() async throws {
+        let image = Self.flatScanWithTextReachingTheFrame()
+        let accelerator = PortableComputeAccelerator()
+        let enabled = try await Self.pipeline(mask: true).processGrayscalePages([image], writer: NullWriter(), accelerator: accelerator)
+        let disabled = try await Self.pipeline(mask: false).processGrayscalePages([image], writer: NullWriter(), accelerator: accelerator)
+        var record = try #require(enabled.manifest.sourcePageGeometry.first)
+        #expect(record.deskMask?.mode == .skipped)
+        #expect(record.deskMask?.flags == ["skipped:textInDesk"])
+        #expect(record.cameraPaperMask == nil)
+        #expect(!record.looksLikeCameraPhoto)
+        let sameOutput = enabled.outputBitmapsAtOutputDPI == disabled.outputBitmapsAtOutputDPI
+        #expect(sameOutput, "the page must come out as with the desk mask off")
+
+        // The decisive clause: a rejected corner detection well short of the frame (vasquez.1631 scan 6: 0.78)
+        // counts as a camera photo when the masker declined for `noPaper`, but not when it refused text.
+        let quad = DocumentQuad(
+            topLeft: Point2D(x: 0, y: 0), topRight: Point2D(x: 100, y: 0),
+            bottomRight: Point2D(x: 100, y: 100), bottomLeft: Point2D(x: 0, y: 100)
+        )
+        record.rectified = false
+        record.detection = DocumentQuadDetection(outcome: .rejected, quad: quad, confidence: 0, areaFraction: 0.78)
+        #expect(!record.looksLikeCameraPhoto)
+        record.deskMask = .skipped(reason: "noPaper")
+        #expect(record.looksLikeCameraPhoto)
+    }
+
     @Test("Pipeline integration: manifest telemetry, disableDeskMask override, legacy decoding, CLI flag, summary")
     func pipelineIntegrationAndOverrides() async throws {
         let (scene, _) = Fixtures.woodScene()
