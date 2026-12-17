@@ -1518,3 +1518,18 @@ only in the manifest; worktree `.claude/worktrees/agent-ac0dca32bc758b4ed`, run 
 r2 (torrell.2015, keenan.1993); `diag-heads` (vasquez.1614 p6, p9 stand 0.17 in lower since p14, p15 are whole).
 **Then:** cherry-pick both, rings 1 to 3 again as `fix-s6b`, the reviewers on what changed, a review of the
 second diff, the documents, the closure table, RESUME.md.
+
+**After the save (19:00 to 19:46).** All five reviews of `fix-s6a` are in (Opus 5.5 · medium; reports under
+`<lib>/runs/fix/sheets/s6/r1` to `r5`): 47 pages better, 2 with junk (covers in cover to cover), none worse.
+Merged since: `a445cb3` (scan-edge strokes are cut for the clustering: gury.1866 p13, belmans.1979 p17 to p29,
+long.2015 p29, miranda.2014.01 p4, vasquez.1631 p1, p5, p15), `bc0070f` (a lone piece beside the text on a
+camera page needs a partner: torrell.2015 p11, p2), `0fa4c46` (a flat-copy test asserted the defect that C4
+cures; the fast suite had not been rerun after the camera merge and failed from `3d48b14` to here), `4440733`
+(registration: pages that rule N3 refuses do not feed the body line; vasquez.1614 p6, p9 stood 0.17 in low in
+`fix-s6a`, found by r3 and `diag-heads`), `94703d9` ("Pages to check" lists a page that registration moved by
+more than the snap). **Not built, by the arbiter's condition:** the gated column-rule finder for vasquez.1631
+(p9 gets worse by a speck 1 px past the border test; `adhoc/s6/diag-edges/REPORT.md`, cure 1b).
+**Still running at 19:46:** `impl-reviewfix` (A1 to A6). **Then:** merge it, `scripts/test.sh fast`, release
+build, rings 1 to 3 as `fix-s6b` with `/private/tmp/.../scratchpad/rings.sh` (its text is in the ledger's
+session), reviewers on the pages that differ from `fix-s6a`, a review of `2a960c1..HEAD`, the closure table,
+RESUME.md.
