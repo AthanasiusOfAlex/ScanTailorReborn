@@ -269,7 +269,7 @@ struct TextBlockPlacementTests {
         }
         let f = try #require(PageReviewLossTests.third(m))
         #expect(f.lossKinds.isEmpty)
-        #expect(f.reasons == ["box 5.75 in wide, its text block 5.00 in: it reaches 0.75 in beyond the text block at the right, farther than side notes stand"],
+        #expect(f.reasons == ["box 5.75 in wide, its text block 5.00 in: a piece stands 0.75 in beyond the text block at the right, farther than side notes stand"],
                 "\(PageReviewLossTests.text(f))")
     }
 

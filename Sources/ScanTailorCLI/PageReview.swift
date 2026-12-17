@@ -64,9 +64,10 @@ extension ScanTailorCLI {
     /// Pages that most likely need a person's (or an agent's) eye.
     ///
     /// The box reasons: text blocks far wider than the book's typical text block (widths are those of the text
-    /// blocks, so side notes do not make a page wide), boxes whose content without the marginal print reaches beyond
-    /// the text block on a side by more than the book's farther marginalia zone end plus 0.25 in (junk beside the
-    /// text: a gutter shadow, scan-edge ink, a kept blot), boxes far taller than typical, boxes that touch the scan's top
+    /// blocks, so side notes do not make a page wide), boxes holding a retained cluster that is not marginal print,
+    /// lies wholly beside the text block and is level with it, farther out than the book's farther marginalia zone end
+    /// plus 0.25 in (junk beside the text: a gutter shadow, scan-edge ink, a kept blot), or that recurs at the same
+    /// place on at least ``LossGuard/repeatPages`` other pages (a download stamp kept in the box), boxes far taller than typical, boxes that touch the scan's top
     /// edge, boxes larger than the book's page, which got a page of their own (`ownCanvasReason`; nothing is lost, so
     /// no loss kind), and pages whose text the fit moved by 0.1 in or more so that marginal print outside the side
     /// margin stays on the page (`marginalFitShiftPixels`; no loss kind). Headers registration could not use are
@@ -112,14 +113,15 @@ extension ScanTailorCLI {
         }
         // Widths are the text block's (else the box without the marginal print): a page that keeps its side notes
         // is not "wide" for them. Heights are the box's without the marginal print.
-        func textWidth(_ plan: MarginHarmonizer.PageLayoutPlan) -> Int? {
+        func measuredWidth(_ plan: MarginHarmonizer.PageLayoutPlan) -> (width: Int, isTextBlock: Bool)? {
             guard let box = plan.sourceContentBoxWithoutMarginalia else { return nil }
             if let block = plan.textBlockBox, let full = plan.sourceContentBox {
                 let width = min(full.maxX, block.maxX) - max(full.minX, block.minX)
-                if width > 0 { return width }
+                if width > 0 { return (width, true) }
             }
-            return box.width
+            return (box.width, false)
         }
+        func textWidth(_ plan: MarginHarmonizer.PageLayoutPlan) -> Int? { measuredWidth(plan)?.width }
         let typicalWidth = median(ordinary.compactMap { textWidth($0.layoutPlan).map(inches) })
         let typicalHeight = median(ordinary.compactMap { $0.layoutPlan.sourceContentBoxWithoutMarginalia.map { inches($0.height) } })
         // How far the content may reach beyond the text block on a side before it is suspect: the farther end of the
@@ -128,6 +130,11 @@ extension ScanTailorCLI {
         let reachBeyondBlock = zoneFar + reviewBeyondZoneInches
         let bookHasHeaders = (manifest.verticalRegistration?.headerPageCount ?? 0) >= 3
         let stamps = stampBoxes(manifest)
+        // Retained clusters that are not marginal print and recur at the same place on other pages (a download stamp
+        // kept in the box), with the number of other pages.
+        let recurringRetained = otherPages(manifest.pages.flatMap { record in
+            bodyClusters(record.layoutPlan).map { (page: record.outputPageIndex, box: $0) }
+        })
         var maskedFraction: [Int: Double] = [:]
         for geometry in manifest.sourcePageGeometry {
             maskedFraction[geometry.sourcePageIndex] = geometry.deskMask?.maskedFraction ?? 0
@@ -145,19 +152,39 @@ extension ScanTailorCLI {
             if let box = plan.sourceContentBoxWithoutMarginalia, !box.isEmpty, !hasManualBox {
                 let w = inches(textWidth(plan) ?? box.width), h = inches(box.height)
                 if let typicalWidth, w > reviewOversizeRatio * typicalWidth {
-                    reasons.append("box \(f(w)) in wide (typical \(f(typicalWidth)))")
+                    // Say what was measured: the text block when the page has one.
+                    let measured = measuredWidth(plan)?.isTextBlock == true ? "text block" : "box"
+                    reasons.append("\(measured) \(f(w)) in wide (typical \(f(typicalWidth)))")
                     boxProblem = true
                 }
                 if let typicalHeight, h > reviewOversizeRatio * typicalHeight {
                     reasons.append("box \(f(h)) in tall (typical \(f(typicalHeight)))")
                     boxProblem = true
                 }
-                // Junk beside the text (a gutter shadow, scan-edge ink) widens the box, not the text block.
-                if let block = plan.textBlockBox, !reasons.contains(where: { $0.hasPrefix("box ") && $0.contains(" wide ") }) {
-                    let beyond = [("left", block.minX - box.minX), ("right", box.maxX - block.maxX)].max { $0.1 < $1.1 }!
+                // Junk beside the text widens the box, not the text block. Only retained clusters that are not marginal
+                // print and lie wholly beside the block count: one that crosses the block's edge is a line, a rule, a
+                // heading or a table running on from the block. Such a cluster level with the block and farther out
+                // than side notes stand is junk (a gutter shadow, scan-edge ink, a blot); one that recurs at the same
+                // place on other pages is a download stamp. Folios and running heads stand above the block's rows.
+                if let block = plan.textBlockBox, !reasons.contains(where: { $0.contains(" wide (typical ") }) {
+                    let beside = bodyClusters(plan).filter { $0.maxX <= block.minX || $0.minX >= block.maxX }
+                    let recurring = beside.compactMap { c in recurringRetained[c].flatMap { $0 >= LossGuard.repeatPages ? $0 + 1 : nil } }
+                    let level = beside.filter {
+                        (recurringRetained[$0] ?? 0) < LossGuard.repeatPages && $0.minY < block.maxY && $0.maxY > block.minY
+                    }
+                    let left = level.filter { $0.maxX <= block.minX }.map { block.minX - $0.minX }.max() ?? 0
+                    let right = level.filter { $0.minX >= block.maxX }.map { $0.maxX - block.maxX }.max() ?? 0
+                    let beyond = left >= right ? ("left", left) : ("right", right)
+                    var what: [String] = []
+                    if let pages = recurring.max() {
+                        what.append("a mark that recurs on \(pages) pages is drawn beside the text (a download stamp?)")
+                    }
                     if inches(beyond.1) > reachBeyondBlock {
+                        what.append("a piece stands \(f(inches(beyond.1))) in beyond the text block at the \(beyond.0), farther than side notes stand")
+                    }
+                    if !what.isEmpty {
                         reasons.append("box \(f(inches(box.width))) in wide, its text block \(f(inches(block.width))) in: "
-                            + "it reaches \(f(inches(beyond.1))) in beyond the text block at the \(beyond.0), farther than side notes stand")
+                            + what.joined(separator: ", and "))
                         boxProblem = true
                     }
                 }
@@ -238,9 +265,21 @@ extension ScanTailorCLI {
                 boxes.append((record.outputPageIndex, cluster.box))
             }
         }
-        boxes.sort { $0.box.minX < $1.box.minX }
+        return Set(otherPages(boxes).filter { $0.value >= LossGuard.repeatPages }.keys)
+    }
+
+    /// The retained clusters of a plan that are not marginal print.
+    static func bodyClusters(_ plan: MarginHarmonizer.PageLayoutPlan) -> [Rect2I] {
+        let marginal = Set(plan.marginaliaBoxes ?? [])
+        return plan.retainedClusterBoxes.filter { !marginal.contains($0) }
+    }
+
+    /// For each box, the largest number of other pages on which a box lies at the same place (see
+    /// ``atSamePlace(_:_:)``); boxes found on no other page are left out.
+    static func otherPages(_ boxes: [(page: Int, box: Rect2I)]) -> [Rect2I: Int] {
+        let boxes = boxes.sorted { $0.box.minX < $1.box.minX }
         let tolerance = LossGuard.repeatTolerance
-        var stamps: Set<Rect2I> = []
+        var counts: [Rect2I: Int] = [:]
         for i in boxes.indices {
             var others: Set<Int> = []
             // Sorted by left edge, so only neighbours within the tolerance of it can match.
@@ -254,9 +293,9 @@ extension ScanTailorCLI {
                 if boxes[j].page != boxes[i].page, atSamePlace(boxes[i].box, boxes[j].box) { others.insert(boxes[j].page) }
                 j += 1
             }
-            if others.count >= LossGuard.repeatPages { stamps.insert(boxes[i].box) }
+            if !others.isEmpty { counts[boxes[i].box] = max(counts[boxes[i].box] ?? 0, others.count) }
         }
-        return stamps
+        return counts
     }
 
     /// The body's core height for a page side, in pixels: that side's, else the median of the sides; a value

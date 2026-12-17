@@ -384,10 +384,14 @@ struct AdjustmentsTests {
         #expect(ScanTailorCLI.reviewFindings(manifest).isEmpty, "\(ScanTailorCLI.reviewFindings(manifest))")
         #expect(ScanTailorCLI.formatReview([]) == "Pages to check: none")
 
-        // Scan 4's box swallows a gutter shadow: much wider than its neighbours' and up against the top of the scan.
+        // Scan 4's box swallows a gutter shadow, a retained cluster beside its text block: much wider than its
+        // neighbours' and up against the top of the scan.
         var box = try #require(manifest.pages[3].layoutPlan.sourceContentBox)
+        let block = try #require(manifest.pages[3].layoutPlan.textBlockBox)
         box = Rect2I(minX: box.minX - 200, minY: 2, maxX: box.maxX + 200, maxY: box.maxY)
         manifest.pages[3].layoutPlan.sourceContentBox = box
+        manifest.pages[3].layoutPlan.retainedClusterBoxes.append(
+            Rect2I(minX: box.minX, minY: block.minY, maxX: min(box.minX + 60, block.minX), maxY: block.maxY))
         let findings = ScanTailorCLI.reviewFindings(manifest)
         let finding = try #require(findings.first, "\(findings)")
         #expect(findings.count == 1 && finding.page == 4 && finding.scan == "s4")
