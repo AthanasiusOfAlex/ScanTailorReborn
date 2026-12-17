@@ -1807,6 +1807,41 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
 
+        // A cover kept by an edit where covers are dropped (`"keep": true`, any page edit) is drawn whole too
+        // (review A4): its scan is processed again as a cover, with the slices the numbering counted.
+        if configuration.coverHandling.dropsCovers {
+            var keptCovers: [Int] = []
+            for (srcIdx, finding) in coverFindings.sorted(by: { $0.key < $1.key }) where jobs[srcIdx].cover == nil {
+                let kept = numbered.contains { page in
+                    guard page.sourceIndex == srcIdx else { return false }
+                    switch (finding.half, scanResults[srcIdx].slices[page.sliceIndex].side) {
+                    case (.whole, _), (.left, .leftVerso), (.right, .rightRecto): return true
+                    default: return false
+                    }
+                }
+                if kept { keptCovers.append(srcIdx) }
+            }
+            if !keptCovers.isEmpty {
+                let coverJobs = keptCovers.map { srcIdx -> ScanJob in
+                    var job = jobs[srcIdx]
+                    job.cover = coverFindings[srcIdx]?.half
+                    if job.cover == .whole && job.splitX == nil {
+                        job.splitMode = scanResults[srcIdx].slices.count == 1 ? .singlePage : .twoPageSpread
+                    }
+                    if let edits = correctedEdits[srcIdx] { job.edits = edits }
+                    return job
+                }
+                let redone = try await BoundedParallel.map(count: coverJobs.count, jobs: jobCount) { [coverJobs] (i: Int) async throws(PipelineError) -> ScanResult in
+                    try await self.processScan(coverJobs[i], source: source, context: context)
+                }
+                for (k, srcIdx) in keptCovers.enumerated() where redone[k].slices.map(\.side) == scanResults[srcIdx].slices.map(\.side) {
+                    jobs[srcIdx] = coverJobs[k]
+                    scanResults[srcIdx] = redone[k]
+                    correctedEdits[srcIdx] = nil
+                }
+            }
+        }
+
         if !correctedEdits.isEmpty {
             let rerunScans = correctedEdits.keys.sorted()
             let rerunJobs = rerunScans.map { srcIdx -> ScanJob in

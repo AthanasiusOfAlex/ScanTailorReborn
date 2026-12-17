@@ -281,7 +281,7 @@ struct BookScopeTests {
         }
     }
 
-    @Test("A cover with an edit in the adjustments file is kept")
+    @Test("A cover with an edit in the adjustments file is kept, and drawn whole (review A4)")
     func editedCoverStays() async throws {
         let adjustments = try PageAdjustments.parse(Data(#"{"version":1,"pages":{"s1":{"keep":true}}}"#.utf8))
         let pipeline = BookPipelineCoordinator(configuration: .init(
@@ -290,11 +290,15 @@ struct BookScopeTests {
             enablePerspectiveRectification: false, enableDeskMasking: false,
             adjustments: adjustments, stopAfter: .layout
         ))
-        let manifest = try await pipeline
+        let output = try await pipeline
             .processGrayscalePages(Self.book(), writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil)
-            .manifest
+        let manifest = output.manifest
         #expect(manifest.pages.first?.sourcePageIndex == 0)
         #expect(manifest.prunedPages.map(\.sourcePageIndex) == [7])
+        // A cover kept by an edit is drawn whole too (review A4).
+        let bitmap = output.cleanedBitmapsAtProcessingDPI[0]
+        #expect(manifest.pages[0].layoutPlan.sourceContentBox == Rect2I(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
+        #expect(manifest.pages[0].dimension?.dimensionClass == .outlier)
     }
 
     // MARK: - A kept cover is drawn whole
