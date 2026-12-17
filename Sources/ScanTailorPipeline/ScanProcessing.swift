@@ -60,12 +60,24 @@ struct ScanJob: Sendable {
     let splitX: AdjustmentLength?
     /// The pixel-changing edits for each half the scan may produce.
     var edits: [PageSide: HeavyPageEdits]
+    /// The part of the scan that is a cover to be drawn whole (``BookEnds/covers(grounds:sizes:firstScan:lastScan:tolerance:)``,
+    /// when covers are kept): the scan is neither rectified nor desk-masked, and that page is not cut to a content box.
+    var cover: BookEnds.CoverPart? = nil
 
     func edits(for side: PageSide) -> HeavyPageEdits { edits[side] ?? HeavyPageEdits(nil) }
+
+    /// Whether the page on `side` of this scan is the cover to draw whole.
+    func drawsWhole(_ side: PageSide) -> Bool {
+        switch (cover, side) {
+        case (.whole?, _), (.left?, .leftVerso), (.right?, .rightRecto): return true
+        default: return false
+        }
+    }
 
     /// Everything scan-level that the result depends on, for the cache key.
     var cacheDescription: String {
         var parts = ["scan=\(index)", "split=\(splitMode)", "splitX=\(splitX?.description ?? "-")"]
+        if let cover { parts.append("cover=\(cover.rawValue)") }
         if let prior = priorGeometry, let override = prior.manualOverride {
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
@@ -122,10 +134,13 @@ struct SliceOutcome: Sendable, Codable {
     let inkDensity: Double
     /// Whether the blank check found the page empty (`nil` when it was not checked: enough ink, or pruning off).
     let isBlank: Bool?
+    /// Whether the page is a cover drawn whole: not deskewed, and its content box is the whole bitmap.
+    var drawnWhole: Bool = false
 
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
+        case drawnWhole
     }
 
     init(
@@ -170,6 +185,7 @@ struct SliceOutcome: Sendable, Codable {
         detection = try c.decode(ContentBoxDetector.DetectionResult.self, forKey: .detection)
         inkDensity = try c.decode(Double.self, forKey: .inkDensity)
         isBlank = try c.decodeIfPresent(Bool.self, forKey: .isBlank)
+        drawnWhole = try c.decodeIfPresent(Bool.self, forKey: .drawnWhole) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -188,6 +204,7 @@ struct SliceOutcome: Sendable, Codable {
         try c.encode(detection, forKey: .detection)
         try c.encode(inkDensity, forKey: .inkDensity)
         try c.encodeIfPresent(isBlank, forKey: .isBlank)
+        try c.encode(drawnWhole, forKey: .drawnWhole)
     }
 }
 
@@ -302,12 +319,31 @@ extension BookPipelineCoordinator {
         // The ground of the scan as it came, for the cover test after pass 1.
         let ground = clock.measure("pass1.ground") { SheetGround.measure(unrectified) }
 
-        // 0a. Document quadrangle detection & perspective rectification (desk excision).
-        let (rectified, rectificationRecord) = clock.measure("pass1.rectify") {
-            rectifySourcePage(unrectified, sourcePageIndex: job.index, priorRecord: job.priorGeometry, targetPageSize: context.effectivePageSize)
+        var rawScan: GrayscaleBuffer
+        var geometry: SourcePageGeometryRecord
+        let rectified: GrayscaleBuffer
+        if job.cover != nil {
+            // A cover drawn whole: the scan as it came. The paper-quad, desk and camera steps would take its dark or
+            // printed ground for desk and cut it to fragments (finding C5).
+            rectified = unrectified
+            rawScan = unrectified
+            geometry = SourcePageGeometryRecord(
+                sourcePageIndex: job.index,
+                rasterSize: Size2I(width: unrectified.width, height: unrectified.height),
+                detection: nil,
+                rectified: false,
+                plan: nil
+            )
+            geometry.manualOverride = job.priorGeometry?.manualOverride
+        } else {
+            // 0a. Document quadrangle detection & perspective rectification (desk excision).
+            let rectification = clock.measure("pass1.rectify") {
+                rectifySourcePage(unrectified, sourcePageIndex: job.index, priorRecord: job.priorGeometry, targetPageSize: context.effectivePageSize)
+            }
+            rectified = rectification.0
+            // 0b. Residual desk/background masking.
+            (rawScan, geometry) = clock.measure("pass1.deskMask") { maskDeskOfSourcePage(rectified, record: rectification.1) }
         }
-        // 0b. Residual desk/background masking.
-        var (rawScan, geometry) = clock.measure("pass1.deskMask") { maskDeskOfSourcePage(rectified, record: rectificationRecord) }
         geometry.descreen = loaded.descreen
         // 0b'. A camera photo: crop to the paper outline, traced on the photo before masking painted the desk over.
         let cameraOutline = geometry.looksLikeCameraPhoto
@@ -356,6 +392,7 @@ extension BookPipelineCoordinator {
                 side: slice.side,
                 edits: job.edits(for: slice.side),
                 geometry: geometry,
+                drawWhole: job.drawsWhole(slice.side),
                 context: context,
                 clock: &clock
             )
@@ -371,10 +408,14 @@ extension BookPipelineCoordinator {
         side: PageSide,
         edits: HeavyPageEdits,
         geometry: SourcePageGeometryRecord,
+        drawWhole: Bool = false,
         context: Pass1Context,
         clock: inout StageClock
     ) async throws(PipelineError) -> SliceOutcome {
         let accelerator = context.accelerator
+        if drawWhole {
+            return clock.measure("pass1.cover") { wholeCover(buffer, side: side, edits: edits, context: context) }
+        }
 
         // 1a. Multi-scale deskew.
         let skewEstimate = clock.measure("pass1.deskew") { SkewEstimator.estimateSkew(in: buffer) }
@@ -509,5 +550,46 @@ extension BookPipelineCoordinator {
             inkDensity: inkDensity,
             isBlank: isBlank
         )
+    }
+
+    /// A cover drawn whole: thresholded and despeckled, but not deskewed (unless a skew edit says so), not dewarped,
+    /// not cleaned of dark borders (a band of its ground can touch the edge), and its content box is the whole page.
+    private func wholeCover(_ buffer: GrayscaleBuffer, side: PageSide, edits: HeavyPageEdits, context: Pass1Context) -> SliceOutcome {
+        let accelerator = context.accelerator
+        let skewEstimate = SkewEstimate(angleDegrees: 0, confidence: 1, retainedComponentCount: 0, retainedPixelCount: 0)
+        let skew = edits.skewDegrees ?? 0
+        let gray = skew == 0 ? buffer : SkewEstimator.deskew(buffer, by: skew, accelerator: accelerator)
+        let binary = context.binarizer.binarize(
+            gray, accelerator: accelerator, supersampling: edits.supersampling(processingDPI: configuration.processingDPI))
+        var cleanerConfiguration = context.cleaner.configuration
+        cleanerConfiguration.removeBorders = false
+        let (cleaned, _) = BorderAndSpeckleCleaner(configuration: cleanerConfiguration).clean(binary, fallback: nil)
+        let whole = Rect2I(x: 0, y: 0, width: cleaned.width, height: cleaned.height)
+        let ink = cleaned.countBlackPixels()
+        let detection = ContentBoxDetector.DetectionResult(
+            contentBox: whole,
+            mainBodyBox: whole,
+            retainedClusters: [ContentBoxDetector.Cluster(exactBounds: whole, foregroundPixels: max(1, ink))],
+            rejectedClusters: [],
+            confidence: 1.0
+        )
+        var outcome = SliceOutcome(
+            side: side,
+            edits: edits,
+            skewEstimate: skewEstimate,
+            appliedSkewDegrees: skew,
+            dewarpApplied: false,
+            dewarpVerticalSagPixels: 0,
+            dewarpCoveredSagPixels: 0,
+            dewarpResidualRMSPixels: 0,
+            tracedLines: [],
+            cleaned: cleaned,
+            borderFallback: nil,
+            detection: detection,
+            inkDensity: Double(ink) / Double(max(1, cleaned.width * cleaned.height)),
+            isBlank: false
+        )
+        outcome.drawnWhole = true
+        return outcome
     }
 }

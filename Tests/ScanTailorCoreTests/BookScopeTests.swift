@@ -243,4 +243,46 @@ struct BookScopeTests {
         #expect(manifest.pages.first?.sourcePageIndex == 0)
         #expect(manifest.prunedPages.map(\.sourcePageIndex) == [7])
     }
+
+    // MARK: - A kept cover is drawn whole
+
+    @Test("A kept cover is drawn whole: its box is the whole page, it is not deskewed, and it is an outlier")
+    func keptCoverDrawnWhole() async throws {
+        let output = try await Self.pipeline(.keep)
+            .processGrayscalePages(Self.book(), writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil)
+        let manifest = output.manifest
+        for k in [0, 7] {
+            let page = manifest.pages[k]
+            let bitmap = output.cleanedBitmapsAtProcessingDPI[k]
+            #expect(page.layoutPlan.sourceContentBox == Rect2I(x: 0, y: 0, width: bitmap.width, height: bitmap.height))
+            #expect(page.skewAngleDegrees == 0)
+            #expect(page.dimension?.dimensionClass == .outlier)
+        }
+        // The pages of text between them are laid out as before.
+        #expect(manifest.pages[1].dimension?.dimensionClass == .canonical)
+        #expect(manifest.pages[1].layoutPlan.sourceContentBox != Rect2I(x: 0, y: 0, width: 600, height: 750))
+    }
+
+    @Test("A cover edit in the adjustments file still wins over the whole page")
+    func coverEditWins() async throws {
+        let adjustments = try PageAdjustments.parse(Data(#"{"version":1,"pages":{"s1":{"contentBox":{"rect":["0.1in","0.1in","1in","1in"]}}}}"#.utf8))
+        let pipeline = BookPipelineCoordinator(configuration: .init(
+            processingDPI: 300, outputDPI: 150, splitMode: .automatic, coverHandling: .keep,
+            enableDewarp: false, enableAutomaticFontScaleCalibration: false,
+            enablePerspectiveRectification: false, enableDeskMasking: false,
+            adjustments: adjustments, stopAfter: .layout
+        ))
+        let manifest = try await pipeline
+            .processGrayscalePages(Self.book(), writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil)
+            .manifest
+        #expect(manifest.pages[0].layoutPlan.sourceContentBox == Rect2I(x: 30, y: 30, width: 270, height: 270))
+    }
+
+    @Test("Whether a scan is drawn whole is part of its cache key")
+    func coverInCacheKey() {
+        var job = ScanJob(index: 0, priorGeometry: nil, splitMode: .automatic, splitX: nil, edits: [:])
+        let plain = job.cacheDescription
+        job.cover = .whole
+        #expect(job.cacheDescription != plain)
+    }
 }

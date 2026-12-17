@@ -1260,7 +1260,7 @@ public struct ScanTailorCLI {
       --cover-handling <mode>      auto (default; strip is another name): drop JSTOR/Project MUSE/Google Books/
                                    Internet Archive cover sheets and covers (a first or last scan that is not a paper
                                    page, or odd-sized with a dark area); sheets: drop only the library sheets;
-                                   keep: drop none
+                                   keep: drop none. A cover that is kept is drawn whole
       --no-dewarp                  Disable 3D cubic-sheet curvature dewarping
       --no-perspective             Disable document-quad detection and perspective rectification (alias --no-quad)
       --no-desk-mask               Disable residual desk/background masking before binarization

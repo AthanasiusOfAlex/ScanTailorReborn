@@ -1172,6 +1172,8 @@ public struct BookPipelineCoordinator: Sendable {
         let manualOverride: PageManualOverride?
         let borderFallback: MacroBorderResult?
         let textBlockScale: Size2D?
+        /// A cover drawn whole: an outlier whose box is the whole page.
+        var drawnWhole = false
     }
 
     /// Runs the complete 3-pass pipeline directly on an array of source `GrayscaleBuffer` scans
@@ -1634,6 +1636,24 @@ public struct BookPipelineCoordinator: Sendable {
             lastScan: scanNumbers.lastIndex(of: sourceScanCount),
             tolerance: configuration.dimensionConsensusConfiguration.toleranceFraction
         )
+        // A cover that stays is drawn whole: its scan is processed again without the paper-quad, desk and camera
+        // steps, and the cover page is not cut to a content box (finding C5).
+        if !configuration.coverHandling.dropsCovers && !coverFindings.isEmpty {
+            let coverScans = coverFindings.keys.sorted()
+            let coverJobs = coverScans.map { srcIdx -> ScanJob in
+                var job = jobs[srcIdx]
+                job.cover = coverFindings[srcIdx]?.half
+                if job.cover == .whole && resolver.scanAdjustment(forScanAt: srcIdx)?.split == nil && job.splitMode == .automatic {
+                    job.splitMode = .singlePage   // a whole cover is not a spread
+                }
+                jobs[srcIdx] = job
+                return job
+            }
+            let redone = try await BoundedParallel.map(count: coverJobs.count, jobs: jobCount) { [coverJobs] (i: Int) async throws(PipelineError) -> ScanResult in
+                try await self.processScan(coverJobs[i], source: source, context: context)
+            }
+            for (srcIdx, result) in zip(coverScans, redone) { scanResults[srcIdx] = result }
+        }
         if configuration.coverHandling.dropsSheets, let ocrEngine {
             let ocr = CachedOCR(engine: ocrEngine, cache: cache)
             for srcIdx in BookEnds.coverSheetCandidates(scanCount: scanResults.count) {
@@ -1828,7 +1848,9 @@ public struct BookPipelineCoordinator: Sendable {
             return textBlockScales[k].map { TextBlockScaleNormalizer.scaled(automaticDetections[k], by: $0, within: size) }
                 ?? automaticDetections[k]
         }
-        let learnablePages = Self.marginaliaModelPages(numbered.map(\.manualOverride))
+        let learnablePages = Self.marginaliaModelPages(numbered.map(\.manualOverride)).filter { k in
+            !scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex].drawnWhole
+        }
         let marginaliaModel = ContentBoxDetector.learnMarginalia(
             from: learnablePages.map { finalDetections[$0] }, dpi: configuration.processingDPI
         )
@@ -1896,7 +1918,8 @@ public struct BookPipelineCoordinator: Sendable {
                     detection: detection,
                     manualOverride: manualOverride,
                     borderFallback: slice.borderFallback,
-                    textBlockScale: textBlockScale
+                    textBlockScale: textBlockScale,
+                    drawnWhole: slice.drawnWhole
                 )
             )
         }
@@ -1956,7 +1979,7 @@ public struct BookPipelineCoordinator: Sendable {
                 pageSize: Size2I(width: p.cleanedBitmap.width, height: p.cleanedBitmap.height),
                 contentBox: p.manualOverride?.overrideContentBox ?? p.detection.contentBoxWithoutMarginalia,
                 bodyLinePitch: idx < lineProfiles.count ? lineProfiles[idx].bodyLinePitch : nil,
-                forcedClass: p.manualOverride?.dimensionClass
+                forcedClass: p.manualOverride?.dimensionClass ?? (p.drawnWhole ? .outlier : nil)
             )
         }
         // The exact outlier list is the plain page numbers plus any scan references (`s45L`), resolved now that
