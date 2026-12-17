@@ -36,6 +36,12 @@ struct PageReviewRegistrationTests {
         #expect(PageReviewLossTests.findings(Self.book(snap: 77, PageVerticalRegistration(method: .bodyBaseline, shiftPixels: 2))).isEmpty)
     }
 
+    @Test("A page whose anchor was forced, or a clamped page, gets no move line (review B P7)")
+    func forcedOrClamped() {
+        #expect(Self.moved(Self.book(snap: 77, PageVerticalRegistration(method: .header, shiftPixels: 120, flags: ["override:anchor"]))).isEmpty)
+        #expect(Self.moved(Self.book(snap: 77, PageVerticalRegistration(method: .header, shiftPixels: 120, flags: ["registration:clamped"]))).isEmpty)
+    }
+
     @Test("Where rule V did not apply (no snap) the limit is 0.1 in")
     func withoutRuleV() {
         #expect(Self.moved(Self.book(snap: nil, PageVerticalRegistration(method: .bodyBaseline, shiftPixels: 60))).isEmpty)

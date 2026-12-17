@@ -235,7 +235,10 @@ extension ScanTailorCLI {
             }
             // A registered page moved by more than the placement snap (rule V's; 0.1 in, as for the fit shift, where rule V
             // did not apply): the page's anchor or the book's line may be wrong, so its head may stand off its neighbours'.
-            if let registration = record.registration, registration.method == .header || registration.method == .bodyBaseline {
+            // Not on a page whose anchor the adjustments file forced (the user chose it), nor on a clamped page, which
+            // has its own line (review B P7).
+            if let registration = record.registration, registration.method == .header || registration.method == .bodyBaseline,
+               !registration.flags.contains("override:anchor"), !registration.flags.contains("registration:clamped") {
                 let snap = manifest.placementSnapPixels ?? Int((reviewFitShiftInches * dpi).rounded())
                 if abs(registration.shiftPixels) > snap {
                     reasons.append("registration moved the page \(f(inches(abs(registration.shiftPixels)))) in "
