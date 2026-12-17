@@ -268,7 +268,7 @@ extension BookPipelineCoordinator {
         var hasher = KeyHasher()
         for part in [
             "dpi=\(c.processingDPI);out=\(c.outputDPI);gutter=\(c.gutterTrimWidth)",
-            "blank=\(c.blankPageInkDensityThreshold);blankCheck=glyphLines",
+            "blank=\(c.blankPageInkDensityThreshold);blankCheck=glyphLines+marks",
             "dewarp=\(c.enableDewarp);sag=\(c.minDewarpSagPixelsAt600DPI);heldBeyondLines=1",
             String(reflecting: c.binarizerConfiguration),
             String(reflecting: c.cleanerConfiguration),
@@ -527,9 +527,11 @@ extension BookPipelineCoordinator {
         var isBlank: Bool? = nil
         var blankEvidence: BlankEvidence? = nil
         if inkDensity < configuration.blankPageInkDensityThreshold {
-            let noContent = detection.contentBox == nil || detection.retainedClusters.isEmpty
             // A line of glyph-sized pieces, or a picture, is print whatever OCR reads (finding C6: a faint line that
-            // Vision did not read). Without either, the page is blank unless OCR reads a word on it.
+            // Vision did not read). Without either, the page is blank unless OCR reads a word on it; without OCR (or
+            // when it fails) only a page that holds nothing but specks and streaks is blank. A blank page with
+            // glyphs in a row or a mark on it is possibly printed (``BlankEvidence/possiblyPrinted``): drawn as found
+            // where it is kept, listed where it is left out.
             let evidence = clock.measure("pass1.blankCheck") { BlankEvidence.measure(finalCleaned, dpi: configuration.processingDPI) }
             blankEvidence = evidence
             if evidence.hasLine || evidence.hasPicture {
@@ -549,11 +551,11 @@ extension BookPipelineCoordinator {
                     // specks or punctuation noise (e.g. "2%" at 0.5) cannot keep an empty flatbed or cover slice.
                     isBlank = !observations.contains { $0.confidence >= 0.60 && $0.text.contains { $0.isLetter } }
                 } catch {
-                    isBlank = noContent
+                    isBlank = evidence.holdsOnlySpecksAndStreaks
                 }
                 clock.add("pass1.blankCheck", ContinuousClock.now - start)
             } else {
-                isBlank = true
+                isBlank = evidence.holdsOnlySpecksAndStreaks
             }
         }
 

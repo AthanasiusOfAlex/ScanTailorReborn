@@ -1,12 +1,14 @@
 import ScanTailorContracts
 
-/// What a low-ink page holds that may be print (finding C6): glyph-sized pieces of ink standing in a row, and
-/// pictures. OCR can miss a faint or small line (SLE.2 scan 16, read by Tesseract and not by Vision), so a page with
-/// a line of glyphs is never blank, whatever OCR reads.
+/// What a low-ink page holds that may be print (finding C6): glyph-sized pieces of ink standing in a row, pictures,
+/// and marks (anything larger than a speck that is not a streak). OCR can miss a faint or small line (SLE.2 scan 16,
+/// read by Tesseract and not by Vision), so a page with a line of glyphs is never blank, whatever OCR reads.
 ///
 /// Calibrated on every page under 1.2 % ink of the 26 samples (35 pages): every page with print has a row of at
 /// least 7 glyphs (a faint title page 9, "This page intentionally left blank" 30); every blank page at most 2 (dust,
-/// the specks of a scanner streak, leaf edges at the slice's edge). No blank page has a picture.
+/// the specks of a scanner streak, leaf edges at the slice's edge). No blank page has a picture or a mark: the
+/// largest piece on a blank page that is not a streak is 0.072 in long (a blot on a scanner streak, belmans.1979 s1L),
+/// and every streak there is at least 3.7 times longer than wide and at most 0.030 in wide.
 public struct BlankEvidence: Sendable, Equatable, Codable {
     /// Glyph-sized components on the page, away from its edges.
     public var glyphCount: Int
@@ -15,24 +17,70 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     /// Compact components at least 0.2 in on each side, away from the edges, with at least 0.04 in of ink across their
     /// longer side (an ornament, a figure, a large letter; not a slanted streak).
     public var pictureCount: Int
+    /// Marks: components away from the edges at least ``markMinimumInches`` long that are not streaks (a number, a
+    /// glyph of a title, a figure in outline, a blot). `0` in records written before marks were counted.
+    public var markCount: Int
+    /// The bounding box of the largest mark, in the page's pixels (`nil` without marks).
+    public var largestMark: Rect2I?
 
-    public init(glyphCount: Int, longestLine: Int, pictureCount: Int) {
+    public init(glyphCount: Int, longestLine: Int, pictureCount: Int, markCount: Int = 0, largestMark: Rect2I? = nil) {
         self.glyphCount = glyphCount
         self.longestLine = longestLine
         self.pictureCount = pictureCount
+        self.markCount = markCount
+        self.largestMark = largestMark
+    }
+
+    private enum CodingKeys: String, CodingKey { case glyphCount, longestLine, pictureCount, markCount, largestMark }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        glyphCount = try c.decode(Int.self, forKey: .glyphCount)
+        longestLine = try c.decode(Int.self, forKey: .longestLine)
+        pictureCount = try c.decode(Int.self, forKey: .pictureCount)
+        markCount = try c.decodeIfPresent(Int.self, forKey: .markCount) ?? 0
+        largestMark = try c.decodeIfPresent(Rect2I.self, forKey: .largestMark)
     }
 
     /// Glyphs in a row that make a line of print.
     public static let lineGlyphs = 5
     /// Glyphs in a row, short of a line, that may be a word of print.
     public static let possibleGlyphs = 3
+    /// A mark is at least this long (its bounding box's longer side, in inches): the digits of an 8 pt folio. Shorter
+    /// pieces are specks.
+    public static let markMinimumInches = 0.08
+    /// A streak is one straight stroke: its ink is at least this many times longer than wide (the extents of its
+    /// pixels along their principal axes)...
+    public static let streakElongation = 3.0
+    /// ...and at most this wide, in inches. A scanner streak, leaf edges, a hair or a fibre, a rule; also a lone
+    /// sans-serif "l", "I" or "1", which cannot be told from a piece of a streak by its shape.
+    public static let streakMaximumWidthInches = 0.04
 
     /// The page holds a line of print.
     public var hasLine: Bool { longestLine >= Self.lineGlyphs }
     /// The page holds a picture.
     public var hasPicture: Bool { pictureCount > 0 }
-    /// No line, but glyphs in a row: a short word may be print.
-    public var possiblyPrinted: Bool { !hasLine && longestLine >= Self.possibleGlyphs }
+    /// No line and no picture, but more than specks and streaks: glyphs in a row (a short word), or a mark (a lone
+    /// number, a figure in outline). Such a page may be print.
+    public var possiblyPrinted: Bool {
+        !hasLine && !hasPicture && (longestLine >= Self.possibleGlyphs || markCount > 0)
+    }
+    /// The page holds nothing but specks and streaks: it can be blank without OCR's word.
+    public var holdsOnlySpecksAndStreaks: Bool { !hasLine && !hasPicture && !possiblyPrinted }
+
+    /// What makes the page possibly printed, in words, for the reports (`nil` when it is not).
+    /// For example "3 glyph-sized pieces stand in a row" or "1 mark larger than a speck and not a streak (0.10 x 0.12 in)".
+    public func possiblePrint(dpi: Int) -> String? {
+        guard possiblyPrinted else { return nil }
+        var parts: [String] = []
+        if longestLine >= Self.possibleGlyphs { parts.append("\(longestLine) glyph-sized pieces stand in a row") }
+        if markCount > 0 {
+            let d = Double(max(1, dpi))
+            let size = largestMark.map { String(format: " (%@%.2f x %.2f in)", markCount > 1 ? "largest " : "", Double($0.width) / d, Double($0.height) / d) } ?? ""
+            parts.append("\(markCount) mark\(markCount == 1 ? "" : "s") larger than a speck and not a streak\(size)")
+        }
+        return parts.joined(separator: ", and ")
+    }
 
     /// Measures `bitmap` at `dpi`.
     ///
@@ -41,6 +89,13 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     /// chained from left to right, each starting within 1.5 times the taller one's height of the row's right end,
     /// overlapping it by half the smaller height, at most three times taller or shorter; the median width over
     /// height of its glyphs is at least 0.3 (a stack of leaf edges is not a row).
+    ///
+    /// A mark: a component of at least 40 px (at 600 DPI), not within 0.1 in of the slice's edge, whose bounding box is
+    /// at least ``markMinimumInches`` long, and that is not a streak. The extents of a component along the principal
+    /// axes of its pixels are `sqrt(12 λ) + 1` px for the two eigenvalues `λ` of their covariance (the length and width
+    /// of a bar); a streak has a length at least ``streakElongation`` times its width and a width of at most
+    /// ``streakMaximumWidthInches``, slanted or not. A figure in outline, a curve that closes, a digit other than a
+    /// plain "1" or a blot spreads in both directions and is a mark.
     public static func measure(_ bitmap: borrowing BinaryBitmap, dpi: Int) -> BlankEvidence {
         let d = Double(max(1, dpi))
         let scale = d / 600.0
@@ -48,7 +103,10 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
         let width = bitmap.width, height = bitmap.height
         var glyphs: [Rect2I] = []
         var pictures = 0
-        for c in ConnectedComponentAnalyzer.extractComponents(from: bitmap, connectivity: .eight) {
+        var marks = 0
+        var largestMark: Rect2I? = nil
+        for item in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: bitmap, connectivity: .eight) {
+            let c = item.component
             let b = c.boundingBox
             guard b.minX >= edge, b.minY >= edge, b.maxX <= width - edge, b.maxY <= height - edge else { continue }
             let w = Double(b.width), h = Double(b.height)
@@ -61,8 +119,35 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
                Double(c.pixelCount) >= 0.04 * d * max(w, h) {   // a slanted streak is too thin
                 pictures += 1
             }
+            if max(w, h) >= markMinimumInches * d, Double(c.pixelCount) >= 40 * scale * scale, !isStreak(item.mask, dpi: d) {
+                marks += 1
+                if largestMark.map({ $0.area < b.area }) ?? true { largestMark = b }
+            }
         }
-        return BlankEvidence(glyphCount: glyphs.count, longestLine: longestRow(glyphs), pictureCount: pictures)
+        return BlankEvidence(
+            glyphCount: glyphs.count, longestLine: longestRow(glyphs), pictureCount: pictures,
+            markCount: marks, largestMark: largestMark
+        )
+    }
+
+    /// Whether the ink of `mask` (one component) is one straight stroke: see ``measure(_:dpi:)``.
+    static func isStreak(_ mask: borrowing BinaryBitmap, dpi: Double) -> Bool {
+        var n = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, syy = 0.0, sxy = 0.0
+        for y in 0..<mask.height {
+            for x in 0..<mask.width where mask[x, y] {
+                let fx = Double(x), fy = Double(y)
+                n += 1; sx += fx; sy += fy; sxx += fx * fx; syy += fy * fy; sxy += fx * fy
+            }
+        }
+        guard n > 1 else { return true }
+        let vx = sxx / n - (sx / n) * (sx / n)
+        let vy = syy / n - (sy / n) * (sy / n)
+        let cxy = sxy / n - (sx / n) * (sy / n)
+        let mean = (vx + vy) / 2
+        let spread = ((vx - vy) * (vx - vy) / 4 + cxy * cxy).squareRoot()
+        let length = (12 * max(0, mean + spread)).squareRoot() + 1
+        let widthAcross = (12 * max(0, mean - spread)).squareRoot() + 1
+        return length >= streakElongation * widthAcross && widthAcross <= streakMaximumWidthInches * dpi
     }
 
     /// The number of glyphs in the longest row.

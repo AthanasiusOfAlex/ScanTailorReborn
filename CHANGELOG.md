@@ -237,6 +237,7 @@ Phases 4–7 took the pipeline from flatbed scans to smartphone photographs of b
   - Smoothing and 1200 DPI thresholding work on the threshold margin.
 
   On a 300 DPI 1-bit test page with 6.89 sq in of ink, 1.0.1 wrote 8.24 sq in and ScanTailor Advanced 7.06; this version writes 7.14. **Pages therefore look lighter than in 1.0.1**, at every setting.
+- **Fixed: a kept low-ink page with a lone number or a figure was drawn blank without a warning** (review of the unreleased changes, A1). A blank page is laid out blank, or left out silently, only when it holds nothing but specks and streaks. A mark (a piece of ink at least 0.08 in long that is not one straight stroke: a number such as "12", a figure in outline, a blot) makes it possibly printed, as a short row of glyphs does: kept, it is drawn as found and listed in "Pages to check", and the loss guard judges its clusters; left out at an end, it is listed. With `--no-ocr` a page is blank only when it holds nothing but specks and streaks, and the reason of a blank page left out no longer speaks of OCR words. No blank page of the 26 samples holds a mark.
 - Cached scans from earlier versions are not reused.
 - Skill: new section on smoothing, resolution and dither; `disableDescreen` and `binarizeDPI` added to the adjustments keys.
 

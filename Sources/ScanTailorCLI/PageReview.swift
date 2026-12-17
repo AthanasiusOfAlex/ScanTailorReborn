@@ -245,15 +245,16 @@ extension ScanTailorCLI {
                 ))
             }
         }
-        // Blank pages left out with glyph-sized pieces in a row on them, short of a line (finding C6). They have no
-        // output page: `page` is 0 and the entry names the scan.
+        // Blank pages left out with more than specks and streaks on them: glyph-sized pieces in a row short of a line,
+        // or a mark (finding C6). They have no output page: `page` is 0 and the entry names the scan.
         for pruned in manifest.prunedPages where pruned.possiblyPrinted == true {
             let number = manifest.sourceScanNumbers.indices.contains(pruned.sourcePageIndex)
                 ? manifest.sourceScanNumbers[pruned.sourcePageIndex] : pruned.sourcePageIndex + 1
             let scan = "s\(number)" + (pruned.splitSide == .leftVerso ? "L" : pruned.splitSide == .rightRecto ? "R" : "")
+            let what = pruned.blankEvidence?.possiblePrint(dpi: manifest.processingDPI) ?? "glyph-sized pieces stand in a row"
             findings.append(PageReviewFinding(
                 page: 0, scan: scan,
-                reasons: ["left out as a blank page, but glyph-sized pieces stand in a row on it: possibly printed; look at the scan"],
+                reasons: ["left out as a blank page, but \(what) on it: possibly printed; look at the scan"],
                 suggestion: "\"\(scan)\": { \"keep\": true }  (keeps the page in the book)",
                 lossKinds: ["blank"]
             ))
@@ -438,13 +439,14 @@ extension ScanTailorCLI {
             loss.reasons.append("the desk mask removed \(Int((maskedFraction * 100).rounded())) % of the scan: print may have been masked with the desk")
         }
         let c = bodyCoreHeight(manifest, side: plan.side)
-        // A page laid out blank by the blank check had no line of glyphs and no picture: what it held (dust, a streak,
-        // leaf edges) is not counted as print. Glyphs in a row short of a line are reported, and the page is drawn.
-        let checkedBlank = record.blankEvidence != nil
-        if let evidence = record.blankEvidence, evidence.possiblyPrinted {
+        // A page laid out blank by the blank check held nothing but specks and streaks (dust, a scanner streak, leaf
+        // edges): what it held is not counted as print. A possibly printed page (glyphs in a row short of a line, a
+        // mark) is reported and drawn as found, and its clusters are judged like any page's.
+        let possiblyPrinted = record.blankEvidence?.possiblyPrinted == true
+        let checkedBlank = record.blankEvidence != nil && !possiblyPrinted
+        if let what = record.blankEvidence?.possiblePrint(dpi: manifest.processingDPI) {
             loss.kinds.append("blank")
-            loss.reasons.append("no line of print was found on the page, but \(evidence.longestLine) glyph-sized pieces stand in a row: "
-                + "possibly printed, so it is drawn as found")
+            loss.reasons.append("no line of print was found on the page, but \(what): possibly printed, so it is drawn as found")
         }
         guard let box = plan.sourceContentBox, box.width > 0, box.height > 0 else {
             let ink = (plan.rejectedClusters ?? []).filter {

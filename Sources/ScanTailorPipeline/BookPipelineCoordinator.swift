@@ -283,9 +283,12 @@ public struct PrunedPageRecord: Sendable, Equatable, Codable {
     public var reason: String
     /// Why, in a word: `leadingBlank`, `trailingBlank`, `coverSheet`, `cover` or `adjustment` (`nil` in older manifests).
     public var kind: String?
-    /// A blank page left out with glyph-sized pieces in a row on it, short of a line (``BlankEvidence/possiblyPrinted``):
-    /// listed in "Pages to check". `nil` for other pages and in older manifests.
+    /// A blank page left out with more than specks and streaks on it (glyph-sized pieces in a row short of a line, or
+    /// a mark: ``BlankEvidence/possiblyPrinted``): listed in "Pages to check". `nil` for other pages and in older
+    /// manifests.
     public var possiblyPrinted: Bool?
+    /// What the blank check found on a blank page left out (`nil` for other pages and in older manifests).
+    public var blankEvidence: BlankEvidence?
 
     public init(
         sourcePageIndex: Int,
@@ -293,7 +296,8 @@ public struct PrunedPageRecord: Sendable, Equatable, Codable {
         inkDensity: Double,
         reason: String,
         kind: String? = nil,
-        possiblyPrinted: Bool? = nil
+        possiblyPrinted: Bool? = nil,
+        blankEvidence: BlankEvidence? = nil
     ) {
         self.sourcePageIndex = sourcePageIndex
         self.splitSide = splitSide
@@ -301,9 +305,10 @@ public struct PrunedPageRecord: Sendable, Equatable, Codable {
         self.reason = reason
         self.kind = kind
         self.possiblyPrinted = possiblyPrinted
+        self.blankEvidence = blankEvidence
     }
 
-    private enum CodingKeys: String, CodingKey { case sourcePageIndex, splitSide, inkDensity, reason, kind, possiblyPrinted }
+    private enum CodingKeys: String, CodingKey { case sourcePageIndex, splitSide, inkDensity, reason, kind, possiblyPrinted, blankEvidence }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -313,6 +318,7 @@ public struct PrunedPageRecord: Sendable, Equatable, Codable {
         reason = try c.decode(String.self, forKey: .reason)
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
         possiblyPrinted = try c.decodeIfPresent(Bool.self, forKey: .possiblyPrinted)
+        blankEvidence = try c.decodeIfPresent(BlankEvidence.self, forKey: .blankEvidence)
     }
 }
 
@@ -1764,15 +1770,17 @@ public struct BookPipelineCoordinator: Sendable {
                 if manualOverride == nil, let verdict = pruneVerdicts[flatIndex] {
                     var reason: String
                     var possiblyPrinted: Bool? = nil
+                    var blankEvidence: BlankEvidence? = nil
                     switch verdict {
                     case .coverSheet, .cover:
                         reason = coverVerdicts[srcIdx]?.reason ?? "Cover"
                     case .leadingBlank, .trailingBlank:
-                        let evidence = slice.blankEvidence
-                        reason = "Blank \(verdict == .leadingBlank ? "leading" : "trailing") sub-page slice (ink density \(String(format: "%.4f", slice.inkDensity)) < \(String(format: "%.4f", configuration.blankPageInkDensityThreshold)), no line of glyphs, 0 OCR words)"
-                        if let evidence, evidence.possiblyPrinted {
+                        blankEvidence = slice.blankEvidence
+                        let read = ocrEngine != nil ? "0 OCR words" : "nothing but specks and streaks; OCR off"
+                        reason = "Blank \(verdict == .leadingBlank ? "leading" : "trailing") sub-page slice (ink density \(String(format: "%.4f", slice.inkDensity)) < \(String(format: "%.4f", configuration.blankPageInkDensityThreshold)), no line of glyphs, \(read))"
+                        if let what = blankEvidence?.possiblePrint(dpi: configuration.processingDPI) {
                             possiblyPrinted = true
-                            reason += "; possibly printed: \(evidence.longestLine) glyph-sized pieces stand in a row on it"
+                            reason += "; possibly printed: \(what) on it"
                         }
                     }
                     prunedPages.append(
@@ -1782,7 +1790,8 @@ public struct BookPipelineCoordinator: Sendable {
                             inkDensity: slice.inkDensity,
                             reason: reason,
                             kind: verdict.rawValue,
-                            possiblyPrinted: possiblyPrinted
+                            possiblyPrinted: possiblyPrinted,
+                            blankEvidence: blankEvidence
                         )
                     )
                     continue
@@ -1819,8 +1828,8 @@ public struct BookPipelineCoordinator: Sendable {
         // 1b-iii. A blank page that is kept (between pages, or at an end without pruning) is laid out blank: the
         // fibres, specks, streaks and leaf edges the detector found on it would otherwise be drawn, and make a text
         // block, a skew and an own canvas of their own (ruling R5). An edited content box keeps the page as content.
-        // A page with glyphs in a row short of a line is drawn as found and listed: losing a word is worse than
-        // keeping dust.
+        // A page that holds more than specks and streaks (glyphs in a row short of a line, a lone number, a figure in
+        // outline: possibly printed) is drawn as found and listed: losing print is worse than keeping dust.
         let automaticDetections = numbered.map { page -> ContentBoxDetector.DetectionResult in
             let slice = scanResults[page.sourceIndex].slices[page.sliceIndex]
             let edited = page.manualOverride?.overrideContentBox != nil || page.manualOverride?.contentBoxNudge != nil

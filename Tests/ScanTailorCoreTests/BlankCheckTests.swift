@@ -60,10 +60,18 @@ struct BlankCheckTests {
 
         var streak = GrayscaleBuffer(width: 600, height: 750, dpi: dpi, initialValue: 235)
         Self.fill(Rect2I(x: 300, y: 100, width: 6, height: 500), into: &streak)            // a scanner streak
-        for k in 0..<5 { Self.glyphs(1, x0: 100 + 90 * k, y: 200 + 90 * k, dpi: dpi, into: &streak) }   // scattered specks
+        for k in 0..<5 { Self.fill(Rect2I(x: 100 + 90 * k, y: 200 + 90 * k, width: 12, height: 15), into: &streak) }   // specks, 0.05 in
         let streakEvidence = BlankEvidence.measure(Self.bitmap(streak), dpi: dpi)
-        #expect(streakEvidence.longestLine == 1)
+        #expect(streakEvidence.longestLine == 1 && streakEvidence.markCount == 0)
         #expect(!streakEvidence.hasLine && !streakEvidence.possiblyPrinted && !streakEvidence.hasPicture)
+        #expect(streakEvidence.holdsOnlySpecksAndStreaks)
+
+        // Glyph-sized blocks scattered over the page are more than specks: each is a mark.
+        var scattered = GrayscaleBuffer(width: 600, height: 750, dpi: dpi, initialValue: 235)
+        for k in 0..<5 { Self.glyphs(1, x0: 100 + 90 * k, y: 200 + 90 * k, dpi: dpi, into: &scattered) }
+        let scatteredEvidence = BlankEvidence.measure(Self.bitmap(scattered), dpi: dpi)
+        #expect(scatteredEvidence.longestLine == 1 && scatteredEvidence.markCount == 5)
+        #expect(scatteredEvidence.possiblyPrinted && !scatteredEvidence.holdsOnlySpecksAndStreaks)
 
         var ornament = GrayscaleBuffer(width: 600, height: 750, dpi: dpi, initialValue: 235)
         Self.fill(Rect2I(x: 250, y: 300, width: 120, height: 100), into: &ornament)
@@ -73,6 +81,58 @@ struct BlankCheckTests {
         var edge = GrayscaleBuffer(width: 600, height: 750, dpi: dpi, initialValue: 235)
         Self.glyphs(8, x0: 150, y: 35, dpi: dpi, into: &edge)   // rows 5 to 35, inside the 0.1 in edge
         #expect(BlankEvidence.measure(Self.bitmap(edge), dpi: dpi).longestLine == 0)
+    }
+
+    /// A hairline outline (a figure, a frame) `stroke` px wide.
+    static func outline(_ r: Rect2I, stroke: Int, into gray: inout GrayscaleBuffer) {
+        fill(Rect2I(x: r.minX, y: r.minY, width: r.width, height: stroke), into: &gray)
+        fill(Rect2I(x: r.minX, y: r.maxY - stroke, width: r.width, height: stroke), into: &gray)
+        fill(Rect2I(x: r.minX, y: r.minY, width: stroke, height: r.height), into: &gray)
+        fill(Rect2I(x: r.maxX - stroke, y: r.minY, width: stroke, height: r.height), into: &gray)
+    }
+
+    /// A straight line `width` px wide from `(x0, y0)` to `(x1, y1)`.
+    static func segment(from p0: (Int, Int), to p1: (Int, Int), width: Int, into gray: inout GrayscaleBuffer) {
+        let steps = max(abs(p1.0 - p0.0), abs(p1.1 - p0.1))
+        for t in 0...steps {
+            let x = p0.0 + (p1.0 - p0.0) * t / max(1, steps), y = p0.1 + (p1.1 - p0.1) * t / max(1, steps)
+            fill(Rect2I(x: x, y: y, width: width, height: width), into: &gray)
+        }
+    }
+
+    /// A lone number of two glyphs ("12"): two glyph blocks side by side.
+    static let loneNumberPage = lowInk { glyphs(2, x0: 270, y: 400, dpi: 300, into: &$0) }
+    /// A figure in outline, 1.2 x 0.9 in, of 0.01 in strokes: too sparse for a picture.
+    static let hairlineFigurePage = lowInk { outline(Rect2I(x: 120, y: 150, width: 360, height: 270), stroke: 3, into: &$0) }
+
+    @Test("A lone number and a figure in outline are marks; slanted streaks, a band of leaf edges and specks are not (review A1)")
+    func marks() {
+        let dpi = 300
+        let number = BlankEvidence.measure(Self.bitmap(Self.loneNumberPage), dpi: dpi)
+        #expect(number.markCount == 2 && number.longestLine == 2 && !number.hasLine && !number.hasPicture)
+        #expect(number.possiblyPrinted)
+        #expect(number.possiblePrint(dpi: dpi)?.contains("2 marks larger than a speck") == true)
+
+        let figure = BlankEvidence.measure(Self.bitmap(Self.hairlineFigurePage), dpi: dpi)
+        #expect(!figure.hasPicture, "too sparse for a picture")
+        #expect(figure.markCount == 1 && figure.possiblyPrinted)
+        #expect(figure.largestMark == Rect2I(x: 120, y: 150, width: 360, height: 270))
+
+        var streaks = GrayscaleBuffer(width: 600, height: 750, dpi: dpi, initialValue: 235)
+        Self.segment(from: (100, 100), to: (400, 650), width: 2, into: &streaks)                // a slanted hair
+        for k in 0..<3 { Self.segment(from: (450 + 4 * k, 80), to: (500 + 4 * k, 680), width: 1, into: &streaks) }   // leaf edges
+        Self.fill(Rect2I(x: 200, y: 100, width: 4, height: 30), into: &streaks)             // a piece of a streak, 0.1 in
+        Self.fill(Rect2I(x: 250, y: 300, width: 15, height: 12), into: &streaks)            // a speck
+        let streakEvidence = BlankEvidence.measure(Self.bitmap(streaks), dpi: dpi)
+        #expect(streakEvidence.markCount == 0)
+        #expect(streakEvidence.holdsOnlySpecksAndStreaks)
+    }
+
+    @Test("Records written before marks were counted decode with none")
+    func legacyEvidence() throws {
+        let json = #"{"glyphCount":2,"longestLine":1,"pictureCount":0}"#
+        let evidence = try JSONDecoder().decode(BlankEvidence.self, from: Data(json.utf8))
+        #expect(evidence.markCount == 0 && evidence.largestMark == nil && !evidence.possiblyPrinted)
     }
 
     // MARK: - Pipeline
@@ -164,6 +224,47 @@ struct BlankCheckTests {
         #expect(manifest.pages[3].layoutPlan.sourceContentBox != nil)
         let finding = ScanTailorCLI.reviewFindings(manifest).first { $0.page == 4 }
         #expect(finding?.reasons.contains { $0.contains("possibly printed") } == true)
+    }
+
+    @Test("A kept page with a lone number or a figure in outline is drawn as found and listed, never erased (review A1)")
+    func keptMarksDrawn() async throws {
+        for page in [Self.loneNumberPage, Self.hairlineFigurePage] {
+            let manifest = try await Self.pipeline()
+                .processGrayscalePages(Self.book(middle: page, last: BookScopeTests.paper()),
+                                       writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+                .manifest
+            #expect(manifest.pages.count == 7)
+            #expect(manifest.pages[3].blankEvidence?.possiblyPrinted == true)
+            #expect(manifest.pages[3].layoutPlan.sourceContentBox != nil, "not laid out blank")
+            let finding = ScanTailorCLI.reviewFindings(manifest).first { $0.page == 4 }
+            #expect(finding?.reasons.contains { $0.contains("possibly printed") && $0.contains("mark") } == true)
+        }
+    }
+
+    @Test("A blank page left out with a mark on it is listed as possibly printed (review A1)")
+    func leftOutMarksListed() async throws {
+        let manifest = try await Self.pipeline()
+            .processGrayscalePages(Self.book(middle: Self.streakPage, last: Self.loneNumberPage),
+                                   writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+            .manifest
+        #expect(manifest.prunedPages.map(\.kind) == ["trailingBlank"])
+        #expect(manifest.prunedPages.first?.possiblyPrinted == true)
+        #expect(manifest.prunedPages.first?.reason.contains("possibly printed: 2 marks larger than a speck") == true)
+        let leftOut = ScanTailorCLI.reviewFindings(manifest).filter { $0.page == 0 }
+        #expect(leftOut.map(\.scan) == ["s7"])
+        #expect(leftOut.first?.reasons.first?.contains("2 marks larger than a speck and not a streak") == true)
+    }
+
+    @Test("Without OCR only specks and streaks make a page blank (review A1)")
+    func withoutOCR() async throws {
+        let manifest = try await Self.pipeline()
+            .processGrayscalePages(Self.book(middle: Self.hairlineFigurePage, last: Self.streakPage),
+                                   writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil)
+            .manifest
+        #expect(manifest.pages.count == 6, "the streak page at the end is blank and left out")
+        #expect(manifest.pages[3].blankEvidence == nil, "the figure page is not blank")
+        #expect(manifest.prunedPages.first?.reason.contains("OCR words") == false, "no OCR ran")
+        #expect(manifest.prunedPages.first?.reason.contains("nothing but specks and streaks") == true)
     }
 
     @Test("The paper outline of a spread photo that leaves out one page is not used to mask it (keenan.1993 scan 1)")
