@@ -8,9 +8,8 @@ twelve sessions. **Sessions 0 to 5 are done.** The plan, the rulings, the rules 
 
 - **Release v1.1.2 was made on 2026-12-17** on the user's word: sessions 4 and 5 are on `main`, pushed, tagged
   `v1.1.2` (on `14d3b8d`), and the Homebrew tap delivers it. The branch `fix/v110-findings` was merged and
-  deleted: **cut it again from `main`** before the first commit. The update of the installed plugin is the
-  user's (two commands, in the handoff's header); ask whether it was done only if the skill text matters to the
-  session. Nothing more is pushed, merged or tagged without the user's word.
+  deleted: **cut it again from `main`** before the first commit. The installed plugin is at 1.1.2 too.
+  Nothing more is pushed, merged or tagged without the user's word.
 - **Session 5 as closed** (session log in the handoff, two entries): each page is centred and framed on its
   text block, with side margins for the book's marginal print (R8); a page that is not full keeps its drop
   from the head, in books whose heads agree within 0.20 in (R3, R4); outlier pages are fitted (R7); the margins

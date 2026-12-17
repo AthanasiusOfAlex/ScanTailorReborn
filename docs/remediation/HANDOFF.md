@@ -6,8 +6,8 @@ placed (F1, F2, N1 to N4), the control cajetan-ii-ii-64-7 is clean again. Every 
 reviewers (nine reviews over two runs) and one claimed loss was refuted.
 **Release v1.1.2** was made on 2026-12-17, on the user's word, after session 5: sessions 4 and 5 are in it
 (tag `v1.1.2` on `14d3b8d`, `main` pushed; the Homebrew tap delivers 1.1.2, commit `3e08a54` there; the plugin
-manifest says 1.1.2). **The installed plugin is updated by the user** with the two commands of finding 3.3;
-it is not recorded here as done. Release v1.1.1 was made on 2026-12-15, before session 4 (tag on `498df1c`).
+manifest says 1.1.2). **The installed plugin is at 1.1.2** (the user installed it the same day; see finding 3.3 for the
+commands). Release v1.1.1 was made on 2026-12-15, before session 4 (tag on `498df1c`).
 **Next:** session 6 (fix 6: desk mask, perspective, camera margins, blank pruning, scope and covers).
 [RESUME.md](RESUME.md) holds the prompt for it.
 **Branch:** sessions 4 and 5 ran on `fix/v110-findings`, cut from `main` at `2b50a9c`. On 2026-12-17 it was merged
@@ -427,7 +427,7 @@ stays and is listed), or left (with the reason).
 | C6 | A printed page pruned as blank | 2 left out | 6 | Open |
 | R5, R6 | Scope: substantive pages by default, cover to cover on request | – | 6 | Open |
 | 3.2 | The skill text, problems 1 to 13 | – | 7 | Open |
-| 3.3 | The installed plugin carries the 1.0.1 text | – | 7 and the release | **Fixed** (2026-12-15, release v1.1.1): `claude plugin marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`, moved it from 1.0.1 to 1.1.1. The plugin does not update itself: the two commands belong to every release (session 7 adds them to "Releasing") |
+| 3.3 | The installed plugin carries the 1.0.1 text | – | 7 and the release | **Fixed** (2026-12-15, release v1.1.1): `claude plugin marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`, moved it from 1.0.1 to 1.1.1. The plugin does not update itself: the two commands belong to every release (session 7 adds them to "Releasing"). **At v1.1.2 (2026-12-17)** the marketplace was no longer registered and the update failed; `claude plugin marketplace add AthanasiusOfAlex/ScanTailorReborn`, then `claude plugin install scantailor-reborn@scantailor-reborn`, installed 1.1.2. "Releasing" should give both paths: check `claude plugin marketplace list` first |
 | 3.4 | Tool leads from the operator runs | – | 7 | Open |
 | 2.1 | The text layer is stretched sideways | 21 of 26 outputs | 8 | Open |
 | 2.2 | The text layer on columns, small type, other scripts | 8 findings | 8 | Open |
@@ -1436,9 +1436,13 @@ mirrors were already equal), `scripts/test.sh fast` exit 0 on it, `main` fast-fo
 tag `v1.1.2` on it and pushed; in the tap the formula points at the tag's tarball (sha256 `ff8bc9f8…a57abf`),
 built from source in 58 s, `brew test` and `brew audit --strict` exit 0, pushed as `3e08a54` (that commit lacks
 the Co-Authored-By line the earlier tap commits carry). The CLI on this machine is 1.1.2. The repository has
-no GitHub release pages, as before. The branch `fix/v110-findings` is deleted (merged, never pushed). **Left to
-the user:** `claude plugin marketplace update scantailor-reborn`, then
-`claude plugin update scantailor-reborn@scantailor-reborn`. The rings ran on `0a5aa49`; the two commits after
+no GitHub release pages, as before. The branch `fix/v110-findings` is deleted (merged, never pushed). **The installed plugin:** the
+user ran `claude plugin marketplace update scantailor-reborn` and it failed ("Marketplace 'scantailor-reborn'
+not found"): the marketplace was no longer registered on this machine and the plugin not installed (the folder
+`~/.claude/plugins` was recreated on 2026-12-17 at 11:04; the cause is not known). The user then ran
+`claude plugin marketplace add AthanasiusOfAlex/ScanTailorReborn` and
+`claude plugin install scantailor-reborn@scantailor-reborn`; `claude plugin list` shows version 1.1.2, enabled,
+scope user. The rings ran on `0a5aa49`; the two commits after
 it up to the tag change documents and the version only. The full debug suite was not run (the user's rule).
 
 **Measured costs.** Five-hour limit: 15 % at 11:54, 30 % at 12:14, 40 % at 12:43, 52 % at 13:48, 63 % at 14:15
