@@ -61,7 +61,9 @@ struct ScanJob: Sendable {
     /// The pixel-changing edits for each half the scan may produce.
     var edits: [PageSide: HeavyPageEdits]
     /// The part of the scan that is a cover to be drawn whole (``BookEnds/covers(grounds:sizes:firstScan:lastScan:tolerance:)``,
-    /// when covers are kept): the scan is neither rectified nor desk-masked, and that page is not cut to a content box.
+    /// when covers are kept): that page is taken from the scan as it came (not rectified, desk-masked or cropped) and
+    /// not cut to a content box. A whole cover's scan skips those steps; a half cover's scan goes through them for the
+    /// page beside it.
     var cover: BookEnds.CoverPart? = nil
 
     func edits(for side: PageSide) -> HeavyPageEdits { edits[side] ?? HeavyPageEdits(nil) }
@@ -326,9 +328,10 @@ extension BookPipelineCoordinator {
         var rawScan: GrayscaleBuffer
         var geometry: SourcePageGeometryRecord
         let rectified: GrayscaleBuffer
-        if job.cover != nil {
+        if job.cover == .whole {
             // A cover drawn whole: the scan as it came. The paper-quad, desk and camera steps would take its dark or
-            // printed ground for desk and cut it to fragments (finding C5).
+            // printed ground for desk and cut it to fragments (finding C5). A cover that is half of a spread leaves
+            // these steps to the scan, for the page beside it (review A3); only the cover half is taken as it came.
             rectified = unrectified
             rawScan = unrectified
             geometry = SourcePageGeometryRecord(
@@ -370,7 +373,7 @@ extension BookPipelineCoordinator {
         }
 
         // 0c. Spread split.
-        let (splitDecision, slices) = clock.measure("pass1.split") { () -> (PageSplitDecision, [SplitPageSlice]) in
+        let (splitDecision, splitSlices) = clock.measure("pass1.split") { () -> (PageSplitDecision, [SplitPageSlice]) in
             let decision: PageSplitDecision
             if let splitX = job.splitX {
                 // An exact cut from the adjustments file: a straight vertical line at the requested position.
@@ -388,6 +391,23 @@ extension BookPipelineCoordinator {
                 decision = PageSplitEstimator.estimateSplit(in: rawScan, mode: job.splitMode)
             }
             return (decision, PageSplitEstimator.split(rawScan, using: decision, gutterTrimWidth: context.gutterTrimWidth))
+        }
+        var slices = splitSlices
+        if let part = job.cover, part != .whole, slices.count == 2 {
+            // The cover half of a spread, from the scan as it came (review A3): the scan was rectified, masked, cropped
+            // and split as it would be without the cover, so the page beside it is unchanged. The cut is the scan's
+            // own where the frame is the same, else the middle of the scan (where the cover test measured the half).
+            let side: PageSide = part == .left ? .leftVerso : .rightRecto
+            let sameFrame = !geometry.rectified && rawScan.width == unrectified.width && rawScan.height == unrectified.height
+            let decision = sameFrame ? splitDecision : PageSplitDecision(
+                layoutType: .twoPageSpread,
+                splitLine: GutterSplitLine(centerX: Double(unrectified.width) / 2, normalizedCenterX: 0.5),
+                confidence: splitDecision.confidence
+            )
+            if let whole = PageSplitEstimator.split(unrectified, using: decision, gutterTrimWidth: context.gutterTrimWidth).first(where: { $0.side == side }),
+               let k = slices.firstIndex(where: { $0.side == side }) {
+                slices[k] = whole
+            }
         }
         let header = ScanHeader(geometry: geometry, split: splitDecision, sides: slices.map(\.side), ground: ground)
         if let cache, let scanKey { clock.measure("pass1.cacheWrite") { cache.store(header, kind: "scan", key: scanKey) } }

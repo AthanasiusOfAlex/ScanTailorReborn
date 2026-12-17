@@ -316,6 +316,37 @@ struct BookScopeTests {
         #expect(manifest.pages[1].layoutPlan.sourceContentBox != Rect2I(x: 0, y: 0, width: 600, height: 750))
     }
 
+    @Test("A cover that is half of a spread is drawn whole; the page beside it is processed as without the cover (review A3)")
+    func halfCoverLeavesItsNeighbour() async throws {
+        // A flat copy of a spread whose left page is a dark cover: the scan is cropped and split as a flat copy.
+        var first = FlatCopyTests.spread().image
+        for y in 0..<1550 { for x in 250..<1250 { first.pixels[y * first.width + x] = 60 } }
+        let book = [first, FlatCopyTests.spread().image, FlatCopyTests.spread(bodyLines: 31).image, FlatCopyTests.spread().image]
+        func run(_ handling: CoverHandling) async throws -> BookProcessingManifest {
+            try await BookPipelineCoordinator(configuration: .init(
+                processingDPI: 300, outputDPI: 150, splitMode: .automatic,
+                autoPruneBlankPages: false, coverHandling: handling,
+                enableDewarp: false, enableAutomaticFontScaleCalibration: false,
+                enablePerspectiveRectification: true, enableDeskMasking: false,
+                stopAfter: .layout
+            )).processGrayscalePages(book, writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil).manifest
+        }
+        let kept = try await run(.keep)
+        let dropped = try await run(.auto)
+        #expect(dropped.prunedPages.map(\.kind) == ["cover"])
+        try #require(kept.pages.count == dropped.pages.count + 1)
+        #expect(kept.pages[0].splitSide == .leftVerso && kept.pages[0].layoutPlan.sourceContentBox?.minX == 0, "the cover is drawn whole")
+        // The scan's geometry and the right page are the same in both runs.
+        #expect(kept.sourcePageGeometry[0].detection == dropped.sourcePageGeometry[0].detection)
+        #expect(kept.sourcePageGeometry[0].isFlatCopy == dropped.sourcePageGeometry[0].isFlatCopy)
+        #expect(kept.sourcePageGeometry[0].cameraPaperMask == dropped.sourcePageGeometry[0].cameraPaperMask)
+        #expect(kept.sourcePageSplits[0] == dropped.sourcePageSplits[0])
+        let inner = try #require(kept.pages.first { $0.sourcePageIndex == 0 && $0.splitSide == .rightRecto })
+        let alone = try #require(dropped.pages.first { $0.sourcePageIndex == 0 && $0.splitSide == .rightRecto })
+        #expect(inner.layoutPlan.sourceContentBox == alone.layoutPlan.sourceContentBox)
+        #expect(inner.skewAngleDegrees == alone.skewAngleDegrees)
+    }
+
     @Test("A cover edit in the adjustments file still wins over the whole page")
     func coverEditWins() async throws {
         let adjustments = try PageAdjustments.parse(Data(#"{"version":1,"pages":{"s1":{"contentBox":{"rect":["0.1in","0.1in","1in","1in"]}}}}"#.utf8))
