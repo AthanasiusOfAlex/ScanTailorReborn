@@ -208,9 +208,9 @@
    "pages": [
     "s16L"
    ],
-   "width": 4.4,
+   "width": 4.1,
    "height": 3.8,
-   "why": "p30 index: \"240 Index\" to \"Youngner\", 4.50 x 3.90 in (fix-s5d box 4.15 x 3.60, header outside)"
+   "why": "p30 index: \"240 Index\" to \"Youngner\", 4.50 x 3.90 in (fix-s5d box 4.15 x 3.60, header outside) Session 6: 4.10 in, not 4.40: reviewer r1 read fix-s6a against the scan, both index columns are whole and the right column's lines are short (box 4.15 in)."
   },
   {
    "cause": "C3",
