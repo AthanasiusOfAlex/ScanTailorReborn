@@ -278,10 +278,9 @@ struct FlatCopyTests {
         }
         try #require(manifest.pages.count == 4)
         #expect(manifest.pages.contains { $0.textBlockScale != nil }, "text-block scaling runs on camera pages")
-        // Strict margins keep only the text block on the title page (the heaviest block of a closing): the
-        // behaviour that guards a photo's margins against desk residue.
-        let titleBox = try #require(manifest.pages[0].layoutPlan.sourceContentBox)
-        #expect(titleBox.height < Self.union(first.blocks[0]).height / 2)
+        // The camera class is read from the record and the scaling above. The box of the title page no longer
+        // tells the classes apart: since the join of finding C4 a block of type above or below the heaviest
+        // block joins the body on a camera page too (StrictMarginJoinTests pins what stays out).
         #expect(ScanTailorCLI.pageRows(manifest).allSatisfy { $0.scanClass == "camera" })
     }
 }
