@@ -18,11 +18,76 @@ public struct SheetGround: Sendable, Equatable, Codable {
         public var innerHistogram: [Int]
         /// Histogram of the ring's block levels.
         public var ringHistogram: [Int]
+        /// Every block's level (its bin of four gray levels), row by row, and the size of the grid: where the dark
+        /// blocks lie, for ``sheet(below:cut:)`` (`nil` in grounds measured before the grid was kept).
+        public var levels: [UInt8]?
+        public var columns: Int?
+        public var rows: Int?
 
-        public init(innerMedian: Double, innerHistogram: [Int], ringHistogram: [Int]) {
+        public init(innerMedian: Double, innerHistogram: [Int], ringHistogram: [Int], levels: [UInt8]? = nil, columns: Int? = nil, rows: Int? = nil) {
             self.innerMedian = innerMedian
             self.innerHistogram = innerHistogram
             self.ringHistogram = ringHistogram
+            self.levels = levels
+            self.columns = columns
+            self.rows = rows
+        }
+
+        /// What of a region's dark lies on the sheet itself (review A2).
+        public struct Sheet: Sendable, Equatable {
+            /// Fraction of the inner blocks that are dark and not part of a surround.
+            public var darkOnSheet: Double
+            /// Whether a dark surround borders a light page: at most one side of the frame is open.
+            public var bordered: Bool
+            /// Fraction of the inner blocks that are not dark.
+            public var light: Double
+        }
+
+        /// Where the region's dark lies relative to a light page.
+        ///
+        /// A side of the frame is open when under half of the middle third of its outermost line of blocks is dark.
+        /// A dark surround (a camera photo's desk, a copier's black border) borders the paper on every side of the
+        /// frame, or on all but one when the paper runs off it; a printed band of a cover (singer.1994 p1 and p16)
+        /// leaves at least two sides open. When at most one frame side is open, the dark blocks joined to the frame
+        /// (4-connected) are the surround and do not count as the sheet's dark area. `cut` is the side of a spread's
+        /// half that is the fold, not the frame. `nil` when the grid was not kept.
+        public func sheet(below level: Double, cut: FrameSide? = nil) -> Sheet? {
+            guard let levels, let cols = columns, let rows, cols > 0, rows > 0, levels.count == cols * rows else { return nil }
+            let dark = levels.map { Double(Int($0) * 4 + 2) < level }
+            let sides: [(FrameSide, [Int])] = [
+                (.top, Array(0..<cols)),
+                (.bottom, (0..<cols).map { (rows - 1) * cols + $0 }),
+                (.left, (0..<rows).map { $0 * cols }),
+                (.right, (0..<rows).map { $0 * cols + cols - 1 }),
+            ]
+            let frame = sides.filter { $0.0 != cut }
+            let open = frame.filter { _, line in
+                let middle = line[(line.count / 3)..<max(line.count / 3 + 1, 2 * line.count / 3)]
+                return 2 * middle.filter { dark[$0] }.count < middle.count
+            }
+            let bordered = open.count <= 1
+            var surround = [Bool](repeating: false, count: cols * rows)
+            if bordered {
+                var stack = frame.flatMap(\.1).filter { dark[$0] }
+                for i in stack { surround[i] = true }
+                while let i = stack.popLast() {
+                    let x = i % cols, y = i / cols
+                    for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] where nx >= 0 && nx < cols && ny >= 0 && ny < rows {
+                        let j = ny * cols + nx
+                        if dark[j] && !surround[j] { surround[j] = true; stack.append(j) }
+                    }
+                }
+            }
+            var inner = 0, onSheet = 0, light = 0
+            for y in 0..<rows {
+                for x in 0..<cols where SheetGround.inset(x, y, columns: cols, rows: rows) >= SheetGround.innerInset {
+                    inner += 1
+                    let i = y * cols + x
+                    if dark[i] { if !surround[i] { onSheet += 1 } } else { light += 1 }
+                }
+            }
+            guard inner > 0 else { return Sheet(darkOnSheet: 0, bordered: bordered, light: 0) }
+            return Sheet(darkOnSheet: Double(onSheet) / Double(inner), bordered: bordered, light: Double(light) / Double(inner))
         }
 
         /// Fraction of the inner blocks (or of the ring's, with `ring`) whose level is below `level`, in `[0, 1]`.
@@ -41,6 +106,19 @@ public struct SheetGround: Sendable, Equatable, Codable {
             }
             return count / Double(total)
         }
+    }
+
+    /// A side of the frame.
+    public enum FrameSide: Sendable, Equatable { case top, bottom, left, right }
+
+    /// Blocks at least this far from the edges (as a fraction of the grid) are inner; the ring lies between 3 % and it.
+    static let innerInset = 0.12
+
+    /// How far block `(x, y)` lies from the nearest edge, as a fraction of the grid.
+    static func inset(_ x: Int, _ y: Int, columns: Int, rows: Int) -> Double {
+        let fy = min(Double(y) + 0.5, Double(rows - y) - 0.5) / Double(rows)
+        let fx = min(Double(x) + 0.5, Double(columns - x) - 0.5) / Double(columns)
+        return min(fx, fy)
     }
 
     /// The whole sheet.
@@ -102,10 +180,8 @@ public struct SheetGround: Sendable, Equatable, Codable {
                         if seen >= target { level = bin; break }
                     }
                     levels.append(level)
-                    let fy = min(Double(by) + 0.5, Double(rows - by) - 0.5) / Double(rows)
-                    let fx = min(Double(bx) + 0.5, Double(cols - bx) - 0.5) / Double(cols)
-                    let f = min(fx, fy)
-                    if f >= 0.12 {
+                    let f = inset(bx, by, columns: cols, rows: rows)
+                    if f >= innerInset {
                         inner[level] += 1
                     } else if f >= 0.03 {
                         ring[level] += 1
@@ -123,6 +199,7 @@ public struct SheetGround: Sendable, Equatable, Codable {
                 if seen * 2 >= total { median = Double(bin * 4) + 2; break }
             }
         }
-        return Region(innerMedian: median, innerHistogram: inner, ringHistogram: ring)
+        return Region(innerMedian: median, innerHistogram: inner, ringHistogram: ring,
+                      levels: levels.map { UInt8($0) }, columns: cols, rows: rows)
     }
 }

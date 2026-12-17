@@ -176,6 +176,59 @@ struct BookScopeTests {
         #expect(BookEnds.covers(grounds: grounds, sizes: sizes, firstScan: nil, lastScan: nil).isEmpty)
     }
 
+    /// A page of text (`page` × its size) pasted at `origin` on a black frame of `frame` (a copier's border, a desk).
+    static func inSurround(frame: Size2I, origin: (Int, Int), page: Size2I) -> GrayscaleBuffer {
+        let text = Self.paper(width: page.width, height: page.height)
+        var gray = GrayscaleBuffer(width: frame.width, height: frame.height, dpi: 300, initialValue: 15)
+        for y in 0..<page.height where y + origin.1 >= 0 && y + origin.1 < frame.height {
+            for x in 0..<page.width where x + origin.0 >= 0 && x + origin.0 < frame.width {
+                gray.pixels[(y + origin.1) * frame.width + x + origin.0] = text.pixels[y * page.width + x]
+            }
+        }
+        return gray
+    }
+
+    /// A jacket of the book's paper with black bands printed across its head and foot (singer.1994 p1, p16).
+    static func bandedJacket(width: Int, height: Int) -> GrayscaleBuffer {
+        var gray = Self.paper(width: width, height: height)
+        for y in 0..<height where y < height / 6 || y >= height * 4 / 5 {
+            for x in 0..<width { gray.pixels[y * width + x] = 20 }
+        }
+        return gray
+    }
+
+    @Test("An odd-sized end scan of a page in a dark surround is not a cover; a jacket with printed bands is (review A2)")
+    func surroundIsNotACover() async throws {
+        let page = Size2I(width: 600, height: 750)
+        let odd = Size2I(width: 900, height: 1150)
+        let framed = Self.inSurround(frame: odd, origin: (150, 200), page: page)                       // border all round
+        let runsOff = Self.inSurround(frame: odd, origin: (150, -100), page: Size2I(width: 600, height: 1050))  // paper off the top
+        let jacket = Self.bandedJacket(width: odd.width, height: odd.height)
+        var sizes = Array(repeating: page, count: 8)
+        sizes[0] = odd; sizes[7] = odd
+        func covers(_ first: GrayscaleBuffer, _ last: GrayscaleBuffer) -> [Int: BookEnds.CoverFinding] {
+            var grounds: [SheetGround?] = (0..<8).map { _ in SheetGround.measure(Self.paper()) }
+            grounds[0] = SheetGround.measure(first); grounds[7] = SheetGround.measure(last)
+            return BookEnds.covers(grounds: grounds, sizes: sizes, firstScan: 0, lastScan: 7)
+        }
+        // The surround alone is dark enough for the odd-sized test.
+        let framedGround = SheetGround.measure(framed).whole
+        #expect(framedGround.fraction(below: 0.6 * 235, ring: false) >= 0.05)
+        #expect(framedGround.sheet(below: 0.6 * 235)?.bordered == true)
+        #expect(covers(framed, runsOff).isEmpty, "a page in a copier's border is kept, also when it runs off the frame")
+        let found = covers(jacket, jacket)
+        #expect(found.keys.sorted() == [0, 7], "printed bands leave two sides of the frame open")
+        #expect(found[0]?.notPaper == false)
+
+        // Through the pipeline, by default: the framed title page stays in the book.
+        let book = [framed] + (0..<6).map { _ in Self.paper() } + [Self.paper()]
+        let manifest = try await Self.pipeline(.auto)
+            .processGrayscalePages(book, writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil)
+            .manifest
+        #expect(manifest.prunedPages.filter { $0.kind == "cover" }.isEmpty)
+        #expect(manifest.pages.first?.sourcePageIndex == 0)
+    }
+
     @Test("On a spread only the outer half is tested")
     func spreadHalves() {
         let spread = Size2I(width: 1400, height: 900)

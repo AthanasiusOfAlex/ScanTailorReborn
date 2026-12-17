@@ -67,8 +67,9 @@ public enum BookEnds {
     ///
     /// A cover's sheet is not paper (a dark, coloured or cloth ground over the whole sheet, white type on a dark
     /// ground), or it is odd-sized as ``printedCoverScans(sizes:tolerance:)`` finds and carries a dark area (a
-    /// picture, a band). An odd-sized page of plain paper (a title page cropped otherwise, a page of text) is not a
-    /// cover: losing print is worse than keeping a cover. On a spread only the outer half is tested: the left half of
+    /// picture, a band) on the sheet itself: a dark surround round a light page (a desk, a copier's border; see
+    /// ``SheetGround/Region/sheet(below:cut:)``) does not count. An odd-sized page of plain paper (a title page cropped
+    /// otherwise, a page of text, also in a copier's border) is not a cover: losing print is worse than keeping a cover. On a spread only the outer half is tested: the left half of
     /// the first scan, the right half of the last. The book's paper level is the median of every scan's.
     /// - Parameters:
     ///   - grounds: The measure of every scan of the run (`nil` where it is not known).
@@ -102,8 +103,13 @@ public enum BookEnds {
             let dark = region.fraction(below: limit, ring: false)
             let ring = region.fraction(below: limit, ring: true)
             let notPaper = ratio < CoverLimits.notPaperGround && dark >= CoverLimits.notPaperDark && ring >= CoverLimits.notPaperRing
-            if notPaper || (odd.contains(index) && dark >= CoverLimits.oddSizedDark) {
-                result[index] = CoverFinding(half: half, notPaper: notPaper, groundRatio: ratio, darkFraction: dark)
+            // A dark surround round a light page (a desk, a copier's border) is not the sheet's dark area (review A2).
+            let cut: SheetGround.FrameSide? = half == .left ? .right : half == .right ? .left : nil
+            let sheetDark = region.sheet(below: limit, cut: cut)?.darkOnSheet ?? dark
+            if notPaper {
+                result[index] = CoverFinding(half: half, notPaper: true, groundRatio: ratio, darkFraction: dark)
+            } else if odd.contains(index) && sheetDark >= CoverLimits.oddSizedDark {
+                result[index] = CoverFinding(half: half, notPaper: false, groundRatio: ratio, darkFraction: sheetDark)
             }
         }
         return result
