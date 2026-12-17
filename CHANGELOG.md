@@ -322,5 +322,6 @@ Rulings R5 and R6 of the v1.1.0 stress test (the PDF's pages match the book's pa
 - README: the "registration moved the page" line of "Pages to check" is in the table of messages, and the skill names it (review B D1); the message gives the snap with its unit ("more than the snap, 0.13 in").
 - **Changed: the "registration moved the page" line skips a page whose anchor the adjustments file forced, and a clamped page** (review B P7), which was listed twice.
 - PIPELINE says which pages feed the registration lines: pages left on the box top for a shift too large do (review B D2).
+- **Fixed: a blank page's reason said "0 OCR words" when OCR had failed** (review B D3); it now says "OCR failed".
 - Cached scans from earlier versions are not reused.
 

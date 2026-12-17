@@ -1785,7 +1785,8 @@ public struct BookPipelineCoordinator: Sendable {
                         reason = coverVerdicts[srcIdx]?.reason ?? "Cover"
                     case .leadingBlank, .trailingBlank:
                         blankEvidence = slice.blankEvidence
-                        let read = ocrEngine != nil ? "0 OCR words" : "nothing but specks and streaks; OCR off"
+                        let read = ocrEngine == nil ? "nothing but specks and streaks; OCR off"
+                            : slice.ocrFailed ? "nothing but specks and streaks; OCR failed" : "0 OCR words"
                         reason = "Blank \(verdict == .leadingBlank ? "leading" : "trailing") sub-page slice (ink density \(String(format: "%.4f", slice.inkDensity)) < \(String(format: "%.4f", configuration.blankPageInkDensityThreshold)), no line of glyphs, \(read))"
                         if let what = blankEvidence?.possiblePrint(dpi: configuration.processingDPI) {
                             possiblyPrinted = true

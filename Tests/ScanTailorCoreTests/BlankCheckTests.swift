@@ -18,6 +18,13 @@ private struct NoWordsOCR: OCREngine {
     func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] { [] }
 }
 
+/// An OCR engine that fails on every page.
+private struct FailingOCR: OCREngine {
+    func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] {
+        throw .recognitionFailed(reason: "test")
+    }
+}
+
 /// Finding C6 and ruling R5: a page with a line of print is never blank, whatever OCR reads; a blank page is drawn
 /// blank wherever it is kept; a blank page left out with glyphs on it is listed.
 @Suite("Blank check (finding C6)")
@@ -353,6 +360,17 @@ struct BlankCheckTests {
         #expect(manifest.pages[3].blankEvidence == nil, "the figure page is not blank")
         #expect(manifest.prunedPages.first?.reason.contains("OCR words") == false, "no OCR ran")
         #expect(manifest.prunedPages.first?.reason.contains("nothing but specks and streaks") == true)
+    }
+
+    @Test("When OCR fails, a blank page's reason says so, not 0 OCR words (review B D3)")
+    func ocrFailed() async throws {
+        let manifest = try await Self.pipeline()
+            .processGrayscalePages(Self.book(middle: Self.linePage, last: Self.streakPage),
+                                   writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: FailingOCR())
+            .manifest
+        let reason = try #require(manifest.prunedPages.first?.reason)
+        #expect(!reason.contains("0 OCR words"), "\(reason)")
+        #expect(reason.contains("OCR failed"), "\(reason)")
     }
 
     @Test("On a page drawn blank a streak-shaped piece at the slice's edge raises no line; a compact one does (review A1, singer.1994 s5)")

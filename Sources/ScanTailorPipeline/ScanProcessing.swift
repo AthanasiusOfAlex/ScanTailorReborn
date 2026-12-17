@@ -140,11 +140,13 @@ struct SliceOutcome: Sendable, Codable {
     var drawnWhole: Bool = false
     /// What the blank check found on a low-ink page (`nil` when it was not checked: enough ink).
     var blankEvidence: BlankEvidence? = nil
+    /// The blank check's OCR threw, so the verdict came from the evidence alone (review B D3).
+    var ocrFailed: Bool = false
 
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
-        case drawnWhole, blankEvidence
+        case drawnWhole, blankEvidence, ocrFailed
     }
 
     init(
@@ -191,6 +193,7 @@ struct SliceOutcome: Sendable, Codable {
         isBlank = try c.decodeIfPresent(Bool.self, forKey: .isBlank)
         drawnWhole = try c.decodeIfPresent(Bool.self, forKey: .drawnWhole) ?? false
         blankEvidence = try c.decodeIfPresent(BlankEvidence.self, forKey: .blankEvidence)
+        ocrFailed = try c.decodeIfPresent(Bool.self, forKey: .ocrFailed) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -211,6 +214,7 @@ struct SliceOutcome: Sendable, Codable {
         try c.encodeIfPresent(isBlank, forKey: .isBlank)
         try c.encode(drawnWhole, forKey: .drawnWhole)
         try c.encodeIfPresent(blankEvidence, forKey: .blankEvidence)
+        if ocrFailed { try c.encode(ocrFailed, forKey: .ocrFailed) }
     }
 }
 
@@ -576,6 +580,7 @@ extension BookPipelineCoordinator {
         let inkDensity = totalPixels > 0 ? Double(inkPixels) / Double(totalPixels) : 0.0
         var isBlank: Bool? = nil
         var blankEvidence: BlankEvidence? = nil
+        var ocrFailed = false
         if inkDensity < configuration.blankPageInkDensityThreshold {
             // A line of glyph-sized pieces, or a picture, is print whatever OCR reads (finding C6: a faint line that
             // Vision did not read). Without either, the page is blank unless OCR reads a word on it; without OCR (or
@@ -602,6 +607,7 @@ extension BookPipelineCoordinator {
                     isBlank = !observations.contains { $0.confidence >= 0.60 && $0.text.contains { $0.isLetter } }
                 } catch {
                     isBlank = evidence.holdsOnlySpecksAndStreaks
+                    ocrFailed = true
                 }
                 clock.add("pass1.blankCheck", ContinuousClock.now - start)
             } else {
@@ -626,6 +632,7 @@ extension BookPipelineCoordinator {
             isBlank: isBlank
         )
         outcome.blankEvidence = blankEvidence
+        outcome.ocrFailed = ocrFailed
         return outcome
     }
 
