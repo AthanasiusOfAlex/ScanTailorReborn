@@ -4,15 +4,16 @@
 keep their place (R3, R4), outlier pages are fitted (R7), the margins are pinned (R1), what was left of 2.4 is
 placed (F1, F2, N1 to N4), the control cajetan-ii-ii-64-7 is clean again. Every sample was looked at by page
 reviewers (nine reviews over two runs) and one claimed loss was refuted.
-**Release v1.1.1** was made on 2026-12-15, before session 4 (tag `v1.1.1` on `498df1c`; Homebrew tap and the
-installed plugin are at 1.1.1). Everything of sessions 4 and 5 is unreleased. **The user decided on 2026-12-15:
-v1.1.2 is released after session 5**; the arbiter asked on 2026-12-17 at the end of the session (see the end
-of the session log for the answer, if one was given).
+**Release v1.1.2** was made on 2026-12-17, on the user's word, after session 5: sessions 4 and 5 are in it
+(tag `v1.1.2` on `14d3b8d`, `main` pushed; the Homebrew tap delivers 1.1.2, commit `3e08a54` there; the plugin
+manifest says 1.1.2). **The installed plugin is updated by the user** with the two commands of finding 3.3;
+it is not recorded here as done. Release v1.1.1 was made on 2026-12-15, before session 4 (tag on `498df1c`).
 **Next:** session 6 (fix 6: desk mask, perspective, camera margins, blank pruning, scope and covers).
 [RESUME.md](RESUME.md) holds the prompt for it.
-**Branch:** `fix/v110-findings`, cut from `main` at `2b50a9c` on 2026-12-15, holds sessions 4 and 5 and is **not pushed and
-not merged**. The worktree `.claude/worktrees/agent-aadf0aaafd4c2102e` with the branch `feature/jbig2` is left
-over from the JBIG2 work (its commits are on the fix branch as `39c4a0f`) and can be removed on the user's word.
+**Branch:** sessions 4 and 5 ran on `fix/v110-findings`, cut from `main` at `2b50a9c`. On 2026-12-17 it was merged
+into `main` (fast-forward) with the release and deleted here (it was never pushed). `main` holds everything. A
+session cuts the branch again from `main`. The worktree `.claude/worktrees/agent-aadf0aaafd4c2102e` with the branch `feature/jbig2` is left
+over from the JBIG2 work (its commits are on `main` as `39c4a0f`) and can be removed on the user's word.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
 and resume prompt are in git at commit `027c776` (`docs/testing/HANDOFF.md`, `docs/testing/RESUME.md`); this file
 replaces them. There is one handoff and one resume prompt, here.
@@ -61,7 +62,7 @@ be committed; whether these documents stay is revisited at the end.
 ### Where state lives
 
 - **Git:** branch `fix/v110-findings`, cut from `main` at the start of a session (it was merged and deleted after
-  session 3); one commit per fix. **No push, no merge, no tag, no release without the user's word.**
+  sessions 3 and 5); one commit per fix. **No push, no merge, no tag, no release without the user's word.**
   Releases are proposed at three points: after session 3 (the silent-loss fixes, v1.1.1), after session 8 (v1.2.0),
   and at the end.
 - **This folder:** `HANDOFF.md` (state, plan, closure table) and `RESUME.md` (the prompt for the next session).
@@ -178,8 +179,8 @@ The arbiter's context was summarized once.
 | 1 | The harness, and fix 1 (marks erased inside the block) | **Done** (2026-12-14); see the session log |
 | 2 | Fix 2 (the warnings), and R9 | **Done** (2026-12-14); see the session log |
 | 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | **Done** (2026-12-15); see the session log. The user is asked about v1.1.1 |
-| 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model); the spine of a crease; JBIG2 | **Done** (2026-12-15); see the session log. Release v1.1.2 after session 5 (the user, 2026-12-15) |
-| 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | **Built and committed** (2026-12-15), all 37 placement cases pass on `fix-s5`; **not closed**: `fix-s5b` to be checked, no page reviewed, 2.4 edge cases and the control cajetan open. See the session log |
+| 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model); the spine of a crease; JBIG2 | **Done** (2026-12-15); see the session log. Released in v1.1.2 (2026-12-17) |
+| 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | **Done** (2026-12-17, in two parts); see the two session log entries. Closing run `fix-s5d`. Released in v1.1.2 |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | Open |
 | 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | Open |
 | 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | Open |
@@ -1427,7 +1428,18 @@ worse. The fast suite and the filtered debug suites of every touched suite exit 
 after each change, and by the arbiter on the merged tree).
 
 **The release:** the arbiter asked the user about v1.1.2 on 2026-12-17 at 15:10 and put the vasquez.1631 trade
-to them. No answer is recorded here yet.
+to them. **The user answered "Release v1.1.2"** the same day, with the trade before them and without asking for
+the cajetan cure to be taken out: the cure stays, and vasquez.1631 is a known cost of this version (the
+CHANGELOG says so). What was done, by the steps of "Releasing" in [../DEVELOPMENT.md](../DEVELOPMENT.md):
+`14d3b8d` "Release v1.1.2" (the CHANGELOG's section 10 is named v1.1.2; `plugin.json` at 1.1.2; the skill
+mirrors were already equal), `scripts/test.sh fast` exit 0 on it, `main` fast-forwarded to it and pushed, the
+tag `v1.1.2` on it and pushed; in the tap the formula points at the tag's tarball (sha256 `ff8bc9f8…a57abf`),
+built from source in 58 s, `brew test` and `brew audit --strict` exit 0, pushed as `3e08a54` (that commit lacks
+the Co-Authored-By line the earlier tap commits carry). The CLI on this machine is 1.1.2. The repository has
+no GitHub release pages, as before. The branch `fix/v110-findings` is deleted (merged, never pushed). **Left to
+the user:** `claude plugin marketplace update scantailor-reborn`, then
+`claude plugin update scantailor-reborn@scantailor-reborn`. The rings ran on `0a5aa49`; the two commits after
+it up to the tag change documents and the version only. The full debug suite was not run (the user's rule).
 
 **Measured costs.** Five-hour limit: 15 % at 11:54, 30 % at 12:14, 40 % at 12:43, 52 % at 13:48, 63 % at 14:15
 (the window reset at 14:30), 3 % at 15:06 in the new window: about 50 points for the whole part. Weekly at the

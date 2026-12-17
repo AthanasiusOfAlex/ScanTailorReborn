@@ -6,11 +6,11 @@ twelve sessions. **Sessions 0 to 5 are done.** The plan, the rulings, the rules 
 
 ## Where things stand
 
-- **The branch `fix/v110-findings`** holds sessions 4 and 5. `main` is at release v1.1.1. The user decided on
-  2026-12-15 that v1.1.2 is released after session 5, and was asked about it on 2026-12-17 when session 5
-  closed. **Read the end of the session 5 log (second part) in the handoff: if it records the release, start
-  from `main` as released (cut the branch again); if it records no answer, ask before anything else.** Nothing
-  is pushed, merged or tagged without the user's word.
+- **Release v1.1.2 was made on 2026-12-17** on the user's word: sessions 4 and 5 are on `main`, pushed, tagged
+  `v1.1.2` (on `14d3b8d`), and the Homebrew tap delivers it. The branch `fix/v110-findings` was merged and
+  deleted: **cut it again from `main`** before the first commit. The update of the installed plugin is the
+  user's (two commands, in the handoff's header); ask whether it was done only if the skill text matters to the
+  session. Nothing more is pushed, merged or tagged without the user's word.
 - **Session 5 as closed** (session log in the handoff, two entries): each page is centred and framed on its
   text block, with side margins for the book's marginal print (R8); a page that is not full keeps its drop
   from the head, in books whose heads agree within 0.20 in (R3, R4); outlier pages are fitted (R7); the margins
@@ -26,8 +26,8 @@ twelve sessions. **Sessions 0 to 5 are done.** The plan, the rulings, the rules 
   `flags-diff.py` from `fix-s5d`.
 - **Known and left by session 5, for this session** (the handoff's plan of session 6 has them with numbers):
   vasquez.1631 finds its column rule on some pages only, so its text blocks have two widths and p4, p13 stand
-  off the column (this is the price of the cajetan cure, taken by the arbiter and put to the user; if the user
-  did not accept it, the commit is `2447f98` with `b80da46` on top); gury.1866 p13 and five more clusters that
+  off the column (this is the price of the cajetan cure, taken by the arbiter, put to the user and released with
+  v1.1.2; the cure is `2447f98` with `b80da46` on top); gury.1866 p13 and five more clusters that
   touch the bitmap border; singer.1994 p5, an empty endpaper that is not pruned; print missing since v1.1.0 on
   torrell.2015 p1, p11, p12 and pellegrino.1988 p4.
 - **Left over on disk, removable on the user's word:** the worktrees `.claude/worktrees/agent-aadf0aaafd4c2102e`
