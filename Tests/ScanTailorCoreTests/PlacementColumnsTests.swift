@@ -237,7 +237,8 @@ struct RegistrationUnderRuleVTests {
 
     /// Six pages whose first baseline is 26 to 33 px below the box top, and two pages whose first baseline is 10 px
     /// below it (an ornament above the first line): page 6 starts at the head of the scan's frame, page 7 20 px below
-    /// it. The body line is the median offset, 29 px below the frame top: 179.
+    /// it. The body line is the median offset of all eight, 29 px below the frame top (179); without page 6, when rule N3
+    /// refuses it, 30 px (180).
     static func inputs(_ extra: [(top: Int, height: Int)] = [(200, 1100), (220, 1100)]) -> [VerticalRegistration.PageInput] {
         let offsets = [28, 33, 30, 26, 31, 30]
         var pages = offsets.enumerated().map { i, off -> VerticalRegistration.PageInput in
@@ -256,18 +257,20 @@ struct RegistrationUnderRuleVTests {
         let result = VerticalRegistration().register(
             pages: Self.inputs(), versoFrame: Self.frame, rectoFrame: Self.frame, bodyLinePitch: 40,
             placementSnapPixels: 15, versoSourceFrame: Self.source, rectoSourceFrame: Self.source)
-        // Page 6: registered at 169, its scan drop puts it at 150: 19 px > snap.
+        // Page 6: registered at 169 (170 on the line taken without it), its scan drop puts it at 150: 19 px > snap.
         #expect(result.plans[6].destinationOrigin.y == 150)
         #expect(result.records[6].method == .preserved)
         #expect(result.records[6].flags.contains("registration:disagreesWithScan"))
         #expect(result.records[6].shiftPixels == 0)
-        // Page 7: registered at 169, its scan drop is 20 px: it agrees.
-        #expect(result.plans[7].destinationOrigin.y == 169)
+        // The refused page does not feed the body line: 30 px below the frame top, not 29.
+        #expect(result.summary.bodyLineY == 180)
+        // Page 7: registered at 170, its scan drop is 20 px: it agrees.
+        #expect(result.plans[7].destinationOrigin.y == 170)
         #expect(result.records[7].method == .bodyBaseline)
-        // The typical pages register as before.
+        // The typical pages register on the line.
         for i in 0..<6 {
             #expect(result.records[i].method == .bodyBaseline, "page \(i)")
-            #expect(result.records[i].anchorCanvasY == 179, "page \(i)")
+            #expect(result.records[i].anchorCanvasY == 180, "page \(i)")
         }
     }
 
@@ -310,6 +313,64 @@ struct RegistrationUnderRuleVTests {
         #expect(result.records[6].method == .bodyBaseline)
         #expect(result.records[6].flags.isEmpty, "\(result.records[6].flags)")
         #expect(result.plans[6].destinationOrigin.y == 154)
+    }
+
+    /// A headerless book of four full pages on a tall frame (vasquez.1614 in run fix-s6a): pages 0 and 1 have their first
+    /// baseline 108 and 112 px below the box top and start 77 and 55 px below the scan's frame; pages 2 and 3 have a
+    /// mis-measured first line (308 and 461 px down) and start at the scan's frame. All four hang from the frame top.
+    static func refusedPagesBook(order: [Int] = [0, 1, 2, 3]) -> [VerticalRegistration.PageInput] {
+        let tops = [277, 255, 200, 200], offsets = [108, 112, 308, 461]
+        return order.map { k in
+            let box = Rect2I(x: 100, y: tops[k], width: 800, height: 1100)
+            let p = MarginHarmonizer.PageLayoutPlan(
+                pageIndex: k, side: k % 2 == 0 ? .recto : .verso, tier: .fullBody, wasOutlierTrimmed: false,
+                sourceContentBox: box, retainedClusterBoxes: [box], rejectedClusterBoxes: [],
+                destinationOrigin: Point2I(x: 100, y: 150), canvasSize: Size2I(width: 1000, height: 7000))
+            return .init(plan: p, anchor: body(p, offset: offsets[k]))
+        }
+    }
+
+    static func registerRefusedPagesBook(order: [Int] = [0, 1, 2, 3]) -> VerticalRegistration.Result {
+        let tall = Rect2I(x: 100, y: 150, width: 800, height: 5800)
+        return VerticalRegistration().register(
+            pages: refusedPagesBook(order: order), versoFrame: tall, rectoFrame: tall, bodyLinePitch: 265,
+            placementSnapPixels: 77, versoSourceFrame: Self.source, rectoSourceFrame: Self.source)
+    }
+
+    @Test("Pages that rule N3 refuses do not feed the body line of a headerless book: the good pages stay put")
+    func refusedPagesDoNotFeedTheBodyLine() throws {
+        // With all four the median offset is 210 (line 360), which would move pages 0 and 1 down 102 and 98 px: within
+        // the snap of their scans' drops (227 and 205), so N3 would let them through. Pages 2 and 3 are refused, and the
+        // line taken without them is 110 px below the frame top (260): pages 0 and 1 move 2 px.
+        let result = Self.registerRefusedPagesBook()
+        #expect(result.summary.bodyLineY == 260)
+        #expect(result.summary.headerLineY == nil)
+        #expect(result.records[0].method == .bodyBaseline && result.records[0].shiftPixels == 2)
+        #expect(result.records[1].method == .bodyBaseline && result.records[1].shiftPixels == -2)
+        #expect(result.plans[0].destinationOrigin.y == 152 && result.plans[1].destinationOrigin.y == 148)
+        #expect(result.records[0].anchorCanvasY == 260 && result.records[1].anchorCanvasY == 260)
+        // Pages 2 and 3, tested again on the new line (origins -48 and -201 against the drop 150), stay refused.
+        for i in 2...3 {
+            #expect(result.records[i].method == .preserved, "page \(i)")
+            #expect(result.records[i].flags == ["registration:disagreesWithScan"], "page \(i)")
+            #expect(result.plans[i].destinationOrigin.y == 150, "page \(i)")
+        }
+        #expect(result.summary.bodyPageCount == 2)
+        #expect(result.summary.preservedPageCount == 2)
+        #expect(result.summary.maxShiftPixels == 2)
+    }
+
+    @Test("The body line taken without the refused pages does not depend on the order of the pages")
+    func refusedPagesInAnyOrder() throws {
+        let reference = Self.registerRefusedPagesBook()
+        for order in [[3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]] {
+            let result = Self.registerRefusedPagesBook(order: order)
+            #expect(result.summary == reference.summary, "order \(order)")
+            for (position, k) in order.enumerated() {
+                #expect(result.records[position] == reference.records[k], "order \(order), page \(k)")
+                #expect(result.plans[position].destinationOrigin == reference.plans[k].destinationOrigin, "order \(order), page \(k)")
+            }
+        }
     }
 
     @Test("Without rule V (no snap) registration moves the page as before")

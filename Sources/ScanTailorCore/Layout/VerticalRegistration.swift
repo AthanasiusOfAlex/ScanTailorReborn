@@ -135,7 +135,8 @@ public struct VerticalRegistrationSummary: Sendable, Equatable, Codable {
 /// stands far below the head (``MarginHarmonizer/PageLayoutPlan/runningHeaderRefused``; flag
 /// `registration:headerRefused`). In a book where rule V applies, a page whose first body baseline would move it more
 /// than the snap away from the drop it has on its scan, and more than the snap from where the harmonizer put it,
-/// keeps the harmonizer's position too (rule N3; flag `registration:disagreesWithScan`).
+/// keeps the harmonizer's position too (rule N3; flag `registration:disagreesWithScan`). Such a page does not feed the
+/// lines either: when N3 refuses pages, the lines are taken again without them and the pages placed once more.
 public struct VerticalRegistration: Sendable {
     /// Tuning parameters.
     public struct Configuration: Sendable, Equatable {
@@ -332,87 +333,116 @@ public struct VerticalRegistration: Sendable {
             candidates[i] = Candidate(kind: anchor.kind == .runningHeader ? .header : .body, forced: forced)
         }
 
-        // 2. Reference offsets from automatically eligible pages (medians, relative to the frame top).
-        var headerOffsets: [Double] = []
-        var bodyAfterHeader: [Double] = []
-        var bodyOffsets: [Double] = []
-        for (i, candidate) in candidates where !candidate.forced {
-            guard let box = pages[i].plan.sourceContentBox, let anchor = pages[i].anchor, let anchorY = anchor.anchorY else { continue }
-            switch candidate.kind {
-            case .header:
-                headerOffsets.append(Double(anchorY - box.minY))
-                if let body = anchor.firstBodyBaselineY, let header = anchor.headerBaselineY, body > header {
-                    bodyAfterHeader.append(Double(body - header))
+        // 2. Reference offsets from automatically eligible pages (medians, relative to the frame top), leaving out the
+        // pages in `refused`.
+        func lines(excluding refused: Set<Int>) -> (header: Int?, body: Int?) {
+            var headerOffsets: [Double] = []
+            var bodyAfterHeader: [Double] = []
+            var bodyOffsets: [Double] = []
+            for (i, candidate) in candidates where !candidate.forced && !refused.contains(i) {
+                guard let box = pages[i].plan.sourceContentBox, let anchor = pages[i].anchor, let anchorY = anchor.anchorY else { continue }
+                switch candidate.kind {
+                case .header:
+                    headerOffsets.append(Double(anchorY - box.minY))
+                    if let body = anchor.firstBodyBaselineY, let header = anchor.headerBaselineY, body > header {
+                        bodyAfterHeader.append(Double(body - header))
+                    }
+                case .body:
+                    bodyOffsets.append(Double(anchorY - box.minY))
                 }
-            case .body:
-                bodyOffsets.append(Double(anchorY - box.minY))
             }
-        }
-        let headerOffset = RunningHeaderDetector.median(headerOffsets).map { Int($0.rounded()) }
-        let bodyOffset: Int? = {
+            let headerOffset = RunningHeaderDetector.median(headerOffsets).map { Int($0.rounded()) }
             if let headerOffset, let gap = RunningHeaderDetector.median(bodyAfterHeader) {
-                return headerOffset + Int(gap.rounded())
+                return (headerOffset, headerOffset + Int(gap.rounded()))
             }
-            return RunningHeaderDetector.median(bodyOffsets).map { Int($0.rounded()) }
-        }()
+            return (headerOffset, RunningHeaderDetector.median(bodyOffsets).map { Int($0.rounded()) })
+        }
 
-        // 3. Place the candidates.
-        var maxShift = 0
-        for (i, candidate) in candidates.sorted(by: { $0.key < $1.key }) {
-            guard let box = pages[i].plan.sourceContentBox, let anchorY = pages[i].anchor?.anchorY else { continue }
-            let pageFrame = frame(i)
-            let reference = candidate.kind == .header ? headerOffset : bodyOffset
-            guard let reference else {
-                records[i] = PageVerticalRegistration(method: .boxTop, flags: ["registration:noReference"])
-                continue
-            }
-            let targetY = pageFrame.minY + reference
-            let wantedY = targetY - (anchorY - box.minY)
-            let currentY = pages[i].plan.destinationOrigin.y
-            let canvasH = pages[i].plan.canvasSize.height
-
-            var flags: [String] = candidate.forced ? ["override:anchor"] : []
-            if !candidate.forced {
-                var limit = Double(pageFrame.height) * configuration.maxShiftFrameFraction
-                if let bodyLinePitch, bodyLinePitch > 0 {
-                    limit = min(limit, configuration.maxShiftPitches * bodyLinePitch)
-                }
-                if Double(abs(wantedY - currentY)) > limit {
-                    records[i] = PageVerticalRegistration(method: .boxTop, flags: ["registration:shiftTooLarge"])
+        // 3. Place the candidates on the lines (on copies of the plans and records decided in step 1).
+        func place(headerOffset: Int?, bodyOffset: Int?) -> (plans: [MarginHarmonizer.PageLayoutPlan], records: [PageVerticalRegistration], maxShift: Int) {
+            var newPlans = plans
+            var newRecords = records
+            var maxShift = 0
+            for (i, candidate) in candidates.sorted(by: { $0.key < $1.key }) {
+                guard let box = pages[i].plan.sourceContentBox, let anchorY = pages[i].anchor?.anchorY else { continue }
+                let pageFrame = frame(i)
+                let reference = candidate.kind == .header ? headerOffset : bodyOffset
+                guard let reference else {
+                    newRecords[i] = PageVerticalRegistration(method: .boxTop, flags: ["registration:noReference"])
                     continue
                 }
-            }
-            // Rule F1: a move that would take the box past the canvas edge stops the fit's clearance short of it, or
-            // the book's margin there when smaller.
-            let clearance = max(0, edgeClearancePixels)
-            let head = min(clearance, max(0, pageFrame.minY))
-            let foot = min(clearance, max(0, (canvasHeight ?? canvasH) - pageFrame.maxY))
-            let newY = MarginHarmonizer.clampOrigin(wantedY, span: box.height, canvasSpan: canvasH, lead: head, trail: foot)
-            // Rule N3: under rule V a first body baseline that would move the page away from the drop it has on its scan
-            // (by more than the snap) is not trusted: the page has no header on a side with headers, or its first
-            // line is not where the full pages' first line is. The harmonizer's position stands. The origin compared
-            // is the one the anchor asks for, before the clamp: a clamp that happens to stop near the scan's drop
-            // does not make the anchor right, and one that stops away from it does not make it wrong. A move within
-            // the snap of the harmonizer's position is a baseline correction, not a page moved: a full page that
-            // hangs from the top though its scan's head strays beyond the snap is registered as any other.
-            if !candidate.forced, candidate.kind == .body, let snap = placementSnapPixels, abs(newY - currentY) > snap,
-               let source = pages[i].plan.side == .verso ? versoSourceFrame : rectoSourceFrame,
-               abs(wantedY - (pageFrame.minY + box.minY - source.minY)) > snap {
-                records[i] = PageVerticalRegistration(method: .preserved, flags: ["registration:disagreesWithScan"])
-                continue
-            }
-            if newY != wantedY { flags.append("registration:clamped") }
+                let targetY = pageFrame.minY + reference
+                let wantedY = targetY - (anchorY - box.minY)
+                let currentY = pages[i].plan.destinationOrigin.y
+                let canvasH = pages[i].plan.canvasSize.height
 
-            plans[i].destinationOrigin = Point2I(x: plans[i].destinationOrigin.x, y: newY)
-            let shift = newY - currentY
-            maxShift = max(maxShift, abs(shift))
-            records[i] = PageVerticalRegistration(
-                method: candidate.kind == .header ? .header : .bodyBaseline,
-                shiftPixels: shift,
-                anchorCanvasY: newY + (anchorY - box.minY),
-                flags: flags
-            )
+                var flags: [String] = candidate.forced ? ["override:anchor"] : []
+                if !candidate.forced {
+                    var limit = Double(pageFrame.height) * configuration.maxShiftFrameFraction
+                    if let bodyLinePitch, bodyLinePitch > 0 {
+                        limit = min(limit, configuration.maxShiftPitches * bodyLinePitch)
+                    }
+                    if Double(abs(wantedY - currentY)) > limit {
+                        newRecords[i] = PageVerticalRegistration(method: .boxTop, flags: ["registration:shiftTooLarge"])
+                        continue
+                    }
+                }
+                // Rule F1: a move that would take the box past the canvas edge stops the fit's clearance short of it, or
+                // the book's margin there when smaller.
+                let clearance = max(0, edgeClearancePixels)
+                let head = min(clearance, max(0, pageFrame.minY))
+                let foot = min(clearance, max(0, (canvasHeight ?? canvasH) - pageFrame.maxY))
+                let newY = MarginHarmonizer.clampOrigin(wantedY, span: box.height, canvasSpan: canvasH, lead: head, trail: foot)
+                // Rule N3: under rule V a first body baseline that would move the page away from the drop it has on its
+                // scan (by more than the snap) is not trusted: the page has no header on a side with headers, or its
+                // first line is not where the full pages' first line is. The harmonizer's position stands. The origin
+                // compared is the one the anchor asks for, before the clamp: a clamp that happens to stop near the
+                // scan's drop does not make the anchor right, and one that stops away from it does not make it wrong. A
+                // move within the snap of the harmonizer's position is a baseline correction, not a page moved: a full
+                // page that hangs from the top though its scan's head strays beyond the snap is registered as any other.
+                if !candidate.forced, candidate.kind == .body, let snap = placementSnapPixels, abs(newY - currentY) > snap,
+                   let source = pages[i].plan.side == .verso ? versoSourceFrame : rectoSourceFrame,
+                   abs(wantedY - (pageFrame.minY + box.minY - source.minY)) > snap {
+                    newRecords[i] = PageVerticalRegistration(method: .preserved, flags: ["registration:disagreesWithScan"])
+                    continue
+                }
+                if newY != wantedY { flags.append("registration:clamped") }
+
+                newPlans[i].destinationOrigin = Point2I(x: newPlans[i].destinationOrigin.x, y: newY)
+                let shift = newY - currentY
+                maxShift = max(maxShift, abs(shift))
+                newRecords[i] = PageVerticalRegistration(
+                    method: candidate.kind == .header ? .header : .bodyBaseline,
+                    shiftPixels: shift,
+                    anchorCanvasY: newY + (anchorY - box.minY),
+                    flags: flags
+                )
+            }
+            return (newPlans, newRecords, maxShift)
         }
+
+        // Pages that rule N3 refuses do not feed the lines: a refused page's first line disagrees with its scan, so its
+        // offset is no evidence of where the book's first line stands (two refused pages of four set the body line of a
+        // headerless book 100 px low, and the two good pages followed it). When the first placement refuses any, the
+        // lines are taken again without them and every candidate is placed once more on the new lines, rule N3 judging
+        // each page against them. The lines are not taken a third time, so this ends, and both passes
+        // depend only on the set of pages, not their order. N3 refuses only body pages, so only a body line measured
+        // from body pages (a book without a header line) can change.
+        var reference = lines(excluding: [])
+        var placed = place(headerOffset: reference.header, bodyOffset: reference.body)
+        let refused = Set(candidates.keys.filter { placed.records[$0].flags.contains("registration:disagreesWithScan") })
+        if !refused.isEmpty {
+            let clean = lines(excluding: refused)
+            if clean != reference {
+                reference = clean
+                placed = place(headerOffset: clean.header, bodyOffset: clean.body)
+            }
+        }
+        plans = placed.plans
+        records = placed.records
+        let maxShift = placed.maxShift
+        let headerOffset = reference.header
+        let bodyOffset = reference.body
 
         // 4. Telemetry.
         func canvasY(_ baseline: Int?, _ index: Int, _ plan: MarginHarmonizer.PageLayoutPlan) -> Int? {
