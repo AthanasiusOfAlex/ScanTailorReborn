@@ -323,5 +323,6 @@ Rulings R5 and R6 of the v1.1.0 stress test (the PDF's pages match the book's pa
 - **Changed: the "registration moved the page" line skips a page whose anchor the adjustments file forced, and a clamped page** (review B P7), which was listed twice.
 - PIPELINE says which pages feed the registration lines: pages left on the box top for a shift too large do (review B D2).
 - **Fixed: a blank page's reason said "0 OCR words" when OCR had failed** (review B D3); it now says "OCR failed".
+- **Fixed: a page whose only print is a horizontal rule counted as blank** (review B P5): a rule was a streak. A streak at least 0.5 in long within 5 degrees of horizontal now makes the page possibly printed (the streaks on the samples' blank pages all stand near vertical).
 - Cached scans from earlier versions are not reused.
 

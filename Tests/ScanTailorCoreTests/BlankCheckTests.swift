@@ -181,6 +181,26 @@ struct BlankCheckTests {
         #expect(dust.holdsOnlySpecksAndStreaks)
     }
 
+    /// A page whose only print is a separator rule, 1.5 in by 0.01 in.
+    static let rulePage = lowInk { fill(Rect2I(x: 75, y: 375, width: 450, height: 3), into: &$0) }
+
+    @Test("A printed rule is possibly print; a streak near vertical is not (review B P5)")
+    func rules() async throws {
+        let dpi = 300
+        let rule = BlankEvidence.measure(Self.bitmap(Self.rulePage), dpi: dpi)
+        #expect(rule.markCount == 0 && rule.ruleCount == 1 && rule.possiblyPrinted)
+        #expect(rule.possiblePrint(dpi: dpi)?.contains("1 horizontal rule (1.50 in long)") == true)
+        var slanted = GrayscaleBuffer(width: 600, height: 750, dpi: dpi, initialValue: 235)
+        Self.segment(from: (200, 100), to: (290, 450), width: 2, into: &slanted)   // 75 degrees, as donagan.1977 s14's hairline
+        #expect(BlankEvidence.measure(Self.bitmap(slanted), dpi: dpi).holdsOnlySpecksAndStreaks)
+        #expect(BlankEvidence.measure(Self.bitmap(Self.streakPage), dpi: dpi).ruleCount == 0)
+        let manifest = try await Self.pipeline()
+            .processGrayscalePages(Self.book(middle: Self.streakPage, last: Self.rulePage),
+                                   writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+            .manifest
+        #expect(manifest.prunedPages.first?.possiblyPrinted == true, "a page of a rule left out is listed")
+    }
+
     @Test("A kept or left-out page whose only print is a small folio is listed as possibly printed (review B F1)")
     func smallFolioListed() async throws {
         for folio in [Self.smallFolioPage, Self.onesFolioPage] {
@@ -227,7 +247,7 @@ struct BlankCheckTests {
         let json = #"{"glyphCount":2,"longestLine":1,"pictureCount":0}"#
         let evidence = try JSONDecoder().decode(BlankEvidence.self, from: Data(json.utf8))
         #expect(evidence.markCount == 0 && evidence.largestMark == nil && !evidence.possiblyPrinted)
-        #expect(evidence.figurePairs == 0 && evidence.smallGlyphCount == 0 && evidence.pageSize == nil)
+        #expect(evidence.figurePairs == 0 && evidence.smallGlyphCount == 0 && evidence.ruleCount == 0 && evidence.pageSize == nil)
     }
 
     // MARK: - Pipeline

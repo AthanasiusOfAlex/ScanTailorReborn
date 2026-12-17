@@ -1,3 +1,4 @@
+import Foundation
 import ScanTailorContracts
 
 /// What a low-ink page holds that may be print (finding C6): glyph-sized pieces of ink standing in a row, pictures,
@@ -38,6 +39,11 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     public var smallGlyphCount: Int
     /// The box of the largest such piece (`nil` without them).
     public var largestSmallGlyph: Rect2I?
+    /// Printed rules: streaks at least ``ruleMinimumInches`` long within ``ruleMaximumSlantDegrees`` of horizontal
+    /// (a separator, the lines of a ruled page). `0` in older records.
+    public var ruleCount: Int
+    /// The box of the longest rule (`nil` without rules).
+    public var longestRule: Rect2I?
     /// The size of the measured page in pixels, so that a report can tell what lay in the edge band the check does
     /// not look at. `nil` in older records.
     public var pageSize: Size2I?
@@ -45,7 +51,7 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     public init(
         glyphCount: Int, longestLine: Int, pictureCount: Int, markCount: Int = 0, largestMark: Rect2I? = nil,
         figurePairs: Int = 0, figurePair: Rect2I? = nil, smallGlyphCount: Int = 0, largestSmallGlyph: Rect2I? = nil,
-        pageSize: Size2I? = nil
+        ruleCount: Int = 0, longestRule: Rect2I? = nil, pageSize: Size2I? = nil
     ) {
         self.glyphCount = glyphCount
         self.longestLine = longestLine
@@ -56,12 +62,14 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
         self.figurePair = figurePair
         self.smallGlyphCount = smallGlyphCount
         self.largestSmallGlyph = largestSmallGlyph
+        self.ruleCount = ruleCount
+        self.longestRule = longestRule
         self.pageSize = pageSize
     }
 
     private enum CodingKeys: String, CodingKey {
         case glyphCount, longestLine, pictureCount, markCount, largestMark, figurePairs, figurePair, smallGlyphCount,
-             largestSmallGlyph, pageSize
+             largestSmallGlyph, ruleCount, longestRule, pageSize
     }
 
     public init(from decoder: Decoder) throws {
@@ -75,6 +83,8 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
         figurePair = try c.decodeIfPresent(Rect2I.self, forKey: .figurePair)
         smallGlyphCount = try c.decodeIfPresent(Int.self, forKey: .smallGlyphCount) ?? 0
         largestSmallGlyph = try c.decodeIfPresent(Rect2I.self, forKey: .largestSmallGlyph)
+        ruleCount = try c.decodeIfPresent(Int.self, forKey: .ruleCount) ?? 0
+        longestRule = try c.decodeIfPresent(Rect2I.self, forKey: .longestRule)
         pageSize = try c.decodeIfPresent(Size2I.self, forKey: .pageSize)
     }
 
@@ -93,6 +103,11 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     public static let streakMaximumWidthInches = 0.04
     /// A figure of type size is at least this tall (inches): an old-style figure of 8 pt type, or a "1" of it.
     public static let figureMinimumInches = 0.045
+    /// A printed rule is a streak at least this long (inches)...
+    public static let ruleMinimumInches = 0.5
+    /// ...within this many degrees of horizontal. Every streak on the corpus's blank pages (scanner streaks, leaf
+    /// edges, hairs) stands within 15 degrees of vertical (review B P5).
+    public static let ruleMaximumSlantDegrees = 5.0
     /// A lone small glyph is at least this tall (inches): dust of 0.045 to 0.048 in occurs on blank pages.
     public static let smallGlyphMinimumInches = 0.05
 
@@ -104,7 +119,7 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     /// number, a figure in outline). Such a page may be print.
     public var possiblyPrinted: Bool {
         !hasLine && !hasPicture
-            && (longestLine >= Self.possibleGlyphs || markCount > 0 || figurePairs > 0 || smallGlyphCount > 0)
+            && (longestLine >= Self.possibleGlyphs || markCount > 0 || figurePairs > 0 || smallGlyphCount > 0 || ruleCount > 0)
     }
     /// The page holds nothing but specks and streaks: it can be blank without OCR's word.
     public var holdsOnlySpecksAndStreaks: Bool { !hasLine && !hasPicture && !possiblyPrinted }
@@ -128,6 +143,10 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
         if smallGlyphCount > 0 {
             let size = largestSmallGlyph.map { String(format: " (%@%.2f x %.2f in)", smallGlyphCount > 1 ? "largest " : "", Double($0.width) / d, Double($0.height) / d) } ?? ""
             parts.append("\(smallGlyphCount) small piece\(smallGlyphCount == 1 ? "" : "s") shaped like a glyph\(size)")
+        }
+        if ruleCount > 0 {
+            let size = longestRule.map { String(format: " (%@%.2f in long)", ruleCount > 1 ? "longest " : "", Double(max($0.width, $0.height)) / d) } ?? ""
+            parts.append("\(ruleCount) horizontal rule\(ruleCount == 1 ? "" : "s")\(size)")
         }
         return parts.joined(separator: ", and ")
     }
@@ -154,7 +173,8 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     /// they are of a height within 1.5 times, level at the top or at the bottom (within 0.15 of the height; old-style
     /// figures rise and descend), and at most 0.6 heights apart. A small glyph: a figure that is not a streak,
     /// ``smallGlyphMinimumInches`` tall or more and shorter than a mark, at least 0.3 times as wide as tall, at most 60 %
-    /// inked, whose largest square of solid ink is at most 0.3 of its height (a stroke, not a blot).
+    /// inked, whose largest square of solid ink is at most 0.3 of its height (a stroke, not a blot). A rule: a streak
+    /// at least ``ruleMinimumInches`` long whose principal axis is within ``ruleMaximumSlantDegrees`` of horizontal.
     public static func measure(_ bitmap: borrowing BinaryBitmap, dpi: Int) -> BlankEvidence {
         let d = Double(max(1, dpi))
         let scale = d / 600.0
@@ -167,6 +187,8 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
         var figures: [(box: Rect2I, streak: Bool)] = []
         var smallGlyphs = 0
         var largestSmallGlyph: Rect2I? = nil
+        var rules = 0
+        var longestRule: Rect2I? = nil
         for item in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: bitmap, connectivity: .eight) {
             let c = item.component
             let b = c.boundingBox
@@ -185,7 +207,12 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
             let long = max(w, h) >= markMinimumInches * d
             let figure = h >= figureMinimumInches * d && h <= 0.25 * d && w >= 0.006 * d && w <= 1.2 * h && density >= 0.1
             guard long || figure else { continue }
-            let streak = isStreak(item.mask, dpi: d)
+            let axes = principalAxes(item.mask)
+            let streak = axes.length >= streakElongation * axes.width && axes.width <= streakMaximumWidthInches * d
+            if streak, axes.length >= ruleMinimumInches * d, abs(axes.angleDegrees) <= ruleMaximumSlantDegrees {
+                rules += 1
+                if longestRule.map({ max($0.width, $0.height) < max(b.width, b.height) }) ?? true { longestRule = b }
+            }
             if long, !streak {
                 marks += 1
                 if largestMark.map({ $0.area < b.area }) ?? true { largestMark = b }
@@ -204,7 +231,7 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
             glyphCount: glyphs.count, longestLine: longestRow(glyphs), pictureCount: pictures,
             markCount: marks, largestMark: largestMark,
             figurePairs: pairs.count, figurePair: pairs.first, smallGlyphCount: smallGlyphs,
-            largestSmallGlyph: largestSmallGlyph, pageSize: Size2I(width: width, height: height)
+            largestSmallGlyph: largestSmallGlyph, ruleCount: rules, longestRule: longestRule, pageSize: Size2I(width: width, height: height)
         )
     }
 
@@ -252,6 +279,13 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
 
     /// Whether the ink of `mask` (one component) is one straight stroke: see ``measure(_:dpi:)``.
     static func isStreak(_ mask: borrowing BinaryBitmap, dpi: Double) -> Bool {
+        let axes = principalAxes(mask)
+        return axes.length >= streakElongation * axes.width && axes.width <= streakMaximumWidthInches * dpi
+    }
+
+    /// The length and width of the ink of `mask` along the principal axes of its pixels (`sqrt(12 λ) + 1` px), and
+    /// the angle of the major axis from horizontal, in degrees (-90 to 90).
+    static func principalAxes(_ mask: borrowing BinaryBitmap) -> (length: Double, width: Double, angleDegrees: Double) {
         var n = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, syy = 0.0, sxy = 0.0
         for y in 0..<mask.height {
             for x in 0..<mask.width where mask[x, y] {
@@ -259,7 +293,7 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
                 n += 1; sx += fx; sy += fy; sxx += fx * fx; syy += fy * fy; sxy += fx * fy
             }
         }
-        guard n > 1 else { return true }
+        guard n > 1 else { return (1, 1, 0) }
         let vx = sxx / n - (sx / n) * (sx / n)
         let vy = syy / n - (sy / n) * (sy / n)
         let cxy = sxy / n - (sx / n) * (sy / n)
@@ -267,7 +301,8 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
         let spread = ((vx - vy) * (vx - vy) / 4 + cxy * cxy).squareRoot()
         let length = (12 * max(0, mean + spread)).squareRoot() + 1
         let widthAcross = (12 * max(0, mean - spread)).squareRoot() + 1
-        return length >= streakElongation * widthAcross && widthAcross <= streakMaximumWidthInches * dpi
+        let angle = 0.5 * atan2(2 * cxy, vx - vy) * 180 / .pi
+        return (length, widthAcross, angle)
     }
 
     /// The number of glyphs in the longest row.
