@@ -1383,7 +1383,8 @@ public struct ContentBoxDetector: Sendable {
     ///   0.05 in and that follow one another at vertical gaps of at most 0.5 in (a column of page or line numbers).
     ///
     /// On a camera page (`strict`) only the level rule counts, and only within 1.0 in of the text block: a photo's
-    /// margins hold desk residue and show-through, which stack as readily as numbers do.
+    /// margins hold desk residue and show-through, which stack as readily as numbers do. There a candidate of one
+    /// piece needs the partner at any distance from the block.
     static func keepMarginalPrint(
         retained: [Cluster],
         rejected: [RejectedCluster],
@@ -1468,7 +1469,9 @@ public struct ContentBoxDetector: Sendable {
         // Level, with the reach of a lone mark: a candidate of one piece more than 0.75 in from the block is level
         // only when another eligible candidate level with a line on its side shares its left or right end within
         // 0.05 in (a page number of one digit in a column of numbers too far apart to stack). Single specks far out
-        // in the margin are paper-edge dots and show-through far more often than print.
+        // in the margin are paper-edge dots and show-through far more often than print. On a camera page this holds
+        // at any distance: of the one-piece candidates of the session 4 table on camera pages, 200 were junk and one
+        // was print, and that one was not level (torrell.2015 p11: a fragment of the paper's rim, 0.65 in out).
         let farReach = 0.75 * inch
         let levelWithLine = candidates.indices.map { eligible[$0] && isLevel(candidates[$0].cluster.exactBounds) }
         func gap(_ k: Int) -> Int {
@@ -1477,7 +1480,7 @@ public struct ContentBoxDetector: Sendable {
         }
         let level = candidates.indices.map { k -> Bool in
             guard levelWithLine[k] else { return false }
-            guard (candidates[k].cluster.pieceCount ?? 0) <= 1, Double(gap(k)) > farReach else { return true }
+            guard (candidates[k].cluster.pieceCount ?? 0) <= 1, strict || Double(gap(k)) > farReach else { return true }
             let box = candidates[k].cluster.exactBounds
             return candidates.indices.contains { j in
                 j != k && levelWithLine[j] && candidates[j].left == candidates[k].left
