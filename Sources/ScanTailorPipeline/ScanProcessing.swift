@@ -274,7 +274,7 @@ extension BookPipelineCoordinator {
             String(reflecting: c.cleanerConfiguration),
             String(reflecting: c.contentDetectorConfiguration),
             String(reflecting: c.fontScaleConfiguration),
-            "rectify=\(c.enablePerspectiveRectification)",
+            "rectify=\(c.enablePerspectiveRectification);flatCopy=1",
             String(reflecting: c.quadDetectorConfiguration),
             String(reflecting: c.rectifierConfiguration),
             "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=1",
@@ -349,10 +349,18 @@ extension BookPipelineCoordinator {
             (rawScan, geometry) = clock.measure("pass1.deskMask") { maskDeskOfSourcePage(rectified, record: rectification.1) }
         }
         geometry.descreen = loaded.descreen
-        // 0b'. A camera photo: crop to the paper outline, traced on the photo before masking painted the desk over.
-        let cameraOutline = geometry.looksLikeCameraPhoto
+        // 0b'. Paper in a dark surround (a camera photo or a flat copy): crop to the paper outline, traced on the
+        //      photo before masking painted the desk over. Evenly lit paper with a straight-edged candidate is a
+        //      flat copy, not a camera photo (no strict margins, no text-block scaling).
+        let cameraOutline = geometry.hasDarkSurround
             ? clock.measure("pass1.cameraOutline") { CameraGutterLocator.Outline(photo: rectified) }
             : nil
+        if let cameraOutline {
+            geometry.illuminationSpread = cameraOutline.illuminationSpread
+            geometry.isFlatCopy = SourcePageGeometryRecord.isFlatCopy(
+                illuminationSpread: geometry.illuminationSpread, quadConfidence: geometry.detection?.confidence
+            )
+        }
         if let cameraOutline, let (cropped, result) = clock.measure("pass1.cameraOutline", { CameraPaperMasker.mask(rawScan, outline: cameraOutline) }),
            !Self.paperOutlineMissesAPage(result, scanWidth: rawScan.width, scanHeight: rawScan.height) {
             rawScan = cropped

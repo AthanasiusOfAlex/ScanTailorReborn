@@ -62,10 +62,18 @@ Flatbed pages (`fullFrame`, `rejected`, disabled) pass through byte-identical. T
 
 Turn it off with `--no-desk-mask` or `disableDeskMask`.
 
-**Camera photos** of open books (`SourcePageGeometryRecord.looksLikeCameraPhoto`) also get:
+**Paper in a dark surround** (`SourcePageGeometryRecord.hasDarkSurround`: the page was not rectified, and either the desk mask ran in `full` mode, or the quad detector rejected a paper region well short of the frame while the desk masker declined for `noPaper` or `coverageCapExceeded`) gets:
 
 - **`CameraGutterLocator.Outline`:** traces the paper outline.
 - **`CameraPaperMasker`:** paints everything outside the outline with inpainted paper tone.
+- **The camera split** (§4).
+
+Such a scan is a **camera photo** (`looksLikeCameraPhoto`) unless it is a **flat copy** (`isFlatCopy`): a photocopy or a flatbed scan of a book whose paper lies in the copier's black border. A flat copy has evenly lit paper and a straight paper edge, even where the paper runs off the frame:
+
+- **Evenly lit:** `illuminationSpread` is at most 0.04. On the traced outline, the paper is cut into blocks a fiftieth of the longer side, the blocks two blocks inside the paper are kept, and the spread is the range from the 5th to the 95th percentile of their bright level (the 90th percentile of each block), divided by the paper brightness. pellegrino.1988 measures at most 0.016; the most even true photo of the test corpus, hofstadter.1970, 0.09 and more.
+- **Straight edge:** the quad detector's rejected candidate has a confidence of at least 0.30. Phone photos without a clean paper edge (simpson.1968) and the dark covers score 0.
+
+A flat copy keeps the crop to the paper outline and the camera split, which the dark surround needs: without them a left page takes in the black border. It gets neither strict margins (§8) nor text-block scaling (§9): its pages are at one scale, and strict margins would keep only the heaviest block of a title page, a contents page, or a page broken by a heading. The manifest records `isFlatCopy` and `illuminationSpread` for each scan with a dark surround, and `inspect --pages` marks the pages `camera` or `flat-copy`.
 
 ## 4. Spread split
 
@@ -239,7 +247,7 @@ A cluster is a component of the closed bitmap; its ink is that of the connected 
   The band grows over broken leaf edges within 0.15 in and is padded by 0.05 in.
 - **Specks:** marks whose longer side is under 0.06 in neither set the box edges nor count as rescued headers or folios. They are drawn when they lie inside the box.
 - **Marks at a line end** (`hangingMarks`; `layoutPlan.hangingMarkBoxes` in the manifest): a speck outside the box, level with a retained cluster larger than a speck and within 0.2 in of its left or right side, is taken for that line's punctuation (hanging punctuation, a stop after a footnote figure at the end of the longest line; the closing brick alone reaches 0.107 in). So is a speck that sticks out of the box and meets the box of such a retained cluster (dust or a broken descender under the last line: it is not connected to the line, so it is not part of its cluster). It is drawn where it stands, in the margin, and does not widen the box: on the test corpus most such specks are dust, and a box that followed them moved the text and changed the page size of whole books. A box set by hand draws no hanging marks.
-- **Strict margins** (`Configuration.strictMargins`, camera photos): drops line art and keeps only headers and folios close to the vertically merged text block.
+- **Strict margins** (`Configuration.strictMargins`, camera photos, not flat copies): drops line art and keeps only headers and folios close to the vertically merged text block.
 - **Width trim (pass 2):** `refineWithCanonicalWidthPrior` runs on a page whose box is more than 10 % wider than the book's text width (`canonicalWidthPrior`). It finds the window of the allowed width that holds the most ink. If the window holds at least 80 % of the ink, the clusters not wholly inside it are trimmed (`widthTrim`), but only those that are not text-like:
   - a tall sliver: taller than 0.35 in and at least three times as tall as wide;
   - a thin line: under 0.04 in thick and at least 0.5 in long;
@@ -294,7 +302,7 @@ The CLI writes an overlay (`page-NNNN-diag.png`) for every low-confidence page a
 
 ## 9. Camera text-block scaling
 
-**`TextBlockScaleNormalizer`** scales each camera page so its full text block matches the book's median, before header detection and layout:
+**`TextBlockScaleNormalizer`** scales each camera page (not a flat copy, §3) so its full text block matches the book's median, before header detection and layout:
 
 - Width and height are scaled separately, each between 0.8× and 1.25×.
 - Short full-width pages keep the book's aspect; other pages keep the aspect from their photo.

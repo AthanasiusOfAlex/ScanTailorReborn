@@ -288,3 +288,57 @@ public enum CameraGutterLocator {
         return sorted[sorted.count / 2]
     }
 }
+
+extension CameraGutterLocator.Outline {
+    /// How unevenly the paper is lit, as a fraction of ``paperBrightness``; `nil` when too little paper is seen.
+    ///
+    /// The working raster is cut into square blocks a fiftieth of its longer side. A block is paper when its 75th
+    /// percentile is at least 60 % of the paper brightness, and only paper blocks two blocks inside the paper
+    /// (and the frame) count, so the paper's rim and the surround do not. The bright level of each block is its
+    /// 90th percentile, which text does not pull down. The measure is the spread of those levels from their 5th to
+    /// their 95th percentile, divided by the paper brightness.
+    ///
+    /// A flatbed or copier lights the paper evenly (pellegrino.1988, a photocopy with a black copier surround,
+    /// measures at most 0.016); a camera photo does not (the most even photo of the test corpus, hofstadter.1970,
+    /// measures 0.09 and more).
+    public var illuminationSpread: Double? {
+        let w = width, h = height
+        let block = max(4, max(w, h) / 50)
+        let nx = w / block, ny = h / block
+        guard nx >= 5, ny >= 5, paperBrightness > 0 else { return nil }
+        func percentile(_ sorted: [Double], _ p: Double) -> Double {
+            sorted[min(sorted.count - 1, max(0, Int(Double(sorted.count - 1) * p / 100 + 0.5)))]
+        }
+        var level = [Double](repeating: 0, count: nx * ny)
+        var paper = [Bool](repeating: false, count: nx * ny)
+        var values: [Double] = []
+        values.reserveCapacity(block * block)
+        for by in 0..<ny {
+            for bx in 0..<nx {
+                values.removeAll(keepingCapacity: true)
+                for y in (by * block)..<((by + 1) * block) {
+                    for x in (bx * block)..<((bx + 1) * block) { values.append(gray[y * w + x]) }
+                }
+                values.sort()
+                level[by * nx + bx] = percentile(values, 90)
+                paper[by * nx + bx] = percentile(values, 75) >= 0.6 * paperBrightness
+            }
+        }
+        // Erode the paper blocks twice (four-neighbour; outside the raster is not paper).
+        for _ in 0..<2 {
+            var next = paper
+            for by in 0..<ny {
+                for bx in 0..<nx where paper[by * nx + bx] {
+                    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let x = bx + dx, y = by + dy
+                        if x < 0 || y < 0 || x >= nx || y >= ny || !paper[y * nx + x] { next[by * nx + bx] = false }
+                    }
+                }
+            }
+            paper = next
+        }
+        let levels = (0..<(nx * ny)).filter { paper[$0] }.map { level[$0] }.sorted()
+        guard levels.count >= 4 else { return nil }
+        return (percentile(levels, 95) - percentile(levels, 5)) / paperBrightness
+    }
+}

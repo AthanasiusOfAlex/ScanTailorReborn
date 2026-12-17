@@ -77,6 +77,13 @@ public struct SourcePageGeometryRecord: Sendable, Equatable, Codable {
     public var cameraPaperMask: CameraPaperMaskResult?
     /// Descreening of a dithered bilevel scan (`nil` when the scan was not dithered, or descreening was off).
     public var descreen: DescreenRecord?
+    /// Unevenness of the paper's lighting (``CameraGutterLocator/Outline/illuminationSpread``), measured on every
+    /// scan with a dark surround (`nil` on the others, and when too little paper was seen).
+    public var illuminationSpread: Double?
+    /// `true` for a flat copy with a dark surround (a photocopy or flatbed scan of a book with the copier's black
+    /// border around the paper): see ``SourcePageGeometryRecord/looksLikeCameraPhoto``. `false` in manifests
+    /// written before the class existed.
+    public var isFlatCopy: Bool = false
 
     public init(
         sourcePageIndex: Int,
@@ -100,7 +107,7 @@ public struct SourcePageGeometryRecord: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case sourcePageIndex, rasterSize, detection, rectified, plan, deskMask, manualOverride, cameraPaperMask
-        case descreen
+        case descreen, illuminationSpread, isFlatCopy
     }
 
     public init(from decoder: any Decoder) throws {
@@ -114,6 +121,8 @@ public struct SourcePageGeometryRecord: Sendable, Equatable, Codable {
         self.manualOverride = try c.decodeIfPresent(SourcePageGeometryOverride.self, forKey: .manualOverride)
         self.cameraPaperMask = try c.decodeIfPresent(CameraPaperMaskResult.self, forKey: .cameraPaperMask)
         self.descreen = try c.decodeIfPresent(DescreenRecord.self, forKey: .descreen)
+        self.illuminationSpread = try c.decodeIfPresent(Double.self, forKey: .illuminationSpread)
+        self.isFlatCopy = try c.decodeIfPresent(Bool.self, forKey: .isFlatCopy) ?? false
     }
 }
 
@@ -209,13 +218,34 @@ extension BookPipelineCoordinator {
 }
 
 extension SourcePageGeometryRecord {
-    /// `true` for a camera photo of a book lying on a desk: the page was not rectified, and either a large
-    /// desk area was masked, or the corner detector gave up on a paper region well short of the frame while the
-    /// desk masker saw a sharp paper edge but declined for its own limits (`noPaper`, `coverageCapExceeded`).
+    /// Largest ``illuminationSpread`` of a flat copy.
+    public static let flatCopyMaximumIlluminationSpread = 0.04
+    /// Smallest confidence of the quadrangle detector's (rejected) paper candidate on a flat copy.
+    public static let flatCopyMinimumQuadConfidence = 0.30
+
+    /// Whether a scan with a dark surround is a flat copy: its paper is evenly lit and the quadrangle detector
+    /// found a straight-edged paper candidate, even if it rejected it (the paper runs off the frame).
+    public static func isFlatCopy(illuminationSpread: Double?, quadConfidence: Double?) -> Bool {
+        guard let illuminationSpread, let quadConfidence else { return false }
+        return illuminationSpread <= flatCopyMaximumIlluminationSpread && quadConfidence >= flatCopyMinimumQuadConfidence
+    }
+
+    /// `true` for a camera photo of a book lying on a desk: the scan has a dark surround
+    /// (``hasDarkSurround``) and is not a flat copy (``isFlatCopy``). Camera photos get strict margins in the
+    /// content box detector and text-block scaling; a flat copy gets neither, and keeps only the crop to the paper
+    /// outline and the camera split, which come with the dark surround.
+    public var looksLikeCameraPhoto: Bool {
+        hasDarkSurround && !isFlatCopy
+    }
+
+    /// `true` when the paper lies in a dark surround, a desk or a copier's border: the page was not rectified,
+    /// and either a large desk area was masked, or the corner detector gave up on a paper region well short of
+    /// the frame while the desk masker saw a sharp paper edge but declined for its own limits (`noPaper`,
+    /// `coverageCapExceeded`). Such a scan is cropped to its paper outline and split at the outline's fold.
     ///
     /// Flatbed scans fill the frame (their rejected candidates cover 90 % of it or more), and a lighting gradient
     /// has no sharp edge (`noSharpBoundary`), so neither qualifies.
-    var looksLikeCameraPhoto: Bool {
+    public var hasDarkSurround: Bool {
         guard !rectified else { return false }
         if deskMask?.mode == .full { return true }
         guard let detection, detection.outcome == .rejected,
