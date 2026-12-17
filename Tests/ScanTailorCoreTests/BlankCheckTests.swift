@@ -88,6 +88,8 @@ struct BlankCheckTests {
         var edge = GrayscaleBuffer(width: 600, height: 750, dpi: dpi, initialValue: 235)
         Self.glyphs(8, x0: 150, y: 35, dpi: dpi, into: &edge)   // rows 5 to 35, inside the 0.1 in edge
         #expect(BlankEvidence.measure(Self.bitmap(edge), dpi: dpi).longestLine == 0)
+        #expect(BlankEvidence.measure(Self.bitmap(edge), dpi: dpi).edgeBandMarks == 8, "but they are counted as what the check cannot judge")
+        #expect(streakEvidence.edgeBandMarks == 0)
     }
 
     /// A hairline outline (a figure, a frame) `stroke` px wide.
@@ -228,18 +230,21 @@ struct BlankCheckTests {
                                    writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
             .manifest
         #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil && manifest.pages[3].blankEvidence?.pageSize != nil)
-        func lines(adding piece: Rect2I) -> [String] {
+        func lines(adding piece: Rect2I, bandMarks: Int = 0) -> [String] {
             var m = manifest
             m.pages[3].layoutPlan.rejectedClusters = (m.pages[3].layoutPlan.rejectedClusters ?? [])
                 + [ContentBoxDetector.RejectedCluster(box: piece, reason: .blankPage)]
+            m.pages[3].blankEvidence?.edgeBandMarks = bandMarks
             return ScanTailorCLI.reviewFindings(m).first { $0.page == 4 }?.reasons ?? []
         }
         // A folio-sized cluster the detector kept on the page, now laid out blank.
         #expect(lines(adding: Rect2I(x: 285, y: 650, width: 33, height: 18)).contains { $0.contains("drawn blank") })
         // A long cluster wholly inside the page: the blank check saw its pixels (a slanted hairline's box).
         #expect(!lines(adding: Rect2I(x: 100, y: 100, width: 60, height: 300)).contains { $0.contains("drawn blank") })
-        // A long thick one reaching into the edge band, where the blank check does not look: a line of type.
-        #expect(lines(adding: Rect2I(x: 120, y: 720, width: 360, height: 24)).contains { $0.contains("drawn blank") })
+        // A long thick one reaching into the edge band, where pieces of type size stand: a line of type.
+        #expect(lines(adding: Rect2I(x: 120, y: 720, width: 360, height: 24), bandMarks: 6).contains { $0.contains("drawn blank") })
+        // The same where the band holds only specks and streaks: a slanted hairline running into it (donagan.1977 s14).
+        #expect(!lines(adding: Rect2I(x: 2, y: 300, width: 80, height: 300)).contains { $0.contains("drawn blank") })
     }
 
     @Test("Records written before marks were counted decode with none")

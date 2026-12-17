@@ -466,12 +466,15 @@ extension ScanTailorCLI {
             }
             // The clusters the detector kept on the page are judged too (review B F1): a compact one of print size
             // (a folio, a word) is reported. A long one lying wholly where the blank check looked (0.1 in inside the
-            // page) held only specks and streaks by its pixels (a slanted hairline has a wide box), and is not.
+            // page) held only specks and streaks by its pixels (a slanted hairline has a wide box), and is not; nor
+            // is one reaching into the edge band when the band holds only specks and streaks too.
             let edge = Int(0.1 * dpi)
             func measuredStreak(_ cluster: ContentBoxDetector.RejectedCluster) -> Bool {
-                guard cluster.reason == .blankPage, long(cluster.box), let size = record.blankEvidence?.pageSize else { return false }
+                guard cluster.reason == .blankPage, long(cluster.box), let evidence = record.blankEvidence,
+                      let size = evidence.pageSize else { return false }
                 let r = cluster.box
-                return r.minX >= edge && r.minY >= edge && r.maxX <= size.width - edge && r.maxY <= size.height - edge
+                return (r.minX >= edge && r.minY >= edge && r.maxX <= size.width - edge && r.maxY <= size.height - edge)
+                    || evidence.edgeBandMarks == 0
             }
             let ink = (plan.rejectedClusters ?? []).filter {
                 mayBePrint($0.reason, pageHasBox: false) && !(checkedBlank && (streakShaped($0.box) || measuredStreak($0)))

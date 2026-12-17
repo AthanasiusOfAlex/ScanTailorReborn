@@ -44,6 +44,10 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     public var ruleCount: Int
     /// The box of the longest rule (`nil` without rules).
     public var longestRule: Rect2I?
+    /// Pieces in the 0.1 in edge band that would be a mark or a figure there (of type size or longer, not a streak):
+    /// what the check cannot judge. `0` means the band holds only specks and streaks, so a long cluster reaching into
+    /// it is a streak too (donagan.1977 s14's hairline). `nil` in older records.
+    public var edgeBandMarks: Int?
     /// The size of the measured page in pixels, so that a report can tell what lay in the edge band the check does
     /// not look at. `nil` in older records.
     public var pageSize: Size2I?
@@ -51,7 +55,7 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     public init(
         glyphCount: Int, longestLine: Int, pictureCount: Int, markCount: Int = 0, largestMark: Rect2I? = nil,
         figurePairs: Int = 0, figurePair: Rect2I? = nil, smallGlyphCount: Int = 0, largestSmallGlyph: Rect2I? = nil,
-        ruleCount: Int = 0, longestRule: Rect2I? = nil, pageSize: Size2I? = nil
+        ruleCount: Int = 0, longestRule: Rect2I? = nil, edgeBandMarks: Int? = nil, pageSize: Size2I? = nil
     ) {
         self.glyphCount = glyphCount
         self.longestLine = longestLine
@@ -64,12 +68,13 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
         self.largestSmallGlyph = largestSmallGlyph
         self.ruleCount = ruleCount
         self.longestRule = longestRule
+        self.edgeBandMarks = edgeBandMarks
         self.pageSize = pageSize
     }
 
     private enum CodingKeys: String, CodingKey {
         case glyphCount, longestLine, pictureCount, markCount, largestMark, figurePairs, figurePair, smallGlyphCount,
-             largestSmallGlyph, ruleCount, longestRule, pageSize
+             largestSmallGlyph, ruleCount, longestRule, edgeBandMarks, pageSize
     }
 
     public init(from decoder: Decoder) throws {
@@ -85,6 +90,7 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
         largestSmallGlyph = try c.decodeIfPresent(Rect2I.self, forKey: .largestSmallGlyph)
         ruleCount = try c.decodeIfPresent(Int.self, forKey: .ruleCount) ?? 0
         longestRule = try c.decodeIfPresent(Rect2I.self, forKey: .longestRule)
+        edgeBandMarks = try c.decodeIfPresent(Int.self, forKey: .edgeBandMarks)
         pageSize = try c.decodeIfPresent(Size2I.self, forKey: .pageSize)
     }
 
@@ -189,11 +195,17 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
         var largestSmallGlyph: Rect2I? = nil
         var rules = 0
         var longestRule: Rect2I? = nil
+        var bandMarks = 0
         for item in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: bitmap, connectivity: .eight) {
             let c = item.component
             let b = c.boundingBox
-            guard b.minX >= edge, b.minY >= edge, b.maxX <= width - edge, b.maxY <= height - edge else { continue }
             let w = Double(b.width), h = Double(b.height)
+            guard b.minX >= edge, b.minY >= edge, b.maxX <= width - edge, b.maxY <= height - edge else {
+                if Double(c.pixelCount) >= 40 * scale * scale, max(w, h) >= figureMinimumInches * d, !isStreak(item.mask, dpi: d) {
+                    bandMarks += 1
+                }
+                continue
+            }
             let density = Double(c.pixelCount) / max(1, w * h)
             if h >= 0.025 * d, h <= 0.25 * d, w >= 0.006 * d, w <= 0.6 * d, w <= 4 * h, density >= 0.08,
                Double(c.pixelCount) >= 40 * scale * scale {
@@ -231,7 +243,7 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
             glyphCount: glyphs.count, longestLine: longestRow(glyphs), pictureCount: pictures,
             markCount: marks, largestMark: largestMark,
             figurePairs: pairs.count, figurePair: pairs.first, smallGlyphCount: smallGlyphs,
-            largestSmallGlyph: largestSmallGlyph, ruleCount: rules, longestRule: longestRule, pageSize: Size2I(width: width, height: height)
+            largestSmallGlyph: largestSmallGlyph, ruleCount: rules, longestRule: longestRule, edgeBandMarks: bandMarks, pageSize: Size2I(width: width, height: height)
         )
     }
 
