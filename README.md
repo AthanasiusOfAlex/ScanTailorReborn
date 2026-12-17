@@ -11,7 +11,7 @@ It is an independent project inspired by Scan Tailor, not a fork of it. Its exec
 - **Cleans each page**: removes desk, finger, scanner-bed and page-edge shadows; corrects camera perspective; deskews (±0.05°); flattens uneven lighting; binarizes adaptively (Wolf-Jolion or Sauvola); smooths the jagged contours of low-resolution and 1-bit scans without thickening the text; turns the dithered shadows of 1-bit scans back into clean paper; dewarps curved pages near the spine.
 - **Splits spreads**: finds the gutter in two-page spreads and cuts out the crease.
 - **Lays the whole book out consistently**: pages share one size, are centered on their text, and keep their running headers on the same line (see [Layout rules](#layout-rules)).
-- **Handles odd pages**: drops repository cover sheets (JSTOR, Project MUSE, Google Books, Internet Archive), keeps covers, plates and foldouts on their own page size, and removes blank pages only at the start and end.
+- **Handles odd pages**: keeps the book's pages, from the first front-matter page to the last page with text: drops repository cover sheets (JSTOR, Project MUSE, Google Books, Internet Archive), covers and blank pages at the start and end (`--scope cover-to-cover` keeps every scan), and keeps plates and foldouts on their own page size.
 - **Adds a searchable text layer**: Apple Vision, Tesseract, or both together (polytonic Greek, Latin and Fraktur supported).
 - **Writes compact PDFs**: 1-bit, lossless JBIG2, at 300 DPI (or 600 with `--output-dpi 600`), with one shared font for the whole invisible text layer. Pages are thresholded, smoothed and recognized at 600 DPI and only then reduced.
 - **Is built for iteration**: a fast layout-only run, per-page reports, contact sheets, and an adjustments file for the cases automatic detection cannot settle. Repeat runs reuse a cache.
@@ -110,7 +110,8 @@ scantailor-reborn-cli --help
 | :--- | :--- |
 | `--page-range <range>` | 1-based source scans to process, e.g. `1-10` or `5..20`. |
 | `--exclude-pages <list>` | Scans to skip, e.g. `1,2,5`. |
-| `--cover-handling <mode>` | `auto` (default): drop repository cover sheets. `strip`: also drop an odd-sized printed cover. `keep`: drop none. |
+| `--scope <scope>` | `substantive` (default): the book's pages, from the first front-matter page to the last page with text; covers and blank pages at the start and end are left out, blank pages inside are kept. `cover-to-cover`: every scan, covers and blank pages included; the same as `--no-auto-prune --cover-handling keep`, and either flag given on the same command line wins. |
+| `--cover-handling <mode>` | `auto` (default; `strip` is another name for it): drop repository cover sheets and covers. A cover is the first or last scan of the PDF (on a spread, its outer half) when its sheet is not a paper page (a dark, coloured or cloth ground over the whole sheet, white type on a dark ground), or when it is odd-sized and carries a dark area (a picture, a band); an odd-sized page of plain paper is kept. `sheets`: drop only the repository cover sheets. `keep`: drop none. |
 | `--no-auto-prune` | Keep blank pages at the start and end too. Blank pages *between* pages are always kept. |
 | `--first-page-side <side>` | `recto` (default) or `verso`. |
 | `--split-mode <mode>` | `automatic` (default), `single` or `spread`. |

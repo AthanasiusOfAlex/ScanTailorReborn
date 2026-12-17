@@ -159,15 +159,27 @@ struct CoverHandlingTests {
         #expect(manifest.prunedPages.map(\.kind) == ["coverSheet"])
     }
 
-    @Test("strip also drops an odd-sized printed cover; auto keeps it")
-    func stripMode() async throws {
+    @Test("An odd-sized end scan of plain paper is a page, not a cover: auto keeps it")
+    func oddSizedPaperStays() async throws {
         var pages = (0..<6).map { _ in Self.text() }
         pages[0] = DimensionConsensusTests.page(width: 800, height: 900)
         let auto = try await Self.run(.auto, pages: pages)
         #expect(auto.pages.count == 6)
-        let strip = try await Self.run(.strip, pages: pages)
-        #expect(strip.pages.map(\.sourcePageIndex) == [1, 2, 3, 4, 5])
-        #expect(strip.prunedPages.map(\.kind) == ["cover"])
+        #expect(auto.prunedPages.isEmpty)
+    }
+
+    @Test("An odd-sized end scan with a dark area is a cover: auto drops it, sheets keeps it")
+    func oddSizedCover() async throws {
+        var pages = (0..<6).map { _ in Self.text() }
+        var cover = DimensionConsensusTests.page(width: 800, height: 900)
+        // A black band over the lower third, as on a printed cover.
+        for y in 560..<820 { for x in 0..<800 { cover.pixels[y * 800 + x] = 15 } }
+        pages[0] = cover
+        let auto = try await Self.run(.auto, pages: pages)
+        #expect(auto.pages.map(\.sourcePageIndex) == [1, 2, 3, 4, 5])
+        #expect(auto.prunedPages.map(\.kind) == ["cover"])
+        let sheets = try await Self.run(.sheets, pages: pages)
+        #expect(sheets.pages.count == 6)
     }
 
     @Test("A page with an edit is never dropped as a cover or a blank")
@@ -188,7 +200,7 @@ struct CoverHandlingTests {
     @Test("--cover-handling is parsed, and rejects an unknown mode")
     func cliOption() throws {
         #expect(try ScanTailorCLI.parseProcessOptions(["book.pdf", "-o", "out.pdf"]).coverHandling == .auto)
-        #expect(try ScanTailorCLI.parseProcessOptions(["book.pdf", "-o", "out.pdf", "--cover-handling", "strip"]).coverHandling == .strip)
+        #expect(try ScanTailorCLI.parseProcessOptions(["book.pdf", "-o", "out.pdf", "--cover-handling", "strip"]).coverHandling == .auto)
         #expect(throws: ScanTailorCLI.CLIError.self) { try ScanTailorCLI.parseProcessOptions(["book.pdf", "-o", "out.pdf", "--cover-handling", "burn"]) }
     }
 

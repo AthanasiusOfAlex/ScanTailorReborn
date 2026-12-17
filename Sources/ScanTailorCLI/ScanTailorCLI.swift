@@ -32,12 +32,14 @@ public struct ScanTailorCLI {
         case unknownOption(String)
         case missingPositional(String)
         case invalidOptionValue(flag: String, value: String)
+        /// A value outside a fixed list; the message names the values allowed.
+        case invalidChoice(flag: String, value: String, choices: [String])
         case executionFailed(String)
         case invalidCombination(String)
 
         public var showUsage: Bool {
             switch self {
-            case .missingCommand, .unknownCommand, .missingValue, .unknownOption, .missingPositional, .invalidOptionValue, .invalidCombination:
+            case .missingCommand, .unknownCommand, .missingValue, .unknownOption, .missingPositional, .invalidOptionValue, .invalidChoice, .invalidCombination:
                 return true
             case .executionFailed:
                 return false
@@ -58,6 +60,8 @@ public struct ScanTailorCLI {
                 return "Missing required argument <\(name)>."
             case .invalidOptionValue(let flag, let value):
                 return "Invalid value '\(value)' for option '\(flag)'."
+            case .invalidChoice(let flag, let value, let choices):
+                return "Invalid value '\(value)' for option '\(flag)': use \(choices.dropLast().joined(separator: ", ")) or \(choices.last ?? "")."
             case .executionFailed(let message):
                 return message
             case .invalidCombination(let message):
@@ -82,6 +86,8 @@ public struct ScanTailorCLI {
         public var gutterTrimWidth: Int = 24
         public var autoPruneBlankPages: Bool = true
         public var coverHandling: CoverHandling = .auto
+        /// Which pages make the book (`--scope`): `cover-to-cover` sets the two options above unless they are given.
+        public var scope: BookScope = .substantive
         public var margins: PublicationMargins = .publicationDefault
         public var pageSize: PhysicalSizeSpec? = nil
         public var contentBoxSize: PhysicalSizeSpec? = nil
@@ -177,6 +183,10 @@ public struct ScanTailorCLI {
         var gutterTrimWidth = 24
         var autoPruneBlankPages = true
         var coverHandling: CoverHandling = .auto
+        var scope: BookScope = .substantive
+        // Given explicitly: these win over what the scope implies, whatever their order.
+        var explicitPrune = false
+        var explicitCoverHandling = false
         var margins: PublicationMargins = .publicationDefault
         var pageSize: PhysicalSizeSpec? = nil
         var contentBoxSize: PhysicalSizeSpec? = nil
@@ -479,13 +489,22 @@ public struct ScanTailorCLI {
                 i += 1
             case "--no-auto-prune", "--no-blank-pruning":
                 autoPruneBlankPages = false
+                explicitPrune = true
                 i += 1
             case "--cover-handling":
                 guard i + 1 < args.count else { throw .missingValue(flag: arg) }
-                guard let mode = CoverHandling(rawValue: args[i + 1].lowercased()) else {
-                    throw .invalidOptionValue(flag: arg, value: args[i + 1])
+                guard let mode = CoverHandling(argument: args[i + 1]) else {
+                    throw .invalidChoice(flag: arg, value: args[i + 1], choices: ["keep", "sheets", "auto", "strip"])
                 }
                 coverHandling = mode
+                explicitCoverHandling = true
+                i += 2
+            case "--scope":
+                guard i + 1 < args.count else { throw .missingValue(flag: arg) }
+                guard let value = BookScope(rawValue: args[i + 1].lowercased()) else {
+                    throw .invalidChoice(flag: arg, value: args[i + 1], choices: BookScope.allCases.map(\.rawValue))
+                }
+                scope = value
                 i += 2
             case "--no-ocr":
                 enableOCR = false
@@ -514,6 +533,10 @@ public struct ScanTailorCLI {
         guard let validInput = inputPath else {
             throw .missingPositional("input-pdf")
         }
+        if scope == .coverToCover {
+            if !explicitPrune { autoPruneBlankPages = false }
+            if !explicitCoverHandling { coverHandling = .keep }
+        }
         if outputPath == nil, stopAfter != nil {
             // A stopped run writes no PDF; the name only gives the manifest and diagnostics their stem.
             outputPath = ((validInput as NSString).deletingPathExtension) + "-layout.pdf"
@@ -535,6 +558,7 @@ public struct ScanTailorCLI {
         opts.gutterTrimWidth = gutterTrimWidth
         opts.autoPruneBlankPages = autoPruneBlankPages
         opts.coverHandling = coverHandling
+        opts.scope = scope
         opts.margins = margins
         opts.pageSize = pageSize
         opts.contentBoxSize = contentBoxSize
@@ -652,7 +676,7 @@ public struct ScanTailorCLI {
             targetPageSize: options.pageSize,
             targetContentBoxSize: options.contentBoxSize
         )
-        let pipeConfig = BookPipelineCoordinator.Configuration(
+        var pipeConfig = BookPipelineCoordinator.Configuration(
             processingDPI: 600,
             outputDPI: options.outputDPI,
             inputDPI: options.inputDPI,
@@ -692,6 +716,7 @@ public struct ScanTailorCLI {
             ocrDPI: options.ocrDPI,
             enableDescreen: options.enableDescreen
         )
+        pipeConfig.scope = options.scope
 
         let coordinator = BookPipelineCoordinator(configuration: pipeConfig)
         print("Processing '\(inputURL.lastPathComponent)' (\(reader.pageCount) source page(s))...")
@@ -1227,9 +1252,15 @@ public struct ScanTailorCLI {
                                    of the smoothed page; larger files)
       --no-descreen                Keep dithered shading in 1-bit scans as it is (by default it is turned back into
                                    gray, so that gutter shadows disappear instead of becoming a dot pattern)
+      --scope <scope>              substantive (default): the book's pages, from the first front-matter page to the
+                                   last page with text; blank pages and covers at the ends are left out, blank pages
+                                   inside are kept. cover-to-cover: every scan, blank pages and covers included
+                                   (the same as --no-auto-prune --cover-handling keep; either flag given wins)
       --no-auto-prune              Keep blank pages at the start and end too (blank pages between pages are always kept)
-      --cover-handling <mode>      auto (default): drop JSTOR/Project MUSE/Google Books/Internet Archive cover sheets;
-                                   strip: also drop an odd-sized printed cover; keep: drop none
+      --cover-handling <mode>      auto (default; strip is another name): drop JSTOR/Project MUSE/Google Books/
+                                   Internet Archive cover sheets and covers (a first or last scan that is not a paper
+                                   page, or odd-sized with a dark area); sheets: drop only the library sheets;
+                                   keep: drop none
       --no-dewarp                  Disable 3D cubic-sheet curvature dewarping
       --no-perspective             Disable document-quad detection and perspective rectification (alias --no-quad)
       --no-desk-mask               Disable residual desk/background masking before binarization

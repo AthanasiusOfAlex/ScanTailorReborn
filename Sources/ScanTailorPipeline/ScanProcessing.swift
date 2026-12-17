@@ -81,6 +81,25 @@ struct ScanHeader: Sendable, Codable {
     var geometry: SourcePageGeometryRecord
     var split: PageSplitDecision
     var sides: [PageSide]
+    /// The ground of the source scan, for the cover test (`nil` in headers cached before it was measured).
+    var ground: SheetGround?
+
+    init(geometry: SourcePageGeometryRecord, split: PageSplitDecision, sides: [PageSide], ground: SheetGround? = nil) {
+        self.geometry = geometry
+        self.split = split
+        self.sides = sides
+        self.ground = ground
+    }
+
+    private enum CodingKeys: String, CodingKey { case geometry, split, sides, ground }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        geometry = try c.decode(SourcePageGeometryRecord.self, forKey: .geometry)
+        split = try c.decode(PageSplitDecision.self, forKey: .split)
+        sides = try c.decode([PageSide].self, forKey: .sides)
+        ground = try c.decodeIfPresent(SheetGround.self, forKey: .ground)
+    }
 }
 
 /// One cleaned page (half of a spread, or a whole scan) as pass 1 leaves it, before any content-box edit.
@@ -280,6 +299,8 @@ extension BookPipelineCoordinator {
         let loaded = try await source.load(job.index, allowDescreen)
         let unrectified = loaded.buffer
         clock.add("pass1.rasterize", ContinuousClock.now - start)
+        // The ground of the scan as it came, for the cover test after pass 1.
+        let ground = clock.measure("pass1.ground") { SheetGround.measure(unrectified) }
 
         // 0a. Document quadrangle detection & perspective rectification (desk excision).
         let (rectified, rectificationRecord) = clock.measure("pass1.rectify") {
@@ -317,7 +338,7 @@ extension BookPipelineCoordinator {
             }
             return (decision, PageSplitEstimator.split(rawScan, using: decision, gutterTrimWidth: context.gutterTrimWidth))
         }
-        let header = ScanHeader(geometry: geometry, split: splitDecision, sides: slices.map(\.side))
+        let header = ScanHeader(geometry: geometry, split: splitDecision, sides: slices.map(\.side), ground: ground)
         if let cache, let scanKey { clock.measure("pass1.cacheWrite") { cache.store(header, kind: "scan", key: scanKey) } }
 
         var outcomes: [SliceOutcome] = []

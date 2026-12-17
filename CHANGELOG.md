@@ -296,3 +296,11 @@ The second set of remedies for the findings of the v1.1.0 stress test: print bes
 - Development: `scripts/corpus/check-placement.py` and `Tests/Corpus/placement-cases.s5.json` assert placement from a run's manifest; see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 - Skill: the new "Pages to check" line, and the placement, side-note and outlier rules.
 - Skill: who does the work (section 7: the arbiter's model and effort, and the model for each delegated task, in a full and an economy column) and how the state is saved (section 8: one work folder for each book, `HANDOFF.md`, `RESUME.md`, and how a fresh session goes on).
+
+## 11. Unreleased
+
+Rulings R5 and R6 of the v1.1.0 stress test (the PDF's pages match the book's pages; covers) and finding C6 (a printed page pruned as blank). The plan is in [docs/remediation/HANDOFF.md](docs/remediation/HANDOFF.md).
+
+- **New: `--scope substantive|cover-to-cover`.** By default (`substantive`) the PDF holds the book's pages, from the first front-matter page to the last page with text: covers and blank pages at the start and end are left out, blank pages inside are kept. `cover-to-cover` keeps every scan, covers and blank pages included; it is the same as `--no-auto-prune --cover-handling keep`, and either flag given with it wins. The adjustments file's `book` section takes `"scope"`, and the manifest records it.
+- **Changed: covers are dropped by default.** `--cover-handling auto` now drops covers as well as library cover sheets; `strip` is another name for it, `sheets` drops only the library sheets (the old `auto`), `keep` drops nothing. A cover is the first or last scan of the PDF (on a spread, its outer half) whose sheet is not a paper page (a dark, coloured or cloth ground over the whole sheet, white type on a dark ground) or that is odd-sized and carries a dark area. An odd-sized page of plain paper is no longer dropped, as `strip` did: losing print is worse than keeping a cover. On the 26 samples the test finds the five covers (anscombe.1963 p1 and p16, pilsner.2006 p1, singer.1994 p1 and p16) and nothing else; the jacket flaps of singer.1994 stay. A dropped cover is listed under "Pages left out" with the reason word `cover`.
+

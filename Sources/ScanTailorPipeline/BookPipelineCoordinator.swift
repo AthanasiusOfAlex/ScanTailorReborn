@@ -381,6 +381,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// How the run went: parallel jobs, cache reuse and timings (`nil` for manifests written before Substep 6.3.2).
     /// It changes from run to run, so leave it out when comparing results.
     public var run: PipelineRunReport?
+    /// Which pages make the book (`substantive` or `cover-to-cover`, `--scope`; `nil` for manifests written before
+    /// the option existed, and for runs that did not record it).
+    public var scope: String?
 
     /// Scan number of the scan a page came from.
     public func scanNumber(of record: PageProcessingRecord) -> Int {
@@ -476,6 +479,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case smoothing
         case binarizeDPI
         case run
+        case scope
     }
 
     public init(from decoder: Decoder) throws {
@@ -509,6 +513,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.run = try container.decodeIfPresent(PipelineRunReport.self, forKey: .run)
         self.smoothing = try container.decodeIfPresent(String.self, forKey: .smoothing)
         self.binarizeDPI = try container.decodeIfPresent(Int.self, forKey: .binarizeDPI)
+        self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
     }
 }
 
@@ -555,6 +560,8 @@ public struct BookPipelineCoordinator: Sendable {
         public var autoPruneBlankPages: Bool
         /// What to do with library cover sheets and printed covers at the ends of the book (default: ``CoverHandling/auto``).
         public var coverHandling: CoverHandling
+        /// The scope the options above came from (`--scope`), recorded in the manifest (`nil`: not recorded).
+        public var scope: BookScope? = nil
         /// Maximum foreground ink density threshold (fraction in `[0, 1]`) to qualify as a blank page candidate (default: `0.010`, i.e. 1.0%).
         public var blankPageInkDensityThreshold: Double
         /// Whether 3D cubic-sheet curvature dewarping is enabled (default: `true`).
@@ -1136,6 +1143,7 @@ public struct BookPipelineCoordinator: Sendable {
             existingManifest: existingManifest,
             preScaleDecision: readerPreScaleDecision,
             scanNumbers: indices.map { $0 + 1 },
+            sourceScanCount: reader.pageCount,
             progress: progressHandler
         )
     }
@@ -1196,6 +1204,7 @@ public struct BookPipelineCoordinator: Sendable {
             existingManifest: existingManifest,
             preScaleDecision: decision,
             scanNumbers: pages.indices.map { $0 + 1 },
+            sourceScanCount: pages.count,
             progress: nil
         )
     }
@@ -1469,6 +1478,7 @@ public struct BookPipelineCoordinator: Sendable {
         existingManifest: BookProcessingManifest?,
         preScaleDecision effectivePreScaleDecision: FontScaleAnalyzer.PreRasterScaleDecision?,
         scanNumbers: [Int],
+        sourceScanCount: Int,
         progress: (@Sendable (_ completedScans: Int, _ totalScans: Int) -> Void)?
     ) async throws(PipelineError) -> PipelineOutput {
         let runStart = ContinuousClock.now
@@ -1615,33 +1625,44 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
 
-        // Library cover sheets (read from the first two and the last scan) and printed covers.
-        var coverVerdicts: [Int: (verdict: BookEnds.Verdict, reason: String)] = [:]   // by scan index
-        if configuration.coverHandling != .keep {
-            var covers: [Int: (BookEnds.Verdict, String)] = [:]
-            if let ocrEngine {
-                let ocr = CachedOCR(engine: ocrEngine, cache: cache)
-                for srcIdx in BookEnds.coverSheetCandidates(scanCount: scanResults.count) {
-                    var text = ""
-                    for slice in scanResults[srcIdx].slices {
-                        let bitmap = configuration.processingDPI >= configuration.outputDPI * 2
-                            ? accelerator.downsampleBinaryTo300DPI(slice.cleaned)
-                            : slice.cleaned
-                        if let result = try? await ocr.recognize(bitmap, dpi: configuration.outputDPI, languages: configuration.ocrLanguages) {
-                            text += " " + result.observations.map(\.text).joined(separator: " ")
-                        }
-                    }
-                    if let repository = CoverSheetDetector.repository(in: text) {
-                        covers[srcIdx] = (.coverSheet, "Cover sheet added by \(repository)")
+        // Library cover sheets (read from the first two and the last scan) and covers (the PDF's first and last scan).
+        var coverVerdicts: [Int: (verdict: BookEnds.Verdict, reason: String, part: BookEnds.CoverPart)] = [:]   // by scan index
+        let coverFindings = BookEnds.covers(
+            grounds: scanResults.map(\.header.ground),
+            sizes: source.sizes,
+            firstScan: scanNumbers.firstIndex(of: 1),
+            lastScan: scanNumbers.lastIndex(of: sourceScanCount),
+            tolerance: configuration.dimensionConsensusConfiguration.toleranceFraction
+        )
+        if configuration.coverHandling.dropsSheets, let ocrEngine {
+            let ocr = CachedOCR(engine: ocrEngine, cache: cache)
+            for srcIdx in BookEnds.coverSheetCandidates(scanCount: scanResults.count) {
+                var text = ""
+                for slice in scanResults[srcIdx].slices {
+                    let bitmap = configuration.processingDPI >= configuration.outputDPI * 2
+                        ? accelerator.downsampleBinaryTo300DPI(slice.cleaned)
+                        : slice.cleaned
+                    if let result = try? await ocr.recognize(bitmap, dpi: configuration.outputDPI, languages: configuration.ocrLanguages) {
+                        text += " " + result.observations.map(\.text).joined(separator: " ")
                     }
                 }
-            }
-            if configuration.coverHandling == .strip {
-                for srcIdx in BookEnds.printedCoverScans(sizes: source.sizes, tolerance: configuration.dimensionConsensusConfiguration.toleranceFraction) where covers[srcIdx] == nil {
-                    covers[srcIdx] = (.cover, "Printed cover (odd-sized first or last scan)")
+                if let repository = CoverSheetDetector.repository(in: text) {
+                    coverVerdicts[srcIdx] = (.coverSheet, "Cover sheet added by \(repository)", .whole)
                 }
             }
-            coverVerdicts = covers.mapValues { (verdict: $0.0, reason: $0.1) }
+        }
+        if configuration.coverHandling.dropsCovers {
+            for (srcIdx, finding) in coverFindings where coverVerdicts[srcIdx] == nil {
+                coverVerdicts[srcIdx] = (.cover, finding.reason, finding.half)
+            }
+        }
+        /// Whether a slice is the part of its scan that a cover verdict names (a half cover leaves the inner half).
+        func coverVerdict(_ srcIdx: Int, _ side: PageSide) -> BookEnds.Verdict? {
+            guard let entry = coverVerdicts[srcIdx] else { return nil }
+            switch (entry.part, side) {
+            case (.whole, _), (.left, .leftVerso), (.right, .rightRecto): return entry.verdict
+            default: return nil
+            }
         }
         // Which slices leave the book: covers, and blanks before the first or after the last page with content.
         var flatBlank: [Bool] = []
@@ -1649,7 +1670,7 @@ public struct BookPipelineCoordinator: Sendable {
         for (srcIdx, result) in scanResults.enumerated() {
             for slice in result.slices {
                 flatBlank.append(configuration.autoPruneBlankPages && slice.isBlank == true)
-                flatCover.append(coverVerdicts[srcIdx]?.verdict)
+                flatCover.append(coverVerdict(srcIdx, slice.side))
             }
         }
         let pruneVerdicts = BookEnds.verdicts(isBlank: flatBlank, isCover: flatCover)
@@ -2392,6 +2413,7 @@ public struct BookPipelineCoordinator: Sendable {
             adjustments: adjustmentReport,
             sourceScanNumbers: scanNumbers
         )
+        manifest.scope = configuration.scope?.rawValue
         manifest.marginaliaModel = marginaliaModel
         manifest.versoSourceFrame = bookLayout.versoSourceFrame
         manifest.rectoSourceFrame = bookLayout.rectoSourceFrame

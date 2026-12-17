@@ -2,12 +2,37 @@ import Foundation
 
 /// How the first and last pages of a scan are treated (`--cover-handling`).
 public enum CoverHandling: String, Sendable, Equatable, Codable, CaseIterable {
-    /// Keep every page that has content.
+    /// Keep every page; a cover is drawn whole.
     case keep
-    /// Drop cover sheets that a digital library added (JSTOR, Project MUSE, Google Books, Internet Archive).
+    /// Drop only the cover sheets that a digital library added (JSTOR, Project MUSE, Google Books, Internet Archive);
+    /// a cover is kept and drawn whole.
+    case sheets
+    /// Drop library cover sheets and covers, cloth or printed (the default; see ``BookEnds/covers(grounds:sizes:firstScan:lastScan:tolerance:)``).
     case auto
-    /// Drop library cover sheets and printed covers too (an odd-sized first or last scan).
-    case strip
+
+    /// Reads a command-line value: `keep`, `sheets`, `auto`, or `strip` (the older name of `auto`).
+    public init?(argument: String) {
+        switch argument.lowercased() {
+        case "strip": self = .auto
+        default:
+            guard let mode = CoverHandling(rawValue: argument.lowercased()) else { return nil }
+            self = mode
+        }
+    }
+
+    /// Whether library cover sheets leave the book.
+    public var dropsSheets: Bool { self != .keep }
+    /// Whether covers leave the book.
+    public var dropsCovers: Bool { self == .auto }
+}
+
+/// Which pages of the scan make the book (`--scope`, ruling R5).
+public enum BookScope: String, Sendable, Equatable, Codable, CaseIterable {
+    /// From the first front-matter page to the last page with text: blank pages and covers at the ends are left
+    /// out, blank pages inside are kept (the default).
+    case substantive
+    /// Every scan, blank pages and covers included (`--no-auto-prune --cover-handling keep`).
+    case coverToCover = "cover-to-cover"
 }
 
 /// Recognizes the cover sheet a digital repository puts in front of a scanned book or article.

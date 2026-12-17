@@ -1,0 +1,246 @@
+import Foundation
+import Testing
+import ScanTailorContracts
+@testable import ScanTailorCore
+@testable import ScanTailorPipeline
+import ScanTailorPortableBackend
+import ScanTailorCLI
+
+private struct NullWriter: PDFDocumentWriter, ~Copyable {
+    mutating func appendPage(
+        bitmap: borrowing BinaryBitmap, dpi: Int, pageBoxPoints: Rect2D, ocrLayer: [RecognizedTextObservation]
+    ) throws(PDFWriteError) {}
+    consuming func finalize() throws(PDFWriteError) {}
+}
+
+/// Rulings R5 and R6: the book's pages by default (covers left out), every scan with `--scope cover-to-cover`.
+@Suite("Scope and covers (rulings R5, R6)")
+struct BookScopeTests {
+    // MARK: - Command line
+
+    static func parse(_ extra: [String]) throws(ScanTailorCLI.CLIError) -> ScanTailorCLI.ProcessOptions {
+        try ScanTailorCLI.parseProcessOptions(["book.pdf", "-o", "out.pdf"] + extra)
+    }
+
+    @Test("The default scope is substantive: blank ends pruned, covers dropped")
+    func defaults() throws {
+        let options = try Self.parse([])
+        #expect(options.scope == .substantive)
+        #expect(options.autoPruneBlankPages)
+        #expect(options.coverHandling == .auto)
+    }
+
+    @Test("cover-to-cover equals --no-auto-prune --cover-handling keep")
+    func coverToCover() throws {
+        let options = try Self.parse(["--scope", "cover-to-cover"])
+        #expect(options.scope == .coverToCover)
+        #expect(!options.autoPruneBlankPages)
+        #expect(options.coverHandling == .keep)
+    }
+
+    @Test("An explicit --cover-handling wins over the scope, in either order")
+    func explicitCoverHandlingWins() throws {
+        #expect(try Self.parse(["--scope", "cover-to-cover", "--cover-handling", "sheets"]).coverHandling == .sheets)
+        #expect(try Self.parse(["--cover-handling", "sheets", "--scope", "cover-to-cover"]).coverHandling == .sheets)
+        #expect(try Self.parse(["--cover-handling", "keep", "--scope", "substantive"]).coverHandling == .keep)
+        #expect(try Self.parse(["--no-auto-prune", "--scope", "substantive"]).autoPruneBlankPages == false)
+    }
+
+    @Test("The cover modes: keep, sheets, auto, and strip as another name for auto")
+    func coverModes() throws {
+        #expect(try Self.parse(["--cover-handling", "keep"]).coverHandling == .keep)
+        #expect(try Self.parse(["--cover-handling", "sheets"]).coverHandling == .sheets)
+        #expect(try Self.parse(["--cover-handling", "auto"]).coverHandling == .auto)
+        #expect(try Self.parse(["--cover-handling", "strip"]).coverHandling == .auto)
+        #expect(CoverHandling.auto.dropsCovers && !CoverHandling.sheets.dropsCovers && !CoverHandling.keep.dropsCovers)
+        #expect(CoverHandling.auto.dropsSheets && CoverHandling.sheets.dropsSheets && !CoverHandling.keep.dropsSheets)
+    }
+
+    @Test("A bad scope or cover mode is refused with the list of values")
+    func badValues() {
+        #expect(throws: ScanTailorCLI.CLIError.self) { try Self.parse(["--scope", "everything"]) }
+        do {
+            _ = try Self.parse(["--scope", "everything"])
+        } catch {
+            #expect(error.description.contains("substantive") && error.description.contains("cover-to-cover"))
+        }
+        do {
+            _ = try Self.parse(["--cover-handling", "burn"])
+        } catch {
+            #expect(error.description.contains("keep") && error.description.contains("sheets") && error.description.contains("auto"))
+        }
+    }
+
+    @Test("The adjustments file's book section takes the scope; the command line still wins")
+    func bookSection() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("scope-\(UUID().uuidString).json")
+        try Data(#"{"version":1,"book":{"scope":"cover-to-cover"}}"#.utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let args = ["book.pdf", "-o", "out.pdf", "--apply-manifest", url.path]
+        let fromFile = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args), arguments: args)
+        #expect(fromFile.scope == .coverToCover && fromFile.coverHandling == .keep && !fromFile.autoPruneBlankPages)
+        let args2 = args + ["--cover-handling", "auto"]
+        let overridden = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args2), arguments: args2)
+        #expect(overridden.coverHandling == .auto && !overridden.autoPruneBlankPages)
+    }
+
+    @Test("The manifest records the scope; older manifests decode without it")
+    func manifestScope() throws {
+        var manifest = BookProcessingManifest(
+            processingDPI: 600, outputDPI: 300, canonicalCanvasSizeAtProcessingDPI: Size2I(width: 10, height: 10),
+            versoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1), rectoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1),
+            sourcePageSplits: [], pages: []
+        )
+        manifest.scope = "cover-to-cover"
+        let data = try JSONEncoder().encode(manifest)
+        #expect(try JSONDecoder().decode(BookProcessingManifest.self, from: data).scope == "cover-to-cover")
+        var dict = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        dict.removeValue(forKey: "scope")
+        let legacy = try JSONSerialization.data(withJSONObject: dict)
+        #expect(try JSONDecoder().decode(BookProcessingManifest.self, from: legacy).scope == nil)
+    }
+
+    // MARK: - The ground of a sheet
+
+    /// A page of text: paper at 235 with dark lines of type.
+    static func paper(width: Int = 600, height: Int = 750) -> GrayscaleBuffer {
+        DimensionConsensusTests.page(width: width, height: height)
+    }
+
+    /// A cover: a dark ground over the whole sheet with a few lines of light type.
+    static func darkCover(width: Int = 600, height: Int = 750, ground: UInt8 = 70) -> GrayscaleBuffer {
+        var gray = GrayscaleBuffer(width: width, height: height, dpi: 300, initialValue: ground)
+        for line in 0..<3 {
+            for r in RunningHeaderDetectionTests.lineRects(baseline: 200 + 60 * line, x0: 120, x1: width - 120, core: 24) {
+                for y in max(0, r.minY)..<min(height, r.maxY) {
+                    for x in max(0, r.minX)..<min(width, r.maxX) { gray.pixels[y * width + x] = 230 }
+                }
+            }
+        }
+        return gray
+    }
+
+    @Test("A page of text is paper; a dark ground with light type is not")
+    func groundMeasure() {
+        let text = SheetGround.measure(Self.paper())
+        let cover = SheetGround.measure(Self.darkCover())
+        #expect(text.whole.innerMedian > 200)
+        #expect(text.whole.fraction(below: 0.6 * 235, ring: false) < 0.05)
+        #expect(cover.whole.innerMedian < 100)
+        #expect(cover.whole.fraction(below: 0.6 * 235, ring: false) > 0.6)
+        #expect(cover.whole.fraction(below: 0.6 * 235, ring: true) > 0.5)
+        #expect(cover.left == nil && cover.right == nil, "a portrait scan has no halves")
+        let spread = SheetGround.measure(GrayscaleBuffer(width: 1400, height: 900, dpi: 300, initialValue: 200))
+        #expect(spread.left != nil && spread.right != nil)
+    }
+
+    // MARK: - The cover test
+
+    static func ground(_ median: Double, dark: Double, ring: Double) -> SheetGround.Region {
+        // 64 bins of four levels: `dark` of the blocks at level 40, the rest at `median`.
+        var inner = [Int](repeating: 0, count: 64)
+        var outer = [Int](repeating: 0, count: 64)
+        inner[10] = Int((dark * 1000).rounded()); inner[min(63, Int(median) / 4)] += 1000 - inner[10]
+        outer[10] = Int((ring * 1000).rounded()); outer[min(63, Int(median) / 4)] += 1000 - outer[10]
+        return SheetGround.Region(innerMedian: median, innerHistogram: inner, ringHistogram: outer)
+    }
+
+    @Test("Covers are the first or last scan of the PDF whose sheet is not paper, or that are odd-sized and carry a dark area")
+    func coverTest() {
+        let page = Size2I(width: 600, height: 750)
+        let paper = SheetGround(whole: Self.ground(235, dark: 0, ring: 0))
+        let dark = SheetGround(whole: Self.ground(90, dark: 0.95, ring: 0.9))
+        let banded = SheetGround(whole: Self.ground(225, dark: 0.15, ring: 0.3))
+        let sizes = Array(repeating: page, count: 8)
+
+        // Not paper: a cover at either end; never in the middle.
+        var grounds: [SheetGround?] = Array(repeating: paper, count: 8)
+        grounds[0] = dark; grounds[3] = dark; grounds[7] = dark
+        let found = BookEnds.covers(grounds: grounds, sizes: sizes, firstScan: 0, lastScan: 7)
+        #expect(found.keys.sorted() == [0, 7])
+        #expect(found[0]?.half == .whole && found[0]?.notPaper == true)
+
+        // Odd-sized with a dark area: a cover; odd-sized white paper (a page of text): kept.
+        var oddSizes = sizes
+        oddSizes[0] = Size2I(width: 700, height: 820)
+        oddSizes[7] = Size2I(width: 700, height: 820)
+        var g2: [SheetGround?] = Array(repeating: paper, count: 8)
+        g2[0] = banded
+        let odd = BookEnds.covers(grounds: g2, sizes: oddSizes, firstScan: 0, lastScan: 7)
+        #expect(odd.keys.sorted() == [0])
+        #expect(odd[0]?.notPaper == false)
+        // Same size with a dark band: kept (the measure is not clear).
+        #expect(BookEnds.covers(grounds: g2, sizes: sizes, firstScan: 0, lastScan: 7).isEmpty)
+
+        // Scans that are not the PDF's first or last (a page range) are not tested.
+        #expect(BookEnds.covers(grounds: grounds, sizes: sizes, firstScan: nil, lastScan: nil).isEmpty)
+    }
+
+    @Test("On a spread only the outer half is tested")
+    func spreadHalves() {
+        let spread = Size2I(width: 1400, height: 900)
+        let paper = SheetGround.Region(innerMedian: 235, innerHistogram: Self.ground(235, dark: 0, ring: 0).innerHistogram, ringHistogram: Self.ground(235, dark: 0, ring: 0).ringHistogram)
+        let dark = Self.ground(80, dark: 0.95, ring: 0.95)
+        let first = SheetGround(whole: paper, left: dark, right: paper)
+        let last = SheetGround(whole: paper, left: dark, right: paper)
+        var grounds: [SheetGround?] = Array(repeating: SheetGround(whole: paper, left: paper, right: paper), count: 6)
+        grounds[0] = first; grounds[5] = last
+        let found = BookEnds.covers(grounds: grounds, sizes: Array(repeating: spread, count: 6), firstScan: 0, lastScan: 5)
+        #expect(found[0]?.half == .left)
+        #expect(found[5] == nil, "the last spread's dark half is its inner half")
+    }
+
+    // MARK: - Pipeline
+
+    static func pipeline(_ handling: CoverHandling, prune: Bool = true) -> BookPipelineCoordinator {
+        BookPipelineCoordinator(configuration: .init(
+            processingDPI: 300, outputDPI: 150, splitMode: .automatic,
+            autoPruneBlankPages: prune, coverHandling: handling,
+            enableDewarp: false, enableAutomaticFontScaleCalibration: false,
+            enablePerspectiveRectification: false, enableDeskMasking: false,
+            stopAfter: .layout
+        ))
+    }
+
+    static func book() -> [GrayscaleBuffer] {
+        [Self.darkCover()] + (0..<6).map { _ in Self.paper() } + [Self.darkCover(ground: 60)]
+    }
+
+    @Test("By default a cover at either end is left out, with the reason word cover")
+    func coversDropped() async throws {
+        let manifest = try await Self.pipeline(.auto)
+            .processGrayscalePages(Self.book(), writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil)
+            .manifest
+        #expect(manifest.pages.map(\.sourcePageIndex) == [1, 2, 3, 4, 5, 6])
+        #expect(manifest.prunedPages.map(\.kind) == ["cover", "cover"])
+        #expect(manifest.prunedPages.map(\.sourcePageIndex) == [0, 7])
+        #expect(manifest.prunedPages[0].reason.contains("not a paper page"))
+    }
+
+    @Test("sheets and keep leave the covers in the book")
+    func coversKept() async throws {
+        for handling in [CoverHandling.sheets, .keep] {
+            let manifest = try await Self.pipeline(handling)
+                .processGrayscalePages(Self.book(), writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil)
+                .manifest
+            #expect(manifest.pages.count == 8)
+            #expect(manifest.prunedPages.isEmpty)
+        }
+    }
+
+    @Test("A cover with an edit in the adjustments file is kept")
+    func editedCoverStays() async throws {
+        let adjustments = try PageAdjustments.parse(Data(#"{"version":1,"pages":{"s1":{"keep":true}}}"#.utf8))
+        let pipeline = BookPipelineCoordinator(configuration: .init(
+            processingDPI: 300, outputDPI: 150, splitMode: .automatic, coverHandling: .auto,
+            enableDewarp: false, enableAutomaticFontScaleCalibration: false,
+            enablePerspectiveRectification: false, enableDeskMasking: false,
+            adjustments: adjustments, stopAfter: .layout
+        ))
+        let manifest = try await pipeline
+            .processGrayscalePages(Self.book(), writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil)
+            .manifest
+        #expect(manifest.pages.first?.sourcePageIndex == 0)
+        #expect(manifest.prunedPages.map(\.sourcePageIndex) == [7])
+    }
+}

@@ -12,8 +12,101 @@ public enum BookEnds {
         case trailingBlank
         /// A cover sheet added by a digital library.
         case coverSheet
-        /// A printed cover (an odd-sized first or last scan), with `CoverHandling.strip`.
+        /// A cover, cloth or printed (``BookEnds/covers(grounds:sizes:firstScan:lastScan:tolerance:)``), with
+        /// `CoverHandling.auto`.
         case cover
+    }
+
+    /// Which part of a scan a cover is.
+    public enum CoverPart: String, Sendable, Equatable, Codable {
+        /// The whole scan.
+        case whole
+        /// The left half of the first scan, when it is a spread.
+        case left
+        /// The right half of the last scan, when it is a spread.
+        case right
+    }
+
+    /// A scan recognized as a cover.
+    public struct CoverFinding: Sendable, Equatable {
+        public var half: CoverPart
+        /// Whether its sheet is not paper (else it is odd-sized and carries a dark area).
+        public var notPaper: Bool
+        /// Its ground's median level relative to the book's paper.
+        public var groundRatio: Double
+        /// Fraction of its inner blocks darker than the cover limit.
+        public var darkFraction: Double
+
+        /// The explanation for "Pages left out".
+        public var reason: String {
+            let ground = Int((groundRatio * 100).rounded())
+            let dark = Int((darkFraction * 100).rounded())
+            return notPaper
+                ? "Cover (not a paper page: its ground is at \(ground) % of the book's paper, \(dark) % of it dark)"
+                : "Cover (odd-sized \(half == .whole ? "" : "half of the ")end scan with a dark area: \(dark) % of it dark)"
+        }
+    }
+
+    /// Thresholds of the cover test, calibrated on the first two and last two scans of the 26 samples of the corpus
+    /// (covers: ground at 22 to 45 % of the paper, 92 to 99 % of the blocks dark; no other end scan below 89 % or
+    /// above 29 % dark; the two printed covers of the same paper as the book, 13 and 25 % dark, are odd-sized).
+    public enum CoverLimits {
+        /// A block darker than this fraction of the book's paper level is dark.
+        public static let darkLevel = 0.6
+        /// Not paper: the ground's median below this fraction of the book's paper...
+        public static let notPaperGround = 0.6
+        /// ...at least this fraction of the inner blocks dark...
+        public static let notPaperDark = 0.6
+        /// ...and at least this fraction of the ring dark (a plate keeps a margin of paper; a cover does not).
+        public static let notPaperRing = 0.5
+        /// An odd-sized end scan is a cover when at least this fraction of its inner blocks is dark.
+        public static let oddSizedDark = 0.05
+    }
+
+    /// The covers among the first and the last scan of the PDF.
+    ///
+    /// A cover's sheet is not paper (a dark, coloured or cloth ground over the whole sheet, white type on a dark
+    /// ground), or it is odd-sized as ``printedCoverScans(sizes:tolerance:)`` finds and carries a dark area (a
+    /// picture, a band). An odd-sized page of plain paper (a title page cropped otherwise, a page of text) is not a
+    /// cover: losing print is worse than keeping a cover. On a spread only the outer half is tested: the left half of
+    /// the first scan, the right half of the last. The book's paper level is the median of every scan's.
+    /// - Parameters:
+    ///   - grounds: The measure of every scan of the run (`nil` where it is not known).
+    ///   - sizes: Raster size of every scan.
+    ///   - firstScan: Index of the PDF's first scan in the run, if the run has it.
+    ///   - lastScan: Index of the PDF's last scan in the run, if the run has it.
+    /// - Returns: The covers, by scan index.
+    public static func covers(
+        grounds: [SheetGround?], sizes: [Size2I], firstScan: Int?, lastScan: Int?, tolerance: Double = 0.08
+    ) -> [Int: CoverFinding] {
+        let levels = grounds.compactMap { $0?.whole.innerMedian }.sorted()
+        guard !levels.isEmpty, grounds.count >= 2 else { return [:] }
+        let paper = levels[levels.count / 2]
+        guard paper > 0 else { return [:] }
+        let odd = Set(printedCoverScans(sizes: sizes, tolerance: tolerance))
+        var result: [Int: CoverFinding] = [:]
+        for (index, isFirst) in [(firstScan, true), (lastScan, false)] {
+            guard let index, grounds.indices.contains(index), let ground = grounds[index] else { continue }
+            if isFirst && index == lastScan { continue }   // a run of one scan has nothing to compare it with
+            let half: CoverPart
+            let region: SheetGround.Region
+            if let outer = isFirst ? ground.left : ground.right {
+                half = isFirst ? .left : .right
+                region = outer
+            } else {
+                half = .whole
+                region = ground.whole
+            }
+            let limit = CoverLimits.darkLevel * paper
+            let ratio = region.innerMedian / paper
+            let dark = region.fraction(below: limit, ring: false)
+            let ring = region.fraction(below: limit, ring: true)
+            let notPaper = ratio < CoverLimits.notPaperGround && dark >= CoverLimits.notPaperDark && ring >= CoverLimits.notPaperRing
+            if notPaper || (odd.contains(index) && dark >= CoverLimits.oddSizedDark) {
+                result[index] = CoverFinding(half: half, notPaper: notPaper, groundRatio: ratio, darkFraction: dark)
+            }
+        }
+        return result
     }
 
     /// Scans of one size that the book splits as spreads, but one of them was left whole because its own gutter
