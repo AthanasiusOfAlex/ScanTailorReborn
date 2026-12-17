@@ -1,19 +1,25 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-17, session 5 closed: the page follows its text block (R8), openings and front matter
-keep their place (R3, R4), outlier pages are fitted (R7), the margins are pinned (R1), what was left of 2.4 is
-placed (F1, F2, N1 to N4), the control cajetan-ii-ii-64-7 is clean again. Every sample was looked at by page
-reviewers (nine reviews over two runs) and one claimed loss was refuted.
+**Last updated:** 2026-12-17, session 6 closed: the desk mask no longer empties a page of type (C2), a flat
+copy is not taken for a camera photo (C3), head and foot paragraphs join the body on camera pages (C4), covers are
+left out by default and drawn whole on request (`--scope`, R5, R6, C5), a printed page is not pruned as blank and
+a kept blank page is blank (C6), scan-edge strokes no longer set the box. Every page that changed was looked at by
+page reviewers (seven reviews over two runs: no page worse), and two independent reviews of the diff were fixed.
+**Nothing of session 6 is released or pushed:** it is on the local branch `fix/v110-findings` (cut from `main` at
+`1d1fb12`; 43 commits up to the closing documents). The user is asked about a release (it would be v1.1.3).
 **Release v1.1.2** was made on 2026-12-17, on the user's word, after session 5: sessions 4 and 5 are in it
 (tag `v1.1.2` on `14d3b8d`, `main` pushed; the Homebrew tap delivers 1.1.2, commit `3e08a54` there; the plugin
-manifest says 1.1.2). **The installed plugin is at 1.1.2** (the user installed it the same day; see finding 3.3 for the
-commands). Release v1.1.1 was made on 2026-12-15, before session 4 (tag on `498df1c`).
-**Next:** session 6 (fix 6: desk mask, perspective, camera margins, blank pruning, scope and covers).
+manifest says 1.1.2). **The installed plugin is at 1.1.2** (see finding 3.3 for the commands).
+**Next:** session 7 (fix 7: the skill text, the tool leads of 3.4, a small retest).
 [RESUME.md](RESUME.md) holds the prompt for it.
-**Branch:** sessions 4 and 5 ran on `fix/v110-findings`, cut from `main` at `2b50a9c`. On 2026-12-17 it was merged
-into `main` (fast-forward) with the release and deleted here (it was never pushed). `main` holds everything. A
-session cuts the branch again from `main`. The worktree `.claude/worktrees/agent-aadf0aaafd4c2102e` with the branch `feature/jbig2` is left
-over from the JBIG2 work (its commits are on `main` as `39c4a0f`) and can be removed on the user's word.
+**Branch:** `fix/v110-findings`, local only, ahead of `main`. Session 7 goes on with it (or, if the user has had
+it merged and released meanwhile, cuts it again from `main`).
+**Left over on disk, removable on the user's word:** the worktrees under `.claude/worktrees/`
+(`agent-aadf0aaafd4c2102e` with the branch `feature/jbig2`, `agent-a5fde054fe6fccf9b`, and the seven of session 6:
+`agent-ac819d63e276bdab5`, `agent-acf3e2112d2226acc`, `agent-a49a7db1eb9bf31a5`, `agent-a12f8d168254420c7`,
+`agent-ab8b1bc2a47289fd5`, `agent-ac0dca32bc758b4ed`, `agent-afa0566a69db39a16`; every commit of theirs is on
+`fix/v110-findings`), and the dev runs `<lib>/runs/dev-s5c`, `dev-s5d`, `dev-s5e`, `dev-caj`, `dev-caj2`,
+`dev-s6-*` (ten), and the intermediate rings `fix-s6a`, `fix-s6b` once `fix-s6c` is the reference.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
 and resume prompt are in git at commit `027c776` (`docs/testing/HANDOFF.md`, `docs/testing/RESUME.md`); this file
 replaces them. There is one handoff and one resume prompt, here.
@@ -171,6 +177,22 @@ reading: 8 % at 09:43; the first window was used up and reset by the user (8 % a
 and 87 % at 13:38, when the state was saved. Weekly Fable: 98 % at the start, reset by the user, 10 % at 13:38.
 The arbiter's context was summarized once.
 
+Measured in session 6 (twenty-two agents, all Opus 5.5; high unless said): the tracer of pellegrino.1988 350
+thousand tokens (31 minutes); read-only diagnoses 307 thousand (the desk mask, 30 minutes), 99 thousand (the
+camera pages, 41 minutes, no run) and 147 thousand (the heads, 8 minutes); the writer of `check-detection.py`
+and its 123 cases 354 thousand (31 minutes); implementers from a diagnosis' report, test-first, each in a
+worktree with corpus runs of its own: 217 thousand (the desk mask, 28 minutes), 326 thousand (the flat copy, 54
+minutes), 332 thousand (the camera join, 51 minutes; 317 thousand at the end of a second task of 66 minutes),
+265 thousand at the end after a cut of its context (scope, covers and the blank check: 233 tool calls, 74
+minutes), 176 thousand (registration, 37 minutes), 234 thousand at the end (the first review's ten fixes: 223
+tool calls, 91 minutes), 361 thousand (the second review's eleven fixes with a calibration on 21 blank pages:
+152 tool calls, 82 minutes); the reviews of the diff 216 and 262 thousand (10 and 11 minutes); seven page
+reviewers at medium 137 to 219 thousand each (3 to 13 minutes). The five-hour reading: 7 % at 16:44, 33 % at
+17:22 (wave 1 of six agents), 59 % at 18:50; the window reset at 19:30; 2 % at 19:46, 17 % at 21:43 with the
+last implementer done, 20 % at 22:06 at the close. So about 72 points for the session, 52 of them in the first
+two hours. Weekly, all models: 9 % to 24 %; Fable: 7 % to 14 %. The arbiter's context was summarized twice. Machine time: rings 1 to
+3 take 22 minutes, the variants 3 more; an implementer's corpus check of 31 runs behind the lock about 25.
+
 ## The sessions
 
 | # | Session | State |
@@ -181,7 +203,7 @@ The arbiter's context was summarized once.
 | 3 | Fixes 3 and 4 (gutter strip, edge strip), A4, the width trim, the canvas. Release checkpoint v1.1.1 | **Done** (2026-12-15); see the session log. The user is asked about v1.1.1 |
 | 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model); the spine of a crease; JBIG2 | **Done** (2026-12-15); see the session log. Released in v1.1.2 (2026-12-17) |
 | 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | **Done** (2026-12-17, in two parts); see the two session log entries. Closing run `fix-s5d`. Released in v1.1.2 |
-| 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | Open |
+| 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | **Done** (2026-12-17); see the session log. Closing run `fix-s6c`. Not released |
 | 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | Open |
 | 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | Open |
 | 9 | Losses before the content box (B3, B4, B2, 2.6), junk (2.3), scale (R2) | Open |
@@ -342,6 +364,20 @@ All in `ContentBoxDetector.swift` and the placement code; one writer.
 - Tool: the render run writes a manifest; the adjustments report counts a `drop` once and lists book options; a
   message when a hand-made box changes the page size of the book; an `erase` key for stamps and handwriting.
 - The plugin: `plugin.json` follows the release; the installed 1.0.1 copies update with the release (3.3).
+- **From session 6 (2026-12-17):**
+  - The skill must teach what session 6 added: `--scope` and `--cover-handling`; the list "Pages left out" (what
+    s1, s1L name; how to keep a page that was left out); the new lines of "Pages to check" ("possibly printed",
+    "the page is drawn blank, but ... print-sized piece", "registration moved the page", the desk mask's
+    `skipped:textInDesk` in the manifest). The implementers added a clause for each to the skill; the rewrite
+    gives them their place.
+  - False alarms in "Pages to check" that an operator will meet (decide for each: cure, or explain in the
+    skill): pellegrino.1988, ten pages listed for junk beside the box, p8 a 9.2 in streak at the side called a
+    piece "below" (`side()` takes the largest overhang; name left or right for a piece wholly beside the box),
+    p4 a suggested rect that starts at 3.10 in where "14." begins at 3.07 in; vasquez.1631 p8, p11, p13
+    `shiftTooLarge`; miranda.2014.01 p4 (a corner shadow); long.2015 p29 (the page-edge stack) and p5 (a hair on
+    a blank page).
+  - "Possibly printed" has no corpus case: one of the retest's operators should meet such a page (a probe with
+    a lone folio on an end page).
 - A small retest: four operators (Sonnet 5.5 · medium) on long.2015, torrell.2015, miranda.2014.01,
   anscombe.1963; two graders (Opus 5.5 · high). The briefs of the campaign are in `<lib>/tools/GRADE-BRIEF.md` and
   `<lib>/runs/v110/agent/`.
@@ -379,6 +415,23 @@ All in `ContentBoxDetector.swift` and the placement code; one writer.
   93, 68 (session 5 log, first part). cajetan p2: a round dot as dark as type, 0.1 in from the scan edge above
   the note "* In corpore.", is no longer drawn since `2447f98` and is not listed (read as an ink spot by the
   refuter and the arbiter: `<lib>/runs/fix/sheets/s5/refute-vasquez1631/cajetan-p2-lost-mark.png`).
+- **From session 6 (2026-12-17):**
+  - Covers in cover to cover are whole but badly drawn: anscombe.1963 s16 (cloth) as weave noise (the one red
+    C5 case), pilsner.2006 s1 at 3.50 x 5.61 in on an 8.50 x 10.44 in page with edge rules, singer.1994 blotched;
+    covers stand about 1.26 times the page height. With B4 (how a tint is drawn).
+  - Junk that the desk-mask fix lets in with the pages it saves: the Google footer on vasquez.1614 p14, p15;
+    stain speckle on vasquez.1631.
+  - vasquez.1631: p15 keeps a vertical edge stroke about 3 in tall that sets the box top; two side notes on p5
+    and p15 are clipped (old); the text blocks are 5.17 to 6.39 in wide (two red S5 cases). The gated column-rule
+    finder was not built because p9 gets worse by a speck 1 px past the border test
+    (`<lib>/runs/fix/adhoc/s6/diag-edges/REPORT.md`, cure 1b); what stays comes from the tie in `textBlockBox`,
+    which needs a new design. vasquez.1614: no header is detected on any page.
+  - Old losses on pages that are now kept: donagan.1977 s16 (the date stamps of a pastedown), singer.1994 s2
+    ("(continued on back flap)"); pellegrino.1988 p4 "xii" and "14." (lone clusters, listed), with belmans.1979
+    p9.
+  - Left by the two reviews, each with one line in `<lib>/runs/fix/adhoc/s6/impl-reviewfix2/REPORT.md`: P1 (the
+    scan-edge cut could drop ink that touches the border on a very tight crop), P2 (the cut does not reach the
+    camera text block), P3 (the join could take in print lying on the desk).
 - **R2:** the scale judgment and its report (flannery.2001, lugo.1893, vasquez.1614).
 - **Exit:** each entry fixed, or listed by a guard with the reason written down.
 
@@ -390,6 +443,14 @@ The least certain part: curl and perspective left in on phone photos may be impr
   clear cause; for the rest, a warning that names it.
 - Memory: profile simpson.1968 (alone); bound the jobs by pixels in flight instead of a fixed four.
 - 2.8: the side effects of `--page-range` and `--no-dewarp`, recto and verso labels, skews invented on blank pages.
+- **From session 6 (2026-12-17):** torrell.2015 p12 loses six line ends and "que" to the camera paper mask
+  (before the box), p9 the "e" of "de" to the strict line-art step (it needs a spine split as the crease has),
+  scan 1 is stretched about 14 % by text-block scaling while scans 2 to 6 are now in the photo's proportions, p2
+  keeps a fore-edge strip, p11 stands 0.87 in from the left; keenan.1993 p1 (the advertisement, a page since
+  session 6) has its masthead cut at the left (listed); simpson.1968 p14 is cut at both sides by the split
+  (warned for the head only). Registration: a page refused only in the second pass still feeds the body line,
+  and books without rule V fall back to 0.1 in (`<lib>/runs/fix/adhoc/s6/impl-heads/REPORT.md`).
+  `--no-perspective` drops the flat-copy class (review A, B3).
 
 ### Session 11: closure
 
@@ -410,7 +471,7 @@ stays and is listed), or left (with the reason).
 | Flags | Low confidence and "Pages to check" do not look at lost content (1.6, 1.7) | 78 silent | 2 | **Fixed** (session 2, run `fix-s2`): a loss guard of nine kinds in "Pages to check". Of the 29 pages that were silent and still lose content, 20 are listed; 2 are fixed (flannery.2001 p8, p10); lugo.1893 p8 needs an eye; 6 lose ink before the box and stay silent until session 9 (long.2015 p1, p6; vermeersch.1932 p5, p15, p17; hofstadter.1970 p6). Controls: no page newly listed |
 | R9 | False low-confidence flag, singer.1994 p14 | – | 2 | **Fixed** (session 2): unflagged at 0.95. The terms are reported apart, without floors; 92 skew-only flags go, and with them the only flag of 4 pages with a loss before the box (vasquez.1631 p13, vermeersch.1932 p7, anscombe.1963 p11, lugo.1893 p6) |
 | C1 | Straight cut at the gutter of a spread half | 29 / 1 | 3 | **Fixed** (session 3, `3201c25`; run `fix-s3b`): the strip is clustered with the page. Seen whole by the reviewers: vermeersch.1932 p4, 8, 12, 14, 18 ("propter"), torrell.2015 p1, 3, 5, 11, belmans.1979 p25, p29, simpson.1968 on 9 pages. Open: simpson.1968 p1, 5, 7 (a last letter at the box edge), p13, p14 (cut at the edge of the scan half: the split, not the box); torrell.2015 p7 (C4, session 6). **Crease (session 4, `72007b4`, `ad15309`):** only the spine of a crease is erased, and a page where letters are joined to one is listed (`crease`). Better, not whole: on gutter-spread p12 8 of 12 planted words keep a third to two thirds of their first glyph and 4 lose it; on simpson.1968 p13 the letters are kept but the crease is drawn through them. Listed: gutter-spread p12, simpson.1968 p9, p13 |
-| A1 | Folio, running header or caption outside the box | 17 / 7 | 3 | **Fixed for 13 pages** (session 3, `6a045d9`, `2ad5b9c`): flannery.2001 p5, 7, 9, 11, 14, 15 (p8, p10 since session 1), keenan.1993 p5, 10, 11, 13, hofstadter.1970 p15. **Fixed in session 4:** pilsner.2006 p15 (the folio is marginal print). pilsner.2006 p16 keeps its folio 273 since the dewarp fix `36d45fe` (dev run; its check is stale). **Warned, open:** torrell.2015 p4, pellegrino.1988 p30 (camera pages, the strict header gap: session 6) |
+| A1 | Folio, running header or caption outside the box | 17 / 7 | 3 | **Fixed for 13 pages** (session 3, `6a045d9`, `2ad5b9c`): flannery.2001 p5, 7, 9, 11, 14, 15 (p8, p10 since session 1), keenan.1993 p5, 10, 11, 13, hofstadter.1970 p15. **Fixed in session 4:** pilsner.2006 p15 (the folio is marginal print). pilsner.2006 p16 keeps its folio 273 since the dewarp fix `36d45fe` (dev run; its check is stale). **Fixed in session 6** (C4, C3): torrell.2015 p4 (folio 435 and header drawn), pellegrino.1988 p30 (no strict margins on a flat copy) |
 | A4 | Lost after the box, miranda.2014.01 p4 | 1 / 0 | 3 | **Fixed** (session 3, `05880b9`, `2ad5b9c`): folio 37 and the line end are drawn, the rim is not |
 | C3 (canvas) | Box cut at the canvas edge, belmans.1979, singer.1994 | part of 36 / 2 | 3 | **Fixed** (session 3): belmans.1979 p17-29 have true text boxes since A4 (the paper-edge line is its own cluster) and keep their footnotes; singer.1994 p2, p15 keep the flap texts (rule A); a box larger than the canvas gets a canvas of its own (`37b54ee`), which gives the 12 cut pages of pellegrino.1988 their feet (the page sizes then differ: session 6) |
 | A2 | Number or label column, a word of a title, line starts | 13 / 5 | 4 (3 for the width trim) | **Fixed** (session 4, `84ce3db`, `e584629`, `ad15309`; run `fix-s4b`): a marginal group that looks like type is kept. 12 of 13 checks pass (long.2015 p4 all six labels, pilsner.2006 p3, p4, the ladders of the probes). **Open:** gury.1866 p9 (the line starts are not on the cleaned page: lost before the box, session 9; manual check). The width trim was done in session 3 |
@@ -419,13 +480,13 @@ stays and is listed), or left (with the reason).
 | R3, R4 | Openings, title pages and dedications keep their place | 12 cases | 5 | **Fixed** (session 5, `ccfd59c`, `5edd6e1`, `e96233e`, `9fbec29`, `39a96b9`; run `fix-s5d`): a page that is not full keeps its drop from the median head of the full pages, in books whose heads stray by at most 0.20 in (camera books keep the older rules); 15 R3 and 4 R4 cases match the sources within 0.12 in, and the reviewers measured the openings of SLE.2, vermeersch.1934, miranda.2014.01, liguori.1905 p2, long.2015 p1, p3, donagan.1977 p1, pilsner.2006 p6, anscombe.1963 p6, belmans.1979 p3, EN p2 within about 0.1 in of their scans. A title page without column edges is placed by its box (vermeersch.1932 p1). **Left:** an opening dropped less than 0.25 in hangs from the top (long.2015 p32); vermeersch.1934 p19 is 0.10 in short (the foot holds it); vasquez.1614 p10 stands 0.13 in low (on the watermark's foot line) |
 | R7 | Fold-out or oversize table on a fitted page | 1 case | 5 | **Built** (session 5, `ccfd59c`, `a5c35cc`): an outlier that fits takes the book's page (liguori.1905 has one page size), another a page fitted to its content, not under two thirds of the book's page (SLE.2 p2). **Open:** the page review; long.2015 p23, p31 (fore-edge strips alone on a page, 5.41 x 9.41 in: junk, session 9) |
 | R1 | Default margins pinned by a test | – | 5 | **Fixed** (session 5, `ccfd59c`): `defaultMarginsArePinned` |
-| 2.4 | Placement and page size | 20 findings | 5 | **Fixed** (session 5; run `fix-s5d`, 51 of 52 placement cases): own page size gone on liguori.1905 p1, 9, 13, 29, long.2015 p29, torrell.2015 p9, simpson.1968 p15, the singer.1994 covers; belmans.1979 p17-29, boyle.1978 p9, SLE.2 p10-11, liguori.1905 p20/p24 centred; the header at 0.25 in on flannery.2001 p3-5, keenan.1993 p13-15; a box pushed in at head or foot keeps 0.05 in (F1, `2732f60`: timmermann.2015 p1, liguori.1905 p10, p25, hofstadter.1970 p16, vasquez.1614 p1, long.2015 p26 and nine more); the singer.1994 flaps stand at the frame's edge (F2, `764b500`); a page pushed to the foot by the registration is back at the head (N3: flannery.2001 p11, long.2015 p7, timmermann.2015 p1). **Left:** gury.1866 p13 (a scan-edge rule in the box, header 0.22 in low: detection, session 6); hofstadter.1970 p3 and anscombe.1963 p14 (a page of their own); long.2015 p23, p31; timmermann.2015 (the download stamp 0.04 in from the edge on seven pages) |
-| C2 | The desk mask empties the page | 6 / 0 | 6 | Open |
-| C3 (pellegrino) | Wrong page size from the perspective step | 27 pages | 6 | Open |
-| C4 | Camera pages: head, foot or corner outside the box | 27 / 0 | 6 | Open |
-| C5 | Printed cover reduced to fragments | 3 / 0 | 6 | Open |
-| C6 | A printed page pruned as blank | 2 left out | 6 | Open |
-| R5, R6 | Scope: substantive pages by default, cover to cover on request | – | 6 | Open |
+| 2.4 | Placement and page size | 20 findings | 5 | **Fixed** (session 5; run `fix-s5d`, 51 of 52 placement cases): own page size gone on liguori.1905 p1, 9, 13, 29, long.2015 p29, torrell.2015 p9, simpson.1968 p15, the singer.1994 covers; belmans.1979 p17-29, boyle.1978 p9, SLE.2 p10-11, liguori.1905 p20/p24 centred; the header at 0.25 in on flannery.2001 p3-5, keenan.1993 p13-15; a box pushed in at head or foot keeps 0.05 in (F1, `2732f60`: timmermann.2015 p1, liguori.1905 p10, p25, hofstadter.1970 p16, vasquez.1614 p1, long.2015 p26 and nine more); the singer.1994 flaps stand at the frame's edge (F2, `764b500`); a page pushed to the foot by the registration is back at the head (N3: flannery.2001 p11, long.2015 p7, timmermann.2015 p1). **Fixed in session 6** (`a445cb3`, strokes that hug the bitmap border are cut for the clustering): gury.1866 p13 (header at 0.26 in, level with its neighbours), vasquez.1631 p1, and seven false lines on belmans.1979 p17 to p29; vasquez.1631 p15 keeps a vertical edge stroke that sets the box top (header 0.19 in low, listed). **Left:** hofstadter.1970 p3 and anscombe.1963 p14 (a page of their own); long.2015 p23, p31; timmermann.2015 (the download stamp 0.04 in from the edge on seven pages) |
+| C2 | The desk mask empties the page | 6 / 0 | 6 | **Fixed** (session 6, `13550e1`; run `fix-s6c`): "full" mode is refused when at least 7.5 % of the flooded region is ink on a paper-bright ground (`skipped:textInDesk`, with `floodInkFraction` in the manifest). Exactly 7 scans change (vasquez.1614 s14, s15; vasquez.1631 s2, s5, s6, s16; singer.1994 s16); the six emptied pages are whole, side notes included (reviewer r3); loss entries 28, 90, 96, 97 pass; the camera books keep their masks. **Junk that comes in with the pages:** the Google footer on vasquez.1614 p14, p15, stain speckle on vasquez.1631 (2.3, session 9). **Left, by design:** a scan refused this way gets no camera crop and no split from the mask (review A, B4) |
+| C3 (pellegrino) | Wrong page size from the perspective step | 27 pages | 6 | **Fixed** (session 6, `9eb6d10`, `2a960c1`, `e9929c6`; run `fix-s6c`). The trace: nothing is rectified on pellegrino.1988; a rejected quad with a declined desk mask made every scan a camera photo, and that class turned on strict margins and text-block scaling. A flat copy (illumination spread at most 0.04, a straight-edged quad candidate of confidence at least 0.30) keeps the crop to the paper and the split and gets neither. Only the 16 scans of pellegrino.1988 change class. One page size, 5.68 x 8.51 in; 20 pages better, 10 same, none worse (reviewer r1), line ends equal within 2 px after the review fixes (r7). **Warned, open:** p4 lacks "xii" and "14." (lone clusters, `isolatedColumn`; listed). **Left:** ten false alarms in "Pages to check" (junk beside the box; session 7); `--no-perspective` drops the flat-copy class (review A, B3: the quad detector would have to run without rectification) |
+| C4 | Camera pages: head, foot or corner outside the box | 27 / 0 | 6 | **Fixed for head and foot** (session 6, `8478930`, `3cb5a1c`, `3d48b14`, `bc0070f`; run `fix-s6c`): on camera pages a block above or below the body, in its columns, within 4 in, that looks like type joins it; the header test runs once more after marginal print; rejected line art is erased by its own pixels. All 14 C4 cases pass (folio, header, first and last line of every page of torrell.2015; 6 of 22 cases of torrell.2015 and keenan.1993 passed on `fix-s5d`), with them p1 (folio 422), p4, p11 (folio 442, the header, eight lines) and p12 (the section at the foot), missing since v1.1.0. torrell.2015 12 pages better, none worse (r2); simpson.1968 p15, p9 hold the rule under the guide words, the other 14 pages pixel-identical (r5). **Open (session 10):** torrell.2015 p9 the "e" of "de" (the strict line-art step; needs a spine split), p12 six line ends and "que" (cut by the camera paper mask, before the box), scan 1 stretched about 14 % by text-block scaling, p2 a fore-edge strip, p11 0.87 in from the left; keenan.1993 new p1 (the advertisement) has its masthead cut at the left (listed); simpson.1968 p14 cut at both sides (the split; warned for the head only) |
+| C5 | Printed cover reduced to fragments | 3 / 0 | 6 | **Fixed** (session 6, `2c02c04`, `5bff401`, `c9f5eff`, `0243470`, `2dad38d`; run `fix-s6c`, variant `cover-to-cover`): a kept cover is drawn whole, without the content-box cut, on a page of its own; a cover kept by an edit too; the cover half of a spread is cut at the fold. 4 of 5 `drawnWhole` cases pass. **Left (session 9, with B4 and 2.3):** how a cover is drawn: anscombe.1963 s16 (cloth) comes out as weave noise (the red case, 0.19 against 0.35), pilsner.2006 s1 is 3.50 x 5.61 in on an 8.50 x 10.44 in page with edge rules, singer.1994 blotched; covers stand about 1.26 times the page height. The fold cut of a rectified spread (`2dad38d`) is tested on the mapping only: no sample has such a cover |
+| C6 | A printed page pruned as blank | 2 left out | 6 | **Fixed** (session 6, `47b6c02`, `90f70fb`, `6f198c1`, `3c313b2`, `6c14ac1`, `936f059`, `d6f4569`; run `fix-s6c`): a line of 5 glyph-sized clusters, a picture, a pair of small figures (a folio), one small glyph or a horizontal rule is print whatever OCR reads; a page with less is "possibly printed", drawn as found and listed. SLE.2 s16 is kept under both engines (6 of 6 C6 cases); the keenan.1993 advertisement is a page. A kept blank page has no black pixel (singer.1994 s5, donagan.1977 s14, long.2015 s16L), and the loss guard counts print-sized pieces on it. **Left:** a lone "1", a folio in hairline figures 1 to 2 px apart, a page of vertical rules alone are not caught; long.2015 p5 (s3L) is listed for a hair (false alarm); "possibly printed" has no corpus case; OCR and `--no-ocr` can give different page sets for a page with marks only (review B, P6: listed either way) |
+| R5, R6 | Scope: substantive pages by default, cover to cover on request | – | 6 | **Built** (session 6, `068dd2e`, `aa1af72`, `1bde6ae`, `90b9fc1`; run `fix-s6c`): `--scope substantive` (the default) or `cover-to-cover` (equal to `--no-auto-prune --cover-handling keep`); `--cover-handling keep`, `sheets`, `auto` (the default: covers are left out; `strip` is another name). The command line wins over the book section of an adjustments file, and a manifest brings its scope. The cover test finds anscombe.1963 s1, s16, pilsner.2006 s1, singer.1994 s1, s16 and no page of another sample (40 R5 and 28 R6 cases pass); the singer.1994 flaps (s2, s15) and donagan.1977 s16 (a pastedown) are pages. Every page left out is listed on stdout and by `inspect`, in plain words, with its scan. **Left:** a possibly printed end page is left out by default (listed in both lists; review A, B2); a frontispiece with a dark engraving could be dropped as a cover (review B, P8: announced); old losses on pages now kept: donagan.1977 s16 date stamps, singer.1994 s2 "(continued on back flap)" (session 9) |
 | 3.2 | The skill text, problems 1 to 13 | – | 7 | Open |
 | 3.3 | The installed plugin carries the 1.0.1 text | – | 7 and the release | **Fixed** (2026-12-15, release v1.1.1): `claude plugin marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`, moved it from 1.0.1 to 1.1.1. The plugin does not update itself: the two commands belong to every release (session 7 adds them to "Releasing"). **At v1.1.2 (2026-12-17)** the marketplace was no longer registered and the update failed; `claude plugin marketplace add AthanasiusOfAlex/ScanTailorReborn`, then `claude plugin install scantailor-reborn@scantailor-reborn`, installed 1.1.2. "Releasing" should give both paths: check `claude plugin marketplace list` first |
 | 3.4 | Tool leads from the operator runs | – | 7 | Open |
@@ -454,7 +515,7 @@ stays and is listed), or left (with the reason).
 - **Memory:** simpson.1968 peaks at 15.7 GB and is never run beside another run; torrell.2015 9.5 GB.
 - **Cache:** use `--cache-dir` inside `<lib>/runs/<run-id>/` or `--no-cache`, not the default cache, so that a fix
   is not hidden by an old cleaned page.
-- **Disk:** 61 GB free on 2026-12-14; `<lib>/runs/v110` is 8.4 GB. Diagnostic overlays are 600 DPI PNGs: write
+- **Disk:** 12 GB free on 2026-12-17 at the end of session 6 (a ring's run folder is about 1.6 GB; see the header for what can go); 61 GB free on 2026-12-14; `<lib>/runs/v110` is 8.4 GB. Diagnostic overlays are 600 DPI PNGs: write
   them for the pages that are looked at, not for whole rings.
 - **Python:** the audit tools need numpy, PIL and scipy: `/opt/homebrew/bin/python3.14` (`clip-audit.py`,
   `probe-truth.py`, `make-probes.py`, `textlayer-fit.py`, `audit-sheet.py`). The system `python3` is enough for
@@ -464,6 +525,16 @@ stays and is listed), or left (with the reason).
 - **Where the evidence of the report is:** `<lib>/runs/v110/report/` (`stage-A.md` to `stage-D.md` for the code
   readings, `repro/` for the reproduction and proof runs with their adjustments files, `figures/`),
   `<lib>/runs/v110/review/<book>/` (findings, flags, claims, evidence crops), `<lib>/_probes/README.md`.
+- **Detection cases (session 6):** `/opt/homebrew/bin/python3.14 scripts/corpus/check-detection.py check
+  <run-id>` reads `Tests/Corpus/detection-cases.s6.json` (123 cases: desk mask, boxes, what a page holds,
+  covers, pages kept and left out, border clusters). It needs the variants of `scripts/corpus/s6-variants.sh
+  <run-id>` (`tesseract` of SLE.2 and vermeersch.1934, `cover-to-cover` of pilsner.2006, singer.1994,
+  donagan.1977, anscombe.1963), or `--variant-missing-ok`.
+- **One run at a time (session 6):** agents and rings take the lock directory
+  `<lib>/runs/fix/adhoc/s6/RUNLOCK` with `mkdir` before any run of the CLI and remove it after
+  (`<lib>/runs/fix/adhoc/s6/COMMON.md` has the rules given to every agent). `<lib>/runs/fix/adhoc/s6/rings.sh
+  <run-id>` takes the lock, runs rings 1 to 3, then the variants, `check-detection.py` and `check-placement.py`,
+  and writes both results into the run folder. A later session copies both files to its own folder.
 - **Conventions of the repository** (`docs/DEVELOPMENT.md`): Swift 6, Swift Testing, new manifest fields with
   `decodeIfPresent`, every new CLI flag in `usageText`, the README and the skill together.
 
@@ -1561,3 +1632,59 @@ cover (anscombe.1963 cloth as noise, pilsner.2006 3.50 x 5.61 in on an 8.50 x 10
 donagan.1977 s16 date stamps lost and singer.1994 s2 "(continued on back flap)" lost (old; not or barely
 warned); false alarms in "Pages to check" (pellegrino.1988 nine pages and p12, vasquez.1631 p8, p11, p13
 `shiftTooLarge`, miranda.2014.01 p4, long.2015 p29).
+
+**Closed (21:40 to 22:07).** `impl-reviewfix2` came back with eleven commits, cherry-picked without
+conflict as `6c14ac1` (F2: on a page laid out blank a streak must also be thin, under 0.045 in), `3c313b2`
+(F1: a pair of small figures side by side, or one small glyph, makes a page possibly printed; a kept page of
+that kind is drawn as found, not blank, and the loss guard counts compact print-sized clusters on a page laid
+out blank), `2dad38d` (F3: the cover half of a rectified spread is cut at the scan's fold, mapped back through
+the homography), `0cbbf75` and `a84fb33` and `ce37f7d` (the three document mismatches; "OCR failed" instead of
+"0 OCR words" when the engine threw), `3308496` (no registration-move line on a forced anchor or a clamped
+page), `936f059` (a horizontal rule makes a page possibly printed), `90b9fc1` (plain words under "Pages left
+out", and a heading that says what s1 and s1L name), `508217a` (F4: the CHANGELOG entries under "Unreleased",
+with the missing ones), `d6f4569` (a slanted hairline that runs into an edge band holding only streaks is a
+streak: donagan.1977 s14). Its calibration (`adhoc/s6/impl-reviewfix2/calibration-f1.md`): no blank page of the
+corpus has a pair, a small glyph or a horizontal rule; every printed low-ink page has at least one pair; of 17
+pages laid out blank or left out as blank, one becomes listed, long.2015 p5 (s3L), for a hair of 0.05 x 0.04
+in. Its 31 runs against `fix-s6b` show no layout change. `scripts/test.sh fast` exit 0 on the merged branch
+(487 tests in the main suite, 554 in all); the release CLI rebuilt.
+
+**`fix-s6c`, the closing run** (rings 1 to 3 on `d6f4569`, 21:41 to 22:03, then the variants and the checks;
+log `adhoc/s6/rings-fix-s6c.log`): ring 1 ok (probes 148 of 149, 147 of 149, 125 of 148, 23 of 26, none
+worse); rings 2 and 3 CHECK for the same four ink-share pages as `fix-s6a` and `fix-s6b` (pellegrino.1988 p4;
+keenan.1993 p2, p8; vasquez.1614 p15: looked at by the reviewers, pages paired by number and erased non-print);
+loss checks ring 2 pass 55, manual 21, fail 6, stale 1 (failing: entries 40, 41, 93, 103, 107, 120), ring 3
+pass 29, manual 7, fail 6; nothing worse than the baseline; the four controls pass. `check-detection.py` 118 of
+123. The five red cases: pellegrino.1988 s3L (the box, and "xii" and "14." not drawn), anscombe.1963 s16 in
+cover to cover (drawn as noise), vasquez.1631 (two small clusters on the border of s4; text blocks 5.17 to 6.39
+in wide). `check-placement.py` 51 of 52 (vasquez.1631 p12). **Against `fix-s6b`:** the layout changed on 0
+pages of all 30 samples and probes, and the ink drawn is equal page for page (`page-ink.ring-{2,3}.json`
+identical); one new line in "Pages to check", long.2015 p5 (the hair on a blank page;
+`adhoc/s6/flags-s6b-to-s6c.txt`). So the page reviews of `fix-s6a` and `fix-s6b` stand for `fix-s6c`, and no
+reviewer was sent again.
+
+**Left by the reviews, with the reason** (`adhoc/s6/impl-reviewfix2/REPORT.md` has one line for each): review
+A's B2 (a possibly printed end page is left out by default: design, it is listed twice), B3 (`--no-perspective`
+drops the flat-copy class: not small), B4 (a scan whose mask was refused gets no camera crop: by design);
+review B's P1 to P3 (the scan-edge cut and the join, plausible only on crops no sample has), P4 (a cover kept
+by an edit could fall back to a page if the redo splits differently), P6 (OCR and `--no-ocr` can differ on a
+page with marks only), P8 (a frontispiece with a dark engraving could be taken for a cover; it is announced).
+F3 is tested on the mapping only.
+
+**Lessons.**
+- Run `scripts/test.sh fast` after every merge of an agent's commits. One test asserted the very defect that
+  another agent's fix cured; it failed on the merged branch for five commits, and `fix-s6a` ran on that tree
+  (the behaviour was right, the test was not).
+- The lock directory worked: six implementers and three rings shared the machine without two runs at once, and
+  no agent ran a heavy sample beside another's.
+- Reviewers on the first ring while the second round of fixes was built saved a ring: they found the two things
+  that needed a fix (vasquez.1614 p6, p9 standing 0.17 in lower; covers left out announced nowhere) in time for
+  `fix-s6b`.
+- Three agent reports claimed more than the pages showed (a canvas that "grew on every page", a mark "removed",
+  "every page holds all ink"). A page reviewer with the pages of both runs caught each. The arbiter's own clock
+  times in the ledger were guesses, up to 20 minutes ahead, and were corrected: read `date`.
+- A second independent review, on the review fixes themselves, found four confirmed faults. Fixes to a blank
+  check and a loss guard need a calibration over every low-ink page of the corpus before they are believed; the
+  implementer of the second round did one, and it changed two thresholds.
+- A diagnosis that simulates the rule over the whole corpus first (the Python copy of pass 1 matched 458 pages)
+  let the arbiter refuse a cure before it was built (the gated column-rule finder).
