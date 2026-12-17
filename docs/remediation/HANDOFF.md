@@ -1,15 +1,16 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-15, 19:00, session 5 stopped on the budget (83 % of the five-hour limit) with its
-fixes committed and the rings of `fix-s5b` still running: the page follows its text block (R8), openings and
-front matter keep their place (R3, R4), outlier pages are fitted (R7), the margins are pinned (R1).
+**Last updated:** 2026-12-17, session 5 closed: the page follows its text block (R8), openings and front matter
+keep their place (R3, R4), outlier pages are fitted (R7), the margins are pinned (R1), what was left of 2.4 is
+placed (F1, F2, N1 to N4), the control cajetan-ii-ii-64-7 is clean again. Every sample was looked at by page
+reviewers (nine reviews over two runs) and one claimed loss was refuted.
 **Release v1.1.1** was made on 2026-12-15, before session 4 (tag `v1.1.1` on `498df1c`; Homebrew tap and the
 installed plugin are at 1.1.1). Everything of sessions 4 and 5 is unreleased. **The user decided on 2026-12-15:
-v1.1.2 is released after session 5**; session 5 is not closed (no page has been looked at by a reviewer), so
-the release waits for its second part.
-**Next:** session 5, second part: check `fix-s5b`, the page reviewers, the two small fixes for 2.4 (assertions
-written and red), the control cajetan-ii-ii-64-7. [RESUME.md](RESUME.md) holds the prompt for it.
-**Branch:** `fix/v110-findings`, cut from `main` at `2b50a9c` on 2026-12-15, holds session 4 and is **not pushed and
+v1.1.2 is released after session 5**; the arbiter asked on 2026-12-17 at the end of the session (see the end
+of the session log for the answer, if one was given).
+**Next:** session 6 (fix 6: desk mask, perspective, camera margins, blank pruning, scope and covers).
+[RESUME.md](RESUME.md) holds the prompt for it.
+**Branch:** `fix/v110-findings`, cut from `main` at `2b50a9c` on 2026-12-15, holds sessions 4 and 5 and is **not pushed and
 not merged**. The worktree `.claude/worktrees/agent-aadf0aaafd4c2102e` with the branch `feature/jbig2` is left
 over from the JBIG2 work (its commits are on the fix branch as `39c4a0f`) and can be removed on the user's word.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
@@ -43,8 +44,8 @@ probes `_probes/`, the tools `tools/`.
 | R4 | Titles are centred and offset vertically as printed; dedications keep their side and their height | The same natural placement on both axes for floating pages (Tier 3 has the horizontal part, `:584-590`) | 5 |
 | R5 | The PDF's pages match the book's pages. Default: from the first front-matter page (page i) to the last page with text; blank pages inside are kept; blank pages at the very beginning and end are left out. Cover to cover (not the default): everything, blank pages included | Today's behaviour, plus one switch (`--scope cover-to-cover`, equal to `--no-auto-prune --cover-handling keep`). Blank pages must come out truly blank | 6 |
 | R6 | Cloth covers are dropped by default | **The arbiter's reading, stated to the user with the plan and not contradicted:** by R5 a printed cover is dropped by default as well, because it stands before page i. Cover to cover keeps both, drawn whole | 6 |
-| R7 | A table set rotated on a normal page is printed as in the book (rotated, its head towards the outer margin) and counts for page-size uniformity. A fold-out or unusually large table gets a page size of its own | An outlier page gets a page fitted to its content plus the book's margins, centred (today: the scanned paper size with the scan's offset) | 5 |
-| R8 | In a work with marginalia the centring follows the main text; where notes stand on one side only, the white space where they would stand on the other is kept | A book-level marginalia model: the frame is the main text block, the notes hang into side margins wide enough for them on both sides. "Typical box" is computed from the main text | 4, 5 |
+| R7 | Fold-out or oversize table on a fitted page | 1 case | 5 | **Fixed** (session 5, `ccfd59c`, `a5c35cc`): an outlier that fits takes the book's page (liguori.1905 has one page size), another a page fitted to its content, not under two thirds of the book's page (SLE.2 p2: the whole table, 38 rows, centred, seen by two reviewers). **Left:** long.2015 p23, p31 (fore-edge strips alone on a page, 5.41 x 9.41 in: junk, session 9); anscombe.1963 p14 and hofstadter.1970 p3 keep a page of their own (a library stamp, an ink blot in the box; listed) |
+| R8 | Centring and margins with marginalia | – | 4, 5 | **Fixed** (session 4: the zones, `7bcd11f`, `ad15309`; session 5: `4335bf9`, `a5c35cc`, `70df992`, `2447f98`; run `fix-s5d`): the frame is the text block, a full-width page is centred on it, the side margins are the larger of the configured margin and the farther zone end plus 0.25 in (the user's choice), the same on both sides; marginal print that does not fit moves the page the least and is listed; a page whose indent set the block is placed by its line ends (N1). Seen by reviewers: liguori.1905 0.83 to 0.88 in on every full page, lugo.1893 0.72 to 0.76, EN 0.63 to 0.65, boyle.1978 0.51 to 0.53, long.2015 0.51 to 0.54, cajetan both pages alike with the notes 0.30 in from the edge. **Open:** vasquez.1631 (the column rule is found on some pages only: text blocks of two widths, p4, p13 0.21 to 0.27 in off the column, the page 0.5 in wider than the notes need; its R8 case fails for p12; session 6 with the desk mask); vasquez.1614 (lines fused with side notes, no rule: the body varies from 0.93 to 1.31 in); junk taken as marginal print moves the text on hofstadter.1970 p7, p11, torrell.2015 p6, keenan.1993 p7, p9 (listed; session 9) |
 | R9 | The user asked what the difficulty was | None in the trimming. singer.1994 p14 is right; it is flagged low confidence (0.62) only because the skew term is weak on a two-column index page (`skewConfidence` 0.62, angle −0.002°). A false alarm; it must come out unflagged | 2 |
 
 **Two decisions beside the rulings.** A lost small mark (a full stop, a quotation mark, the dot of an i) is a loss:
@@ -312,6 +313,20 @@ All in `ContentBoxDetector.swift` and the placement code; one writer.
   under both engines.
 - **R5, R6, C5:** `--scope`; covers dropped by default; in cover to cover a cover is drawn whole, without the
   content-box cut; blank pages truly blank (singer.1994 p5 and donagan.1977 p14 have no black pixel).
+- **From session 5 (2026-12-17), found by the page reviewers and not curable by placement:**
+  - vasquez.1631: the printed column rule is found on some pages only (it is broken into pieces under the 0.5 in
+    run length, or joined to letters), so the book has text blocks of two widths (about 5.2 and 6.3 in), p4 and
+    p13 stand 0.21 to 0.27 in off the column, and the page is 0.5 in wider than the notes need. Either the rule
+    is found through its breaks, or a book whose pages disagree falls back to one reading. Strict margins
+    (camera pages) still find the text block on the bitmap with its rules (`ContentBoxDetector.swift` about 744).
+  - gury.1866 p13 and five more retained clusters that touch the top or left border of the bitmap (donagan.1977
+    p14, four on vasquez.1631): a scan-edge rule fused with line ends sets the box; cut the strokes that hug the
+    border as the crease split does (`adhoc/s5c/narrow-block/border2.out`).
+  - singer.1994 p5 is an endpaper without print (a faint streak): it should be pruned as blank (with C6).
+  - Seen missing in every run since v1.1.0 (reviewer s2): torrell.2015 p11 (folio 442, the header and about 8
+    lines), p12 (header lines and the section "Quaestiones de quolibet" at the foot), p1 (folio 422);
+    pellegrino.1988 p4 ("xii", "Notes 207", "Index 231" beside the warned "14."). pellegrino.1988 p3 (a title page
+    with hanging numbers) is not centred by its box since N4 needs a page without marginal print.
 - **Exit:** C2, C3, C4, C6 entries pass or are listed.
 
 ### Session 7: fix 7 (the skill text) and the tool leads of 3.4
@@ -353,6 +368,16 @@ All in `ContentBoxDetector.swift` and the placement code; one writer.
   before and after).
 - **2.3:** the Google watermark at the foot; the slanting line on blank pages. Stamps and pencil stay: they cannot
   be told from print safely, and the `erase` key is the tool.
+- **From session 5 (2026-12-17):** junk taken as marginal print moves the text by the fit shift (hofstadter.1970
+  p7, p11 0.30 in; torrell.2015 p6 0.48 in; keenan.1993 p7, p9): single glyph-sized marks 0.65 to 0.73 in from the
+  block with no shared end and no zone, while real notes come in stacks at about 0.29 in; a lone-piece reach of
+  0.6 in instead of 0.75 would need testing on SLE.2 and vasquez.1614 (21 of 546 print boxes are at most 0.07
+  in). Download stamps: boyle.1978 draws 7 of 14 pieces of the vertical stamp half-legible (listed as "a mark
+  that recurs"), timmermann.2015 draws fragments 0.04 in from the page edge. A library stamp (anscombe.1963 p14)
+  and an ink blot (hofstadter.1970 p3) make a box larger than the page. The marks outside the box of entries 41,
+  93, 68 (session 5 log, first part). cajetan p2: a round dot as dark as type, 0.1 in from the scan edge above
+  the note "* In corpore.", is no longer drawn since `2447f98` and is not listed (read as an ink spot by the
+  refuter and the arbiter: `<lib>/runs/fix/sheets/s5/refute-vasquez1631/cajetan-p2-lost-mark.png`).
 - **R2:** the scale judgment and its report (flannery.2001, lugo.1893, vasquez.1614).
 - **Exit:** each entry fixed, or listed by a guard with the reason written down.
 
@@ -390,10 +415,10 @@ stays and is listed), or left (with the reason).
 | A2 | Number or label column, a word of a title, line starts | 13 / 5 | 4 (3 for the width trim) | **Fixed** (session 4, `84ce3db`, `e584629`, `ad15309`; run `fix-s4b`): a marginal group that looks like type is kept. 12 of 13 checks pass (long.2015 p4 all six labels, pilsner.2006 p3, p4, the ladders of the probes). **Open:** gury.1866 p9 (the line starts are not on the cleaned page: lost before the box, session 9; manual check). The width trim was done in session 3 |
 | A3 | Side notes, marginal references, signature marks | 25 / 6 | 4 | **Fixed** (session 4, the same commits; run `fix-s4b`): 26 of 27 checks pass (SLE.2 p10, p11 Bekker references, liguori.1905, lugo.1893, vasquez.1631 side notes, cajetan). **Warned, open:** belmans.1979 p9 (signature mark "2", one lone small cluster far from the block) and pellegrino.1988 p4 ("14.", the same) |
 | R8 | Centring and margins with marginalia | – | 4, 5 | **Built** (session 4: the zones, `7bcd11f`, `ad15309`; session 5: `4335bf9`, `a5c35cc`; run `fix-s5`): the frame is the text block (`textBlockBox`), a full-width page is centred on it, the side margins are the larger of the configured margin and the farther zone end plus 0.25 in (the user's choice), the same on both sides; marginal print that does not fit moves the page the least and is listed; the guard's "typical" is the text block. 15 of 15 R8 cases pass (13 failed on `fix-s4c`). **Open:** no reviewer has looked at the pages; the control cajetan-ii-ii-64-7 p2 is listed with a fit line (its text block swallows the left notes: a tie in `modeEdge`, session log) |
-| R3, R4 | Openings, title pages and dedications keep their place | 12 cases | 5 | **Built** (session 5, `ccfd59c`; run `fix-s5`): a page that is not full keeps its drop from the median head of the full pages; 15 R3 and 4 R4 cases match the sources within 0.12 in. **Open:** the page review |
+| R3, R4 | Openings, title pages and dedications keep their place | 12 cases | 5 | **Fixed** (session 5, `ccfd59c`, `5edd6e1`, `e96233e`, `9fbec29`, `39a96b9`; run `fix-s5d`): a page that is not full keeps its drop from the median head of the full pages, in books whose heads stray by at most 0.20 in (camera books keep the older rules); 15 R3 and 4 R4 cases match the sources within 0.12 in, and the reviewers measured the openings of SLE.2, vermeersch.1934, miranda.2014.01, liguori.1905 p2, long.2015 p1, p3, donagan.1977 p1, pilsner.2006 p6, anscombe.1963 p6, belmans.1979 p3, EN p2 within about 0.1 in of their scans. A title page without column edges is placed by its box (vermeersch.1932 p1). **Left:** an opening dropped less than 0.25 in hangs from the top (long.2015 p32); vermeersch.1934 p19 is 0.10 in short (the foot holds it); vasquez.1614 p10 stands 0.13 in low (on the watermark's foot line) |
 | R7 | Fold-out or oversize table on a fitted page | 1 case | 5 | **Built** (session 5, `ccfd59c`, `a5c35cc`): an outlier that fits takes the book's page (liguori.1905 has one page size), another a page fitted to its content, not under two thirds of the book's page (SLE.2 p2). **Open:** the page review; long.2015 p23, p31 (fore-edge strips alone on a page, 5.41 x 9.41 in: junk, session 9) |
 | R1 | Default margins pinned by a test | – | 5 | **Fixed** (session 5, `ccfd59c`): `defaultMarginsArePinned` |
-| 2.4 | Placement and page size | 20 findings | 5 | **Mostly fixed** (session 5, measured on `fix-s5`): own page size gone on liguori.1905 p1, 9, 13, 29, long.2015 p29, torrell.2015 p9, simpson.1968 p15, the singer.1994 covers; belmans.1979 p17-29 centred; boyle.1978 p9, SLE.2 p10-11, liguori.1905 p20/p24 centred; flannery.2001 p13 0.10 in clear; the box top (the header) at 0.25 in on flannery.2001 p3-5, keenan.1993 p13-15 and anscombe.1963 p14 (on a page of its own); on vasquez.1614 at 0.25 in on ten pages, 0.30 to 0.38 in on p5, p7, p10 (tier 3, on the foot line) and 0.17 in on p1 (it was 0.02 to 0.55 in; not looked at). **Open, assertions written and red** (`placement-cases.s5.json`, the last 7 cases): the block still touches the foot or head on timmermann.2015 p1, liguori.1905 p10, p25, hofstadter.1970 p16, vasquez.1614 p1, long.2015 p7, p26 (all listed), and the singer.1994 flaps p2, p15 stand 0.05 in from the side edge. **Left:** hofstadter.1970 p3 and anscombe.1963 p14 keep a page of their own (box larger than the page, listed); long.2015 p23, p31 |
+| 2.4 | Placement and page size | 20 findings | 5 | **Fixed** (session 5; run `fix-s5d`, 51 of 52 placement cases): own page size gone on liguori.1905 p1, 9, 13, 29, long.2015 p29, torrell.2015 p9, simpson.1968 p15, the singer.1994 covers; belmans.1979 p17-29, boyle.1978 p9, SLE.2 p10-11, liguori.1905 p20/p24 centred; the header at 0.25 in on flannery.2001 p3-5, keenan.1993 p13-15; a box pushed in at head or foot keeps 0.05 in (F1, `2732f60`: timmermann.2015 p1, liguori.1905 p10, p25, hofstadter.1970 p16, vasquez.1614 p1, long.2015 p26 and nine more); the singer.1994 flaps stand at the frame's edge (F2, `764b500`); a page pushed to the foot by the registration is back at the head (N3: flannery.2001 p11, long.2015 p7, timmermann.2015 p1). **Left:** gury.1866 p13 (a scan-edge rule in the box, header 0.22 in low: detection, session 6); hofstadter.1970 p3 and anscombe.1963 p14 (a page of their own); long.2015 p23, p31; timmermann.2015 (the download stamp 0.04 in from the edge on seven pages) |
 | C2 | The desk mask empties the page | 6 / 0 | 6 | Open |
 | C3 (pellegrino) | Wrong page size from the perspective step | 27 pages | 6 | Open |
 | C4 | Camera pages: head, foot or corner outside the box | 27 / 0 | 6 | Open |
@@ -1359,7 +1384,60 @@ width trim can drop a free-standing rule and letters touching it, unlisted), N4 
 overriding a configured margin under 0.05 in, the guard using the default clearance, N3 flagging tier 1 pages it
 does not hold back, tests that pass without their change, stale comments.
 
-**Running at 14:20:** the fixes for the review (Opus 5.5 · high); the refuter of entry 120 (Opus 5.5 · xhigh);
-three page reviewers on `fix-s5c` against `fix-s5b` (s1 flatbed pages that moved, s2 camera books and probes, s3
-cajetan and vasquez.1631). The documents (PIPELINE §8, §13, §14, README, skill, CHANGELOG, DEVELOPMENT) are
-edited by a Sonnet 5.5 · medium agent and **not committed**.
+**After the save (14:20 to 15:10).**
+
+*The second page review, on `fix-s5c` against `fix-s5b`* (three reviewers, Opus 5.5 · medium:
+`<lib>/runs/fix/sheets/s5/s1`, `s2`, `s3`): of the 30 flatbed pages that moved 27 are better and 3 the same, none
+worse (the body at 0.51 to 0.54 in on long.2015 p8, 9, 14, 21, 26, 32, belmans.1979 p14, pilsner.2006 p11, p13;
+flannery.2001 p11, long.2015 p7, timmermann.2015 p1 back at the head and within 0.03 in of their scans;
+vermeersch.1932 p1 "MORALI" at 0.22 / 0.22 in; long.2015 p32 is truer hung from the head: the scan shows no
+0.16 in drop when measured from the paper edge). keenan.1993 p8 leans on its photo: centring its ink is no gain.
+The camera books: every named page better (torrell.2015 p1, 4, 7, 9, 12 and pellegrino.1988 p3, p24 to p28 are
+centred on their whole box again, white 0.47 to 0.55 in on both sides; torrell.2015 p8, p11 and simpson.1968 p13
+back at the head), torrell.2015 p6 the same. The probes' p38: folio against p39 +0.07 in on the source, 0.00 now,
++0.36 before. cajetan: both pages 8.35 x 10.30 in and alike, white 0.99 / 1.00 and 0.97 / 0.98 in beside the
+columns, the outermost note 0.30 in from the edge on each side, every note whole, the rule drawn; as well
+aligned as on `fix-s4c` on a page 0.41 in narrower. **vasquez.1631 reads through worse than on `fix-s5b`:** 7
+pages in line against 9, p4 −0.21 and p13 −0.27 in (their blocks take in the right notes), p12 +0.12, the notes
+0.73 to 0.99 in from the edges (about 0.5 in more than they need); no print cut. Missing flag, noted: flannery.2001
+p11, whose "DIAGRAM 1" hangs 0.43 in into the left margin and stands 0.07 in from the edge.
+
+*The claimed loss, refuted* (Opus 5.5 · xhigh; `<lib>/runs/fix/sheets/s5/refute-vasquez1631/REPORT.md`): the
+cleaned bitmaps of the two runs are bit-identical; everything `fix-s5b` drew and `fix-s5c` does not is a paper
+speck or page-edge texture (11 marks on vasquez.1631, 1 on cajetan p2, 2 on SLE.2 p2): they were hanging marks
+of a 9.6 in cluster and are rejected as specks now that the block is split. Entry 120 p13 target 1 is a 58 px
+fleck (grey 155 against paper 203, print about 50). The column rule is drawn on all 12 pages that have one. The
+one judgement call, cajetan p2's dot, is in the plan of session 9; the arbiter looked at the crop.
+
+*The review fixes* (Opus 5.5 · high; `adhoc/s5c/REVIEW-FIXES-NOTES.md`): `b80da46` (clusters that a printed rule
+ties to the text are never trimmed by the pass-2 width trim: the loss path, test red first; the guard lists a
+cluster partly under a chain rectangle), `0a5aa49` (N4 only on a page without marginal print, so pellegrino.1988
+p3 is no longer centred by its box; the clearance on each edge is the smaller of the clearance and the configured
+margin, at the sides and in rules 4 and 5 too, recorded as `marginalFitClearancePixels` and used by the `flush`
+line, so margins of 0 give no line; N3 refuses only a move larger than `snap`, and its flag does not reach "Pages
+to check"; tests added for a rule touching letters, strict margins, another resolution and the second pass).
+The documents: `5ada298` (PIPELINE §8, §13, §14, README, skill and mirrors, CHANGELOG, DEVELOPMENT).
+
+**`fix-s5d`, the closing run** (rings 1 to 3 on `0a5aa49`, 14:42 to 15:05): all three **ok**; the four controls
+without a new line (flannery.1993 1 old line, EN 3 old lines, timmermann.2015 and cajetan none); 51 of 52
+placement cases (vasquez.1631 p12); loss checks ring 2 pass 51, manual 21, fail 10, stale 1 and ring 3 pass 29,
+manual 7, fail 6, entry by entry as `fix-s5c`; no flag differs from `fix-s5c`; the layout differs on two pages
+(pellegrino.1988 p3, singer.1994 p14); the probes keep 148 of 149, 147 of 149, 125 of 148 and 23 of 26, none
+worse. The fast suite and the filtered debug suites of every touched suite exit 0 (run by the implementers
+after each change, and by the arbiter on the merged tree).
+
+**The release:** the arbiter asked the user about v1.1.2 on 2026-12-17 at 15:10 and put the vasquez.1631 trade
+to them. No answer is recorded here yet.
+
+**Measured costs.** Five-hour limit: 15 % at 11:54, 30 % at 12:14, 40 % at 12:43, 52 % at 13:48, 63 % at 14:15
+(the window reset at 14:30), 3 % at 15:06 in the new window: about 50 points for the whole part. Weekly at the
+end: all models 9 %, Fable 6 % (both reset at 12:00 on 2026-12-17). Twenty agents: nine page reviewers at Opus
+5.5 · medium (118 to 170 thousand tokens, 4 to 8 min each); at Opus 5.5 · high the F1/F2 and wide-line
+implementer (252 thousand over two turns, 44 min), the wide-line diagnosis (179, 9 min), the diagnosis of the
+reviewers' findings (324, 18 min), the N1 to N4 implementer (338, 61 min), the cajetan implementer in a worktree
+(118 at the end after 185 tool calls, 80 min), the diff review (262, 12 min), the review fixes (149, 42 min); the
+refuter at Opus 5.5 · xhigh (228, 20 min); the documents at Sonnet 5.5 · medium (154 over two turns, 2.5 min).
+The arbiter's context reached 78 % (310 thousand tokens) without being summarized. Machine time: rings 1 to 3
+take 20 to 23 minutes. **What made this part fit one window:** the first review ran on the run that existed
+while the implementers built; three writers worked at once only because one had a worktree and the other two
+followed each other in the checkout; every diagnosis simulated its rule on the manifests before anyone built.
