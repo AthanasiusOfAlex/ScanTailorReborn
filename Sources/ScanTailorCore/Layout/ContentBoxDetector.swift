@@ -588,8 +588,25 @@ public struct ContentBoxDetector: Sendable {
         // text block can start at the notes (the control cajetan-ii-ii-64-7). Rules are erased for the clustering
         // only, and each comes back as a cluster of its own (`ruleClusters`), judged like any other, so it is still
         // drawn. Everything else uses `cleaned`, rules and all.
-        let rules = Self.verticalRules(in: cleaned, scale: scale)
+        // Before the rules, the strokes along the border of the scan (`scanEdgeStrokes`: the edge of the glass, the
+        // platen or the camera slice) are cut the same way, up to their inner edge plus 0.01 in. Line ends that touch
+        // such a stroke fused it with the text, and the content box reached the scan's corner (gury.1866 p13,
+        // belmans.1979). Each comes back as a cluster of its own (a tall thin border line, or a stroke in the outer
+        // edge strip), not as a rule: nothing it touched is tied back to the body through it.
         var clusterSource = copy cleaned
+        var edgeStrokeClusters: [Cluster] = []
+        for stroke in Self.scanEdgeStrokes(in: cleaned, scale: scale) {
+            let box = stroke.component.boundingBox
+            for y in 0..<box.height {
+                for x in 0..<box.width where stroke.mask[x, y] { clusterSource[box.minX + x, box.minY + y] = false }
+            }
+            edgeStrokeClusters.append(Cluster(
+                exactBounds: box, foregroundPixels: stroke.component.pixelCount,
+                largestComponentPixels: stroke.component.pixelCount, pieceCount: 1,
+                pieceHeight: box.height, pieceWidth: box.width
+            ))
+        }
+        let rules = Self.verticalRules(in: clusterSource, scale: scale)
         var ruleClusters: [Cluster] = []
         for rule in rules {
             let box = rule.component.boundingBox
@@ -606,7 +623,7 @@ public struct ContentBoxDetector: Sendable {
         // Extract fine connected components from the cleaned bitmap so we can compute exact bounds
         // and exact foreground pixel counts inside each morphologically fused cluster.
         let fineComponents = ConnectedComponentAnalyzer.extractComponents(from: clusterSource, connectivity: .eight)
-        guard !fineComponents.isEmpty || !ruleClusters.isEmpty else {
+        guard !fineComponents.isEmpty || !ruleClusters.isEmpty || !edgeStrokeClusters.isEmpty else {
             return DetectionResult(
                 contentBox: nil,
                 mainBodyBox: nil,
@@ -658,7 +675,7 @@ public struct ContentBoxDetector: Sendable {
                 ))
             }
         }
-        allClusters += ruleClusters
+        allClusters += ruleClusters + edgeStrokeClusters
 
         // The cluster that holds a piece freed from a crease: the coarse component whose mask holds its seed pixel.
         // A kept piece that is itself part of a printed rule lies on erased pixels, in no mask: its probe falls back
@@ -1842,6 +1859,143 @@ public struct ContentBoxDetector: Sendable {
         let filledRows = column.reduce(0) { $0 + $1.exactBounds.height }
         guard span.width <= maxWidth, filledRows * 10 <= span.height * 6 else { return [] }
         return column
+    }
+
+    /// The strokes along the border of the scan (the edge of the glass, of the platen or of a camera slice), cut for
+    /// the clustering. A stroke runs parallel to a border of `bitmap`, at least 0.5 in long (an opening by a segment
+    /// of that length, outside the bitmap white, in the strip of width reach + thickness at that border), with its
+    /// outer edge within 0.03 in of the border, and thin: at most 0.06 in of ink per unit length, and at least eight
+    /// times as long as that. What is cut, in each row (or column) the stroke spans: the ink from the border to the
+    /// stroke's inner edge plus 0.01 in. What touches the stroke beyond that pad (line ends) stays, as with the
+    /// crease's spine. A ragged tip past the ends of the stroke's run, wholly within the band of the stroke and its
+    /// pad and within the pad of the cut, goes with it. Print that runs off the border holds no such run (its glyphs are a line tall); a diagonal
+    /// streak holds none either. One entry per stroke; the strokes of a corner may share pixels.
+    static func scanEdgeStrokes(in bitmap: borrowing BinaryBitmap, scale: Double) -> [ConnectedComponentWithMask] {
+        let width = bitmap.width, height = bitmap.height
+        let reach = Int((18.0 * scale).rounded())
+        let minLength = max(16, Int((300.0 * scale).rounded()))
+        let maxThickness = 36.0 * scale
+        let pad = Int((6.0 * scale).rounded())
+        let stripWidth = reach + Int(maxThickness.rounded(.up)) + 1
+        enum Side { case left, right, top, bottom }
+        var strokes: [ConnectedComponentWithMask] = []
+        for side in [Side.left, .right, .top, .bottom] {
+            let vertical = side == .left || side == .right
+            guard (vertical ? height : width) >= minLength else { continue }
+            let strip: Rect2I
+            switch side {
+            case .left: strip = Rect2I(minX: 0, minY: 0, maxX: min(width, stripWidth), maxY: height)
+            case .right: strip = Rect2I(minX: max(0, width - stripWidth), minY: 0, maxX: width, maxY: height)
+            case .top: strip = Rect2I(minX: 0, minY: 0, maxX: width, maxY: min(height, stripWidth))
+            case .bottom: strip = Rect2I(minX: 0, minY: max(0, height - stripWidth), maxX: width, maxY: height)
+            }
+            let crop = bitmap.cropped(to: strip)
+            let opened = BinaryMorphology.openBrick(
+                crop, width: vertical ? 1 : minLength, height: vertical ? minLength : 1, borderFillBlack: false
+            )
+            guard opened.countBlackPixels() > 0 else { continue }
+            for piece in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: opened, connectivity: .eight) {
+                let b = piece.component.boundingBox.offsetBy(dx: strip.minX, dy: strip.minY)
+                let length = vertical ? b.height : b.width
+                let outer: Int
+                switch side {
+                case .left: outer = b.minX
+                case .right: outer = width - b.maxX
+                case .top: outer = b.minY
+                case .bottom: outer = height - b.maxY
+                }
+                let ink = piece.component.pixelCount
+                guard outer <= reach, length >= minLength, Double(ink) <= Double(length) * maxThickness,
+                      8 * ink <= length * length else { continue }
+                // The cut, in the band of the border that holds the stroke and its pad (`region`): row by row (or
+                // column by column) from the border to the stroke's inner edge plus the pad.
+                let band = min(vertical ? width : height, stripWidth + pad)
+                let region: Rect2I
+                switch side {
+                case .left: region = Rect2I(minX: 0, minY: 0, maxX: band, maxY: height)
+                case .right: region = Rect2I(minX: width - band, minY: 0, maxX: width, maxY: height)
+                case .top: region = Rect2I(minX: 0, minY: 0, maxX: width, maxY: band)
+                case .bottom: region = Rect2I(minX: 0, minY: height - band, maxX: width, maxY: height)
+                }
+                var cut = BinaryBitmap(width: region.width, height: region.height, initialBlack: false)
+                var rest = bitmap.cropped(to: region)
+                let mask = piece.mask
+                for i in 0..<length {
+                    var lo = Int.max, hi = Int.min
+                    if vertical {
+                        for x in 0..<b.width where mask[x, i] { lo = min(lo, x); hi = max(hi, x) }
+                    } else {
+                        for y in 0..<b.height where mask[i, y] { lo = min(lo, y); hi = max(hi, y) }
+                    }
+                    guard lo <= hi else { continue }
+                    // Across the band, in region coordinates: the border is at 0 on the left and top, at `band` on
+                    // the right and foot.
+                    let along = (vertical ? b.minY : b.minX) + i
+                    let from: Int, to: Int
+                    switch side {
+                    case .left: (from, to) = (0, min(band, b.minX + hi + 1 + pad))
+                    case .right: (from, to) = (max(0, b.minX - region.minX + lo - pad), band)
+                    case .top: (from, to) = (0, min(band, b.minY + hi + 1 + pad))
+                    case .bottom: (from, to) = (max(0, b.minY - region.minY + lo - pad), band)
+                    }
+                    for t in from..<to {
+                        let (x, y) = vertical ? (t, along) : (along, t)
+                        if rest[x, y] { cut[x, y] = true; rest[x, y] = false }
+                    }
+                }
+                // A ragged or tilted stroke runs on past the ends of its run: what is left of it there, wholly in the
+                // band and within the pad of the cut (the closing joined it to the stroke), goes with it (a tip of 0.03 x 0.11 in at the end of the scan-edge line
+                // of cajetan-ii-ii-64-7 p2 was otherwise a glyph left out of the box). Line ends touch the stroke from
+                // the inside, within its run, and stay.
+                let runStart = vertical ? b.minY : b.minX, runEnd = vertical ? b.maxY : b.maxX
+                for remnant in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: rest, connectivity: .eight) {
+                    let r = remnant.component.boundingBox
+                    let (alongMin, alongMax) = vertical ? (r.minY, r.maxY) : (r.minX, r.maxX)
+                    let inner: Bool
+                    switch side {
+                    case .left: inner = r.maxX >= band
+                    case .right: inner = r.minX <= 0
+                    case .top: inner = r.maxY >= band
+                    case .bottom: inner = r.minY <= 0
+                    }
+                    guard !inner, alongMin < runStart || alongMax > runEnd else { continue }
+                    var touches = false
+                    outer: for y in 0..<r.height {
+                        for x in 0..<r.width where remnant.mask[x, y] {
+                            for dy in -pad...pad {
+                                for dx in -pad...pad {
+                                    let cx = r.minX + x + dx, cy = r.minY + y + dy
+                                    if cx >= 0, cy >= 0, cx < cut.width, cy < cut.height, cut[cx, cy] { touches = true; break outer }
+                                }
+                            }
+                        }
+                    }
+                    guard touches else { continue }
+                    for y in 0..<r.height {
+                        for x in 0..<r.width where remnant.mask[x, y] { cut[r.minX + x, r.minY + y] = true }
+                    }
+                }
+                guard cut.countBlackPixels() > 0 else { continue }
+                var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min, count = 0
+                var seed = Point2I(x: 0, y: 0)
+                for y in 0..<cut.height {
+                    for x in 0..<cut.width where cut[x, y] {
+                        if count == 0 { seed = Point2I(x: x + region.minX, y: y + region.minY) }
+                        minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                        count += 1
+                    }
+                }
+                let local = Rect2I(minX: minX, minY: minY, maxX: maxX + 1, maxY: maxY + 1)
+                strokes.append(ConnectedComponentWithMask(
+                    component: ConnectedComponent(
+                        id: strokes.count, boundingBox: local.offsetBy(dx: region.minX, dy: region.minY),
+                        pixelCount: count, seedPoint: seed
+                    ),
+                    mask: cut.cropped(to: local)
+                ))
+            }
+        }
+        return strokes
     }
 
     /// The printed vertical rules of `bitmap` that stand by themselves (lengths at 600 dpi, times `scale`).
