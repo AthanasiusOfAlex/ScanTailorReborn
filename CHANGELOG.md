@@ -321,5 +321,6 @@ Rulings R5 and R6 of the v1.1.0 stress test (the PDF's pages match the book's pa
 - **Fixed: the cover half of a rectified spread was cut at the middle of the scan** (review B F3), not at its fold: with the book off centre, a strip of the cover by the spine was in no page and no line said so. It is now cut at the scan's split line mapped back onto the scan as it came.
 - README: the "registration moved the page" line of "Pages to check" is in the table of messages, and the skill names it (review B D1); the message gives the snap with its unit ("more than the snap, 0.13 in").
 - **Changed: the "registration moved the page" line skips a page whose anchor the adjustments file forced, and a clamped page** (review B P7), which was listed twice.
+- PIPELINE says which pages feed the registration lines: pages left on the box top for a shift too large do (review B D2).
 - Cached scans from earlier versions are not reused.
 
