@@ -297,7 +297,7 @@ The second set of remedies for the findings of the v1.1.0 stress test: print bes
 - Skill: the new "Pages to check" line, and the placement, side-note and outlier rules.
 - Skill: who does the work (section 7: the arbiter's model and effort, and the model for each delegated task, in a full and an economy column) and how the state is saved (section 8: one work folder for each book, `HANDOFF.md`, `RESUME.md`, and how a fresh session goes on).
 
-## 11. Unreleased
+## 11. v1.1.3
 
 Rulings R5 and R6 of the v1.1.0 stress test (the PDF's pages match the book's pages; covers), findings C2 to C6 (the desk mask on flat scans, flat copies, camera pages, covers cut to fragments, a printed page pruned as blank), and the fixes of two reviews of these changes. The plan is in [docs/remediation/HANDOFF.md](docs/remediation/HANDOFF.md).
 
@@ -334,3 +334,4 @@ Rulings R5 and R6 of the v1.1.0 stress test (the PDF's pages match the book's pa
 - **Fixed: a page whose only print is a horizontal rule counted as blank** (review B P5): a rule was a streak. A streak at least 0.5 in long within 5 degrees of horizontal now makes the page possibly printed (the streaks on the samples' blank pages all stand near vertical).
 - **Changed: the reasons under "Pages left out" are in plain words**, and the heading says what `s1` and `s1L` name. A cover reads "cover: a dark sheet, not a paper page (87 % of it dark; ...)" or "cover: a first or last scan of another size, with a dark area (12 % of it)"; a blank page "blank page before the first page with print (0.12 % ink; no line of print, and OCR read no word)" (or after the last); before, "Blank leading sub-page slice (ink density 0.0012 < 0.0100, ...)". The manifest's `kind` values are unchanged.
 - Cached scans from earlier versions are not reused.
+- Skill: the scope and what is left out by default, the list "Pages left out" and how to keep a page from it, the "possibly printed" and "registration moved the page" lines, kept blank pages drawn blank.
