@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "Placement assertions of session 5 (rulings R8, R3, R4, R7 and finding 2.4), read from a run's manifest by scripts/corpus/check-placement.py. Inches on the output page. The R8 cases are the pages whose text a kept speck moved sideways in fix-s4b and fix-s4c and the pages with side notes on one side; the R3, R4 and R7 cases carry the position measured on the source scan.",
+ "note": "Placement assertions of session 5 (rulings R8, R3, R4, R7 and finding 2.4), read from a run's manifest by scripts/corpus/check-placement.py. Inches on the output page. The R8 cases are the pages whose text a kept speck moved sideways in fix-s4b and fix-s4c and the pages with side notes on one side; the R3, R4 and R7 cases carry the position measured on the source scan. The N1 to N4 cases (session 5, second part) are the pages of the narrow-block diagnosis (runs/fix/adhoc/s5c/narrow-block/DIAGNOSIS.md).",
  "cases": [
   {
    "ruling": "R8",
@@ -518,6 +518,38 @@
    "inches": 0.5,
    "tol": 0.05,
    "why": "2.4: the flap text stood 0.05 in from the right edge; it keeps its side at the frame's edge"
+  },
+  {
+   "ruling": "N1",
+   "kind": "bodyCentred",
+   "sample": "belmans.1979",
+   "pages": [
+    14
+   ],
+   "why": "N1: an indented passage outnumbers the full-measure lines, so the text block is the indent; the page stands off by half the difference (0.36/0.66 in on fix-s5b)"
+  },
+  {
+   "ruling": "N1",
+   "kind": "bodyCentred",
+   "sample": "long.2015",
+   "pages": [
+    8,
+    9,
+    14,
+    21,
+    26
+   ],
+   "why": "N1: an indented passage outnumbers the full-measure lines, so the text block is the indent; the page stands off by half the difference (p8 0.40/0.63, p9 0.64/0.37 on fix-s5b)"
+  },
+  {
+   "ruling": "N1",
+   "kind": "bodyCentred",
+   "sample": "pilsner.2006",
+   "pages": [
+    11,
+    13
+   ],
+   "why": "N1: an indented passage outnumbers the full-measure lines, so the text block is the indent; the page stands off by half the difference (0.42/0.58 on fix-s5b)"
   }
  ]
 }

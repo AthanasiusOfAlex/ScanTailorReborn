@@ -21,6 +21,12 @@ the box without marginal print) and above and below the content box, in inches.
               (`boxLeft`, `boxRight`, `top`, `foot`; default all four): it does not touch an edge.
   fitted      the page's canvas is its content box plus `marginX` on each side and `marginY` at head and foot
               (defaults 0.5 and 0.25 in), within tol, and the box is centred on it.
+  bodyCentred the body's measure is centred on its canvas (as `centred`, tol 0.03 in): its columns are the
+              outermost left and right line ends each shared by at least 2 wide lines of line height (at least
+              max(0.8 in, a quarter of the body's width) wide, at most 0.35 in tall, level with the text block),
+              within 0.03 in. It does not read `textBlockBox`, which an indented passage can narrow.
+  boxCentred  the content box is centred on its canvas: the white left and right of it differ by at most
+              2 x tol (default tol 0.03 in). For a page whose text block has no column edges (a title page).
 The corpus root is $SCANTAILOR_CORPUS (default ~/Claude/Projects/ScanTailorReborn-samples). Exit status 1 when a
 case fails or its page is missing.
 """
@@ -35,6 +41,35 @@ TIERS = {'fullBody': 'T1', 'edgeAnchoredPartial': 'T2', 'standaloneFloating': 'T
 def load(run, book):
     path = os.path.join(CORPUS, 'runs', run, book, 'default', 'manifest.json')
     return json.load(open(path)) if os.path.exists(path) else None
+
+
+def body_columns(plan, dpi):
+    """The body's measure in source pixels, (left, right), or None: the outermost left and right ends each shared by
+    at least 2 wide lines of line height within 0.03 in (the measuring stick of the narrow-block diagnosis)."""
+    block = plan.get('textBlockBox')
+    if not block:
+        return None
+    rect = lambda b: (b['x'], b['y'], b['x'] + b['width'], b['y'] + b['height'])
+    marginal = {rect(b) for b in plan.get('marginaliaBoxes') or []}
+    retained = [rect(b) for b in plan.get('retainedClusterBoxes') or []]
+    body = [r for r in retained if r not in marginal]
+    if not body:
+        return None
+    width = max(r[2] for r in body) - min(r[0] for r in body)
+    top, foot = block['y'], block['y'] + block['height']
+    min_wide, line, win = max(0.8 * dpi, 0.25 * width), 0.35 * dpi, round(0.03 * dpi)
+    wide = [r for r in retained if r[2] - r[0] >= min_wide and r[3] - r[1] <= line and r[3] > top and r[1] < foot]
+    if len(wide) < 3:
+        return None
+
+    def shared(values, low):
+        ordered = sorted(values, reverse=not low)
+        for v in ordered:
+            if sum(1 for u in ordered if abs(u - v) <= win and (u >= v if low else u <= v)) >= 2:
+                return v
+        return None
+    left, right = shared([r[0] for r in wide], True), shared([r[2] for r in wide], False)
+    return (left, right) if left is not None and right is not None and right > left else None
 
 
 def measure(manifest):
@@ -52,6 +87,9 @@ def measure(manifest):
         block = plan.get('textBlockBox') or box
         canvas, origin = plan['canvasSize'], plan['destinationOrigin']
         block_x = origin['x'] + block['x'] - box['x']
+        columns = body_columns(plan, dpi)
+        body = None if columns is None else (
+            (origin['x'] + columns[0] - box['x']) / dpi, (canvas['width'] - origin['x'] - (columns[1] - box['x'])) / dpi)
         out[n] = dict(
             tier=TIERS.get(plan['tier'], '?'), anchor=plan.get('verticalAnchorEdge') or '-', side=plan['side'],
             canvas=(canvas['width'] / dpi, canvas['height'] / dpi),
@@ -61,7 +99,7 @@ def measure(manifest):
             boxLeft=origin['x'] / dpi, boxRight=(canvas['width'] - origin['x'] - box['width']) / dpi,
             top=origin['y'] / dpi, foot=(canvas['height'] - origin['y'] - box['height']) / dpi,
             notesL=(block['x'] - box['x']) / dpi, notesR=(box['x'] + box['width'] - block['x'] - block['width']) / dpi,
-            fit=(plan.get('marginalFitShiftPixels') or 0) / dpi,
+            fit=(plan.get('marginalFitShiftPixels') or 0) / dpi, body=body,
             own=plan.get('ownCanvasReason') or ('outlier' if plan.get('proposedCanvasSize') else ''))
     return out
 
@@ -112,6 +150,19 @@ def check_case(case, pages):
         if bad:
             return 'fail', 'text block off centre: ' + '; '.join(bad)
         return 'pass', ('; '.join(fit) if fit else 'centred')
+    if kind in ('bodyCentred', 'boxCentred'):
+        tol = 0.03 if tol is None else tol
+        bad, got = [], []
+        for n, m in ms:
+            if kind == 'bodyCentred' and m['body'] is None:
+                bad.append('p%d no body measure (fewer than 3 wide lines, or no shared line ends)' % n)
+                continue
+            left, right = m['body'] if kind == 'bodyCentred' else (m['boxLeft'], m['boxRight'])
+            got.append('p%d %.2f/%.2f' % (n, left, right))
+            if abs(left - right) / 2 > tol:
+                bad.append('p%d %+.2f (left %.2f, right %.2f)' % (n, (left - right) / 2, left, right))
+        what = 'body' if kind == 'bodyCentred' else 'box'
+        return ('fail', '%s off centre: %s' % (what, '; '.join(bad))) if bad else ('pass', '%s left/right %s' % (what, ', '.join(got)))
     if kind == 'pageSize':
         bad = ['p%d %.2f x %.2f' % (n, m['canvas'][0], m['canvas'][1]) for n, m in ms if not m['bookCanvas']]
         return ('fail', 'own page size: ' + '; '.join(bad)) if bad else ('pass', 'one page size')

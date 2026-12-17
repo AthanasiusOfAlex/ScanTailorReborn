@@ -45,7 +45,10 @@ import ScanTailorContracts
 ///
 /// Left to right a page is placed by its text block when that block has the frame's width (marginal print hangs
 /// into the margins), and otherwise by its whole content box (or by its text block when the box is wider than the
-/// frame). Then the whole content box is fitted on the canvas, 0.05 in clear of its edges
+/// frame). Its text block here is its placement columns (rule N1): the box without its marginal print when that has
+/// the frame's width, nearer it than the detector's block, and its side edges are line ends shared by two lines (an
+/// indented passage that outnumbers the full measure does not narrow the page). Then the whole content box is fitted on
+/// the canvas, 0.05 in clear of its edges
 /// (``Configuration/marginalFitClearanceInches``): print is never cut, and a kept speck far out moves the text only
 /// by the least amount needed (``PageLayoutPlan/marginalFitShiftPixels``).
 public struct MarginHarmonizer: Sendable {
@@ -292,6 +295,10 @@ public struct MarginHarmonizer: Sendable {
         /// was placed as a page without a header, and registration does not align it on that header. `nil`
         /// otherwise, and in plans written before the field existed.
         public var runningHeaderRefused: Bool?
+        /// The columns the page was placed by left to right, in source page coordinates (the box's rows), when they
+        /// are not its text block's: the box without the marginal print whose side edges are line ends (rule N1).
+        /// `nil` otherwise, and in plans written before the field existed.
+        public var placementColumns: Rect2I?
 
         /// The ``ownCanvasReason`` of a page whose box is wider or taller than the book's canvas.
         public static let boxLargerThanCanvas = "boxLargerThanCanvas"
@@ -327,8 +334,10 @@ public struct MarginHarmonizer: Sendable {
             proposedCanvasSize: Size2I? = nil,
             ownCanvasReason: String? = nil,
             marginalFitShiftPixels: Int? = nil,
-            runningHeaderRefused: Bool? = nil
+            runningHeaderRefused: Bool? = nil,
+            placementColumns: Rect2I? = nil
         ) {
+            self.placementColumns = placementColumns
             self.runningHeaderRefused = runningHeaderRefused
             self.ownCanvasReason = ownCanvasReason
             self.marginalFitShiftPixels = marginalFitShiftPixels
@@ -652,11 +661,20 @@ public struct MarginHarmonizer: Sendable {
                   let maxY = Self.percentileInt(boxes.map(\.maxY), p: 0.5) else { return nil }
             return Rect2I(x: minX, y: minY, width: max(1, maxX - minX), height: max(1, maxY - minY))
         }
+        // Rule N1: from here on (not for the canonical width above) a page is measured left to right by its
+        // placement columns: its text block, or the box without its marginal print when that box has the frame's
+        // width, nearer it than the block, and its side edges are line ends (an indented passage that outnumbers the
+        // full-measure lines makes the commonest line end the indent).
+        let placementColumns: [(columns: Rect2I, byLineEnds: Bool)?] = pages.indices.map { idx in
+            guard let box = refinedDetections[idx].contentBox, !box.isEmpty else { return nil }
+            return Self.placementColumns(
+                of: refinedDetections[idx], box: box, canonicalWidth: canonicalTextWidth,
+                tolerance: configuration.fullWidthToleranceFraction, scale: Double(max(72, pages[idx].dpi)) / 600.0)
+        }
         var fullSizeBoxesBySide: [PageSide: [Rect2I]] = [:]
         for (idx, page) in pages.enumerated() where !outlierSet.contains(page.pageIndex) {
-            if let box = refinedDetections[idx].contentBox, !box.isEmpty {
-                let block = Self.textColumns(of: refinedDetections[idx], box: box)
-                if isFullSize(block) { fullSizeBoxesBySide[page.side, default: []].append(block) }
+            if let block = placementColumns[idx]?.columns, isFullSize(block) {
+                fullSizeBoxesBySide[page.side, default: []].append(block)
             }
         }
         let pooledSourceFrame = medianFrame(fullSizeBoxesBySide.values.flatMap { $0 })
@@ -724,8 +742,9 @@ public struct MarginHarmonizer: Sendable {
                 continue
             }
 
-            // Left to right the page is measured by its text block, top to bottom by its box.
-            let block = Self.textColumns(of: det, box: box)
+            // Left to right the page is measured by its placement columns (its text block, or by rule N1 the box
+            // without its marginal print), top to bottom by its box.
+            let (block, byLineEnds) = placementColumns[idx] ?? (Self.textColumns(of: det, box: box), false)
             let widthRatioDiff = abs(Double(block.width - targetFrame.width)) / Double(max(1, targetFrame.width))
             let heightRatioDiff = abs(Double(box.height - targetFrame.height)) / Double(max(1, targetFrame.height))
             let heightRatio = Double(box.height) / Double(max(1, targetFrame.height))
@@ -757,6 +776,7 @@ public struct MarginHarmonizer: Sendable {
             // into the margins); otherwise the whole box, or the text block when the box is wider than the frame.
             let tolerance = configuration.fullWidthToleranceFraction
             let placed = matchesCanonicalWidth || Double(box.width) > Double(canonicalTextWidth) * (1 + tolerance) ? block : box
+            let placedColumns: Rect2I? = byLineEnds && placed == block ? block : nil
             let centeredPlacedX = targetFrame.minX + (targetFrame.width - placed.width) / 2
             let topY = Self.clampOrigin(targetFrame.minY, span: box.height, canvasSpan: canvasSize.height, clearance: clearance)
             let naturalY = Self.clampOrigin(
@@ -987,7 +1007,8 @@ public struct MarginHarmonizer: Sendable {
                     proposedCanvasSize: isOutlier ? (outlierCanvasSizes[page.pageIndex] ?? page.pageSize) : nil,
                     ownCanvasReason: ownCanvasReason,
                     marginalFitShiftPixels: fitShift,
-                    runningHeaderRefused: headerRefused ? true : nil
+                    runningHeaderRefused: headerRefused ? true : nil,
+                    placementColumns: placedColumns
                 )
             )
         }
@@ -1073,6 +1094,54 @@ public struct MarginHarmonizer: Sendable {
         let minX = max(box.minX, block.minX), maxX = min(box.maxX, block.maxX)
         guard maxX > minX else { return box }
         return Rect2I(minX: minX, minY: box.minY, maxX: maxX, maxY: box.maxY)
+    }
+
+    /// The page's placement columns left to right (rule N1), with the box's rows: its text block's columns
+    /// (``textColumns(of:box:)``), or the box without its marginal print
+    /// (``ContentBoxDetector/DetectionResult/contentBoxWithoutMarginalia``) when that box is within `tolerance` of
+    /// `canonicalWidth`, strictly nearer it than the text block, and each of its side edges lies within 0.03 in of the
+    /// ``lineEnds(of:rows:minWide:scale:)`` of the wide lines (at least max(0.8 in, a quarter of that box's width)
+    /// wide), level with the text block. A smudge, a figure or a note fused with a line sets no line end.
+    /// - Returns: The columns, and whether they are the box without its marginal print.
+    static func placementColumns(
+        of detection: ContentBoxDetector.DetectionResult, box: Rect2I, canonicalWidth: Int, tolerance: Double, scale: Double
+    ) -> (columns: Rect2I, byLineEnds: Bool) {
+        let block = textColumns(of: detection, box: box)
+        guard let rows = detection.textBlockBox, let plain = detection.contentBoxWithoutMarginalia else { return (block, false) }
+        let canonical = Double(max(1, canonicalWidth))
+        let plainOff = abs(Double(plain.width) - canonical), blockOff = abs(Double(block.width) - canonical)
+        guard plainOff <= tolerance * canonical, plainOff < blockOff else { return (block, false) }
+        let minWide = max(0.8 * 600.0 * scale, 0.25 * Double(plain.width))
+        guard let ends = lineEnds(of: detection.retainedClusters.map(\.exactBounds), rows: rows, minWide: minWide, scale: scale)
+        else { return (block, false) }
+        let window = Int((lineEndWindowAt600DPI * scale).rounded())
+        guard abs(plain.minX - ends.left) <= window, abs(plain.maxX - ends.right) <= window else { return (block, false) }
+        let minX = max(box.minX, plain.minX), maxX = min(box.maxX, plain.maxX)
+        guard maxX > minX else { return (block, false) }
+        return (Rect2I(minX: minX, minY: box.minY, maxX: maxX, maxY: box.maxY), true)
+    }
+
+    /// How far apart two line ends may lie and still count as one, in pixels at 600 dpi (0.03 in).
+    static let lineEndWindowAt600DPI = 18.0
+
+    /// The line ends of a page (rule N1): the smallest left end and the largest right end each shared by at least two
+    /// wide lines of line height, two ends counting as shared within 0.03 in (the end and at least one more on its
+    /// inside). Wide lines: the boxes at least `minWide` wide and at most 0.35 in tall whose rows meet `rows`.
+    /// - Returns: `nil` with fewer than three wide lines, or when a side has no shared end.
+    static func lineEnds(of retained: [Rect2I], rows: Rect2I, minWide: Double, scale: Double) -> (left: Int, right: Int)? {
+        let lineHeight = 0.35 * 600.0 * scale
+        let wide = retained.filter {
+            Double($0.width) >= minWide && Double($0.height) <= lineHeight && $0.maxY > rows.minY && $0.minY < rows.maxY
+        }
+        guard wide.count >= 3 else { return nil }
+        let window = Int((lineEndWindowAt600DPI * scale).rounded())
+        func shared(_ values: [Int], low: Bool) -> Int? {
+            let ordered = low ? values.sorted() : values.sorted(by: >)
+            return ordered.first { v in ordered.filter { u in abs(u - v) <= window && (low ? u >= v : u <= v) }.count >= 2 }
+        }
+        guard let left = shared(wide.map(\.minX), low: true), let right = shared(wide.map(\.maxX), low: false), right > left
+        else { return nil }
+        return (left, right)
     }
 
     // MARK: - Statistical Helpers

@@ -1,0 +1,127 @@
+import Foundation
+import Testing
+import ScanTailorContracts
+@testable import ScanTailorCore
+
+/// Rules N1 to N4 of the narrow-block diagnosis (session 5, second part): the columns a page is placed by, the gate of
+/// rule V, registration under rule V, and a block without column edges.
+///
+/// The books are built by hand at 300 dpi with the default margins, as in ``TextBlockPlacementTests``: scans
+/// 2100 × 3000 px whose text block is 1500 × 2400 px at (300, 300), a canvas of 1800 × 2550 px with the frame at
+/// (150, 75). At 300 dpi 0.03 in is 9 px, 0.35 in 105 px, 0.8 in 240 px.
+@Suite("N1 to N4: placement columns, the gate of rule V, registration under rule V, blocks without column edges")
+struct PlacementColumnsTests {
+    typealias Detection = ContentBoxDetector.DetectionResult
+    typealias Plan = MarginHarmonizer.PageLayoutPlan
+    static let dpi = 300
+    static let scan = Size2I(width: 2100, height: 3000)
+    static let block = Rect2I(x: 300, y: 300, width: 1500, height: 2400)
+
+    static func union(_ boxes: [Rect2I]) -> Rect2I { boxes.dropFirst().reduce(boxes[0]) { $0.union($1) } }
+
+    /// A page of `lines` (and `marginal` print, `extra` retained clusters that are not marginal print) whose text block
+    /// is `textBlock` (as the detector's commonest line ends give it), its rows the lines'.
+    static func page(lines: [Rect2I], textBlock: Rect2I, marginal: [Rect2I] = [], extra: [Rect2I] = []) -> Detection {
+        let body = union(lines + extra)
+        let boxes = lines + marginal + extra
+        return Detection(
+            contentBox: union(boxes), mainBodyBox: body,
+            retainedClusters: boxes.map { .init(exactBounds: $0, foregroundPixels: max(1, $0.area / 5)) },
+            rejectedClusters: [],
+            textBlockBox: Rect2I(minX: textBlock.minX, minY: body.minY, maxX: textBlock.maxX, maxY: body.maxY),
+            marginaliaBoxes: marginal, confidence: 0.95)
+    }
+
+    /// A full page: one cluster, its text block `block`.
+    static func fullPage(_ dy: Int = 0) -> Detection {
+        let box = block.offsetBy(dx: 0, dy: dy)
+        return Detection(
+            contentBox: box, mainBodyBox: box,
+            retainedClusters: [.init(exactBounds: box, foregroundPixels: box.area / 5)],
+            rejectedClusters: [], textBlockBox: box, confidence: 0.95)
+    }
+
+    static func input(_ index: Int, _ detection: Detection, header: Bool = false, pageSize: Size2I = scan) -> MarginHarmonizer.PageInput {
+        MarginHarmonizer.PageInput(
+            pageIndex: index, side: index.isMultiple(of: 2) ? .recto : .verso, pageSize: pageSize, dpi: dpi,
+            detection: detection, hasRunningHeader: header)
+    }
+
+    /// Eight full pages and `page` as page 8 (a recto).
+    static func harmonize(_ page: Detection, outlier: Bool = false) -> Plan {
+        let pages = (0..<8).map { input($0, fullPage()) } + [input(8, page)]
+        return MarginHarmonizer().harmonizeBook(
+            pages: pages, dimensionOutliers: outlier ? [8] : [], isolateOutliers: outlier
+        ).pagePlans[8]
+    }
+
+    // MARK: - N1
+
+    /// 34 lines 30 px tall, 70 px apart from y = 300: 2 at the full measure (300 to 1800), 30 indented 0.25 in on both
+    /// sides (375 to 1725), 2 at the full measure. The indent outnumbers the measure: the text block is the indent.
+    static let indentedLines: [Rect2I] = (0..<34).map { k in
+        let full = k < 2 || k >= 32
+        return Rect2I(x: full ? 300 : 375, y: 300 + 70 * k, width: full ? 1500 : 1350, height: 30)
+    }
+    static let indent = Rect2I(x: 375, y: 300, width: 1350, height: 2340)
+    /// A folio bar in the outer margin, level with the rows: marginal print.
+    static let folio = Rect2I(x: 1850, y: 1000, width: 40, height: 30)
+
+    /// Where a plan puts source column `x` on the canvas.
+    static func canvasX(_ plan: Plan, _ x: Int) -> Int { plan.destinationOrigin.x + x - plan.sourceContentBox!.minX }
+
+    @Test("Line ends: the outermost ends shared by two lines of line height within 0.03 in; a lone end, a tall cluster and too few lines do not count")
+    func lineEnds() throws {
+        let lines = [
+            Rect2I(x: 300, y: 300, width: 1500, height: 30), Rect2I(x: 305, y: 370, width: 1490, height: 30),
+            Rect2I(x: 375, y: 440, width: 1350, height: 30), Rect2I(x: 375, y: 510, width: 1350, height: 30),
+            Rect2I(x: 250, y: 580, width: 1300, height: 30),   // a lone start further out
+            Rect2I(x: 200, y: 650, width: 1700, height: 200),  // a figure: taller than a line
+            Rect2I(x: 200, y: 900, width: 1700, height: 200),
+            Rect2I(x: 900, y: 1000, width: 200, height: 30),   // too short to be a line
+        ]
+        let rows = Rect2I(x: 0, y: 300, width: 2100, height: 900)
+        let ends = try #require(MarginHarmonizer.lineEnds(of: lines, rows: rows, minWide: 240, scale: 0.5))
+        #expect(ends.left == 300)
+        #expect(ends.right == 1800)
+        #expect(MarginHarmonizer.lineEnds(of: Array(lines.prefix(2)), rows: rows, minWide: 240, scale: 0.5) == nil)
+        // Lines outside the rows do not count.
+        #expect(MarginHarmonizer.lineEnds(of: lines, rows: Rect2I(x: 0, y: 2000, width: 2100, height: 100), minWide: 240, scale: 0.5) == nil)
+    }
+
+    @Test("N1: a page of 4 full-measure lines and 30 lines indented 0.25 in on both sides is centred on the full measure")
+    func indentedPassageIsCentredOnTheMeasure() throws {
+        let plan = Self.harmonize(Self.page(lines: Self.indentedLines, textBlock: Self.indent, marginal: [Self.folio]))
+        #expect(plan.tier == .fullBody)
+        #expect(plan.placementColumns == Rect2I(minX: 300, minY: 300, maxX: 1800, maxY: 2640))
+        #expect(Self.canvasX(plan, 300) == 150, "the full measure at \(Self.canvasX(plan, 300))")
+        #expect(plan.textBlockBox?.minX == 375, "the text block is still the detector's")
+    }
+
+    @Test("N1: the same page with a smudge widening the box by 0.4 in on one side (no line ends there) keeps its text block")
+    func smudgeKeepsTheBlock() throws {
+        let smudge = Rect2I(x: 180, y: 1500, width: 120, height: 100)
+        let plan = Self.harmonize(Self.page(lines: Self.indentedLines, textBlock: Self.indent, marginal: [Self.folio], extra: [smudge]))
+        #expect(plan.placementColumns == nil)
+        #expect(plan.tier == .standaloneFloating)
+    }
+
+    @Test("N1: a page whose three lines fused with a side note share an outer end beyond the frame's tolerance keeps its text block")
+    func fusedNoteKeepsTheBlock() throws {
+        let lines = Self.indentedLines.enumerated().map { k, line in
+            (10..<13).contains(k) ? Rect2I(minX: 300, minY: line.minY, maxX: 1950, maxY: line.maxY) : line
+        }
+        let plan = Self.harmonize(Self.page(lines: lines, textBlock: Self.indent))
+        #expect(plan.placementColumns == nil)
+        #expect(plan.tier == .standaloneFloating)
+    }
+
+    @Test("N1: a full page whose text block is the body is placed as before")
+    func fullPageIsUnchanged() throws {
+        let lines = (0..<34).map { k in Rect2I(x: 300, y: 300 + 70 * k, width: 1500, height: 30) }
+        let plan = Self.harmonize(Self.page(lines: lines, textBlock: Rect2I(x: 300, y: 300, width: 1500, height: 2340), marginal: [Self.folio]))
+        #expect(plan.placementColumns == nil)
+        #expect(plan.tier == .fullBody)
+        #expect(Self.canvasX(plan, 300) == 150)
+    }
+}
