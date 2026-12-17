@@ -1,11 +1,13 @@
 ---
 name: scantailor-reborn
-description: Turn scanned or photographed books (PDF) into clean, uniform, searchable black-and-white PDFs with the scantailor-reborn-cli tool, and fix pages that automatic layout gets wrong through an adjustments file. Use when the user wants to clean up, deskew, split, re-margin, resize or OCR a scanned book or article PDF, or wants to inspect or correct the layout of such a run.
+description: Turn scanned or photographed books (PDF) into clean, uniform, searchable black-and-white PDFs with the scantailor-reborn-cli tool, and fix pages that automatic layout gets wrong through an adjustments file. Use when the user wants to clean up, deskew, split, re-margin, resize or OCR a scanned book or article PDF, or wants to inspect or correct the layout of such a run, or to go on with a clean-up begun in an earlier session.
 ---
 
 # ScanTailorReborn (`scantailor-reborn-cli`)
 
 Turns a raw book scan PDF into a 1-bit, searchable PDF with uniform pages (300 DPI by default; pages are thresholded, smoothed and read by OCR at 600 DPI first). You drive it as a loop: plan cheaply, look, correct only what is wrong, then render once.
+
+The session that talks to the user is the **arbiter**: it decides, and it may hand the looking to helpers (section 7). A book can take more than one session, so the state is kept in files from the first run (section 8). Read both sections before the first run.
 
 ## 0. Check the tool first
 
@@ -27,6 +29,8 @@ Before the first run, find out (ask only what is not already clear):
 - Flatbed scans (add `--no-dewarp --no-perspective`) or camera photos (leave the defaults).
 - Whether the output size is known (`--page-size 6x9in` or `--content-box-size`). Otherwise it is estimated from the type size.
 - Whether the first scanned page is a recto (default) or verso (`--first-page-side verso`).
+
+Write the answers into the handoff (section 8), and mark there whatever you had to guess because nobody could be asked.
 
 ## 2. Plan the layout only (fast: no PDF, no OCR)
 
@@ -101,9 +105,83 @@ scantailor-reborn-cli process book.pdf -o book-clean.pdf --apply-manifest adjust
 
 OCR for unchanged pages is reused. Add `--timings` to see where time goes; `-j N` sets parallelism (default 4; memory grows with it). `--no-cache` ignores the cache; `--cache-dir` moves it.
 
+## 7. Who does the work: the arbiter and its helpers
+
+The arbiter asks the user, decides every entry of the adjustments file, accepts or refuses what a helper reports, and keeps the state. Looking at pages is the dear part of the work (many images), and it can be handed out. Deciding cannot.
+
+**The arbiter's model** is the session's model. Only the user can change it (`/model` and `/effort` in Claude Code).
+- With the top model and room to spend: **Fable 5.2 at high effort**.
+- Where Opus is the best model to be had, or the allowance is small (a Pro plan): **Opus 5.5 at medium effort**.
+
+More effort buys little here: what protects a page is a look at it at reading size beside the scan, and a second look after every edit, not longer thought. If you run on less than this (Sonnet, Haiku, a small model of another maker), say so once, in one line, and go on with the economy column.
+
+Take the **full** column if you are Fable 5.2 and the user has not asked you to save; otherwise take **economy**. Name the column in your first report, so that the user can correct it.
+
+| Task | Full | Economy |
+|---|---|---|
+| Steps 0 and 1; reading the run's summary, "Pages to check" and the adjustments report; every entry of the adjustments file and every option; the handoff; what the user is told | The arbiter | The arbiter |
+| Runs of the tool, `inspect`, turning pages into images, comparing two runs (`diff`) | Shell commands, no model | The same |
+| Looking at pages: contact sheets, overlays, rendered test pages (steps 2, 3 and 5); about 25 pages to a helper | Opus 5.5 · medium | Sonnet 5.5 · medium; the arbiter then opens every page reported wrong or doubtful, and one in five of the others |
+| A second opinion: a claim that print is lost, or a page whose edit has failed twice | Opus 5.5 · high | Opus 5.5 · high, one page to a helper |
+| Helpers at work at the same time | At most 6 | At most 3 |
+
+- **Name the model and the effort for every helper you start** (in Claude Code: `model` and `effort` of the Agent tool). A helper started without them takes your own model, the dearest choice. If a model is refused, take the next one down and say so in your report.
+- **Haiku 5.5, or a model of its size, judges no page and writes no entry.** In this tool's tests such operators changed options they had not understood.
+- **A helper only looks.** It does not run `process`, and it does not edit `adjustments.json`. Its brief names the files (sheets, overlays, the source PDF and the scan numbers), what to look for (print cut at an edge of the box or of the page, print outside the green box, junk inside it, a page out of line with its neighbours) and the file to write. It writes a table to `review/NN-<pages>.md` (page, scan, `ok` / `wrong` / `doubt`, what, where on the page) and answers in at most 150 words and that path.
+- **A second opinion gets the claim and the two images** (the scan and the page), not your conclusion.
+- **A short job has no helpers.** Under about 40 pages, or with fewer than 10 pages to look at, look yourself: the brief would cost more than the look. Where you cannot start helpers at all, look yourself in batches of 25 pages and save the state after each batch.
+- **Keep your own context small.** Read helpers' tables from their files. Do not print `inspect --json` or a manifest into the conversation.
+- **Count before you start.** A helper that looks at about 25 pages uses roughly 70 to 200 thousand tokens (measured in this tool's tests: Sonnet towards the low end, Opus towards the high). Before the first wave, count the helpers the book needs, and tell the user if the book will take more than one session.
+
+## 8. Save the state: handoff and resume
+
+A long book, a small allowance or a user who stops can end a session at any point, and you cannot see an allowance run out. So the state is kept in files from the first run and is never more than one step behind. A fresh session with no memory of this one must be able to go on from the files alone.
+
+**One work folder for each book**: `<input-stem>-work/` beside the input, unless the user names another place (never a temporary folder). Run the tool from it. It holds:
+
+- `adjustments.json`, with a `note` in every entry that says why;
+- `d/`, the diagnostics of the latest layout run;
+- `runs/NN-process.txt`, `runs/NN-inspect.txt` and `runs/NN-adjustments.json` for run `NN`: all that `process` printed (`> runs/NN-process.txt 2>&1`; read the whole file, do not filter it), the table of `inspect --pages`, and the adjustments file as that run read it;
+- `review/`, the helpers' tables;
+- `HANDOFF.md` and `RESUME.md`.
+
+`diff runs/03-inspect.txt runs/04-inspect.txt` names the pages that an edit moved. Every page whose line changed is looked at again; a change of the book's page size changes every line, and then every page is looked at again.
+
+**`HANDOFF.md` is the state.** Keep these parts, short:
+
+1. **Book**: absolute paths of the input, the work folder and the output; the number of scans; the installed version of the tool (`brew list --versions scantailor-reborn`; the tool has no version flag).
+2. **What the user said**: languages, flatbed or camera, page size, first side, covers and stamps. What you guessed, marked as a guess.
+3. **Commands**: the exact layout command and the exact render command, with every option.
+4. **Steps**: for each of steps 0 to 6, done, in progress or not started; the number of the latest run.
+5. **Pages**, as ranges: looked at and right (in which run), wrong and mended (by which entry), doubtful, not yet looked at. A page counts as looked at only for the run in which it was seen.
+6. **Decisions** and their reasons; edits that were tried and failed, so that nobody tries them again.
+7. **Next**: the next step, and the questions that wait for the user.
+8. **Models**: the column of section 7 in use; your own model and effort.
+
+**`RESUME.md` is the prompt for the next session.** It stands alone and stays short, because the moving parts are in the handoff:
+
+```
+Go on with the clean-up of <absolute path of book.pdf>, using the scantailor-reborn skill.
+The work folder is <absolute path>. Read HANDOFF.md there first: it is the state. Then follow section 8 of the
+skill ("In a fresh session").
+Where things stand: <three to six lines>.
+What to do next: <numbered steps, the first one first>.
+Constraints: the original PDF is never overwritten. <What the user asked for or forbade, in their words.>
+You are the arbiter (<model and effort that section 7 names for this user>, <full|economy> column). At the end,
+finished or not, update HANDOFF.md and rewrite this file.
+```
+
+**When to write.** Create both files after step 1, before the first run. Update `HANDOFF.md` after every run whose result you keep, after every wave of helpers, after every batch of pages you looked at yourself, and before the render of the whole book (write there that it was started, and when). Rewrite `RESUME.md` when a session ends, and whenever its "what to do next" is no longer true.
+
+**Save at once, before any other work**, when the user says to stop or that the allowance is short; when you can read the allowance and it is past 85 %; when your context has been summarised; or when the next wave of helpers would not fit. After that start no helper. Tell the user what is done, what is left, and the path of `RESUME.md`: a fresh session starts with "Read `<path>/RESUME.md` and go on".
+
+**In a fresh session.** Read `HANDOFF.md`, not the old conversation. Check that the input, the work folder and `adjustments.json` are where it says. Run the layout command of part 3 again as a new run (unchanged scans come from the cache) and `diff` its table with the last one saved. No difference: the list of pages stands. Lines differ (another version of the tool, a changed file): those pages go back to "not yet looked at"; say so. If the handoff says that a render was started, check that the output PDF exists and that the run's saved output ends with its summary; if not, render again. Then go on at "Next".
+
+**At the end.** Not finished: both files are up to date, and the user has the path. Finished: close `HANDOFF.md` with the final commands and the pages that stay doubtful, and replace the text of `RESUME.md` by one line that says the work is finished and where the output is.
+
 ## Habits
 
 - Never overwrite the user's original PDF; write to a new path.
-- Keep every run's `adjustments.json` and tell the user where it is, so the result can be reproduced.
+- Keep every run's `adjustments.json` (section 8) and tell the user where the work folder is, so the result can be reproduced.
 - Report in the user's terms: which pages you changed and why, and which pages remain doubtful.
 - Don't invent flags. If you need something the CLI lacks, say so.

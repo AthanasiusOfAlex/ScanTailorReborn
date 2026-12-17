@@ -310,7 +310,7 @@ scantailor-reborn-cli process photos.pdf -o clean.pdf --input-dpi 300
 
 ## Using it with an AI agent
 
-The repository includes an agent skill that teaches an agent to drive the loop above: plan, inspect, write an adjustments file, repeat. The skill is only instructions. It needs `scantailor-reborn-cli` on your `PATH` (see [Installation](#installation)), and tells the agent how to install it if it is missing. The skill's version matches the tool's: install the skill from the same release you build the tool from, because the skill documents that release's options.
+The repository includes an agent skill that teaches an agent to drive the loop above: plan, inspect, write an adjustments file, repeat. The skill is only instructions. It also says which model should lead the work and which models should look at pages, and it keeps a handoff and a resume prompt in a work folder beside the book, so that a long book can be finished in a later session. It needs `scantailor-reborn-cli` on your `PATH` (see [Installation](#installation)), and tells the agent how to install it if it is missing. The skill's version matches the tool's: install the skill from the same release you build the tool from, because the skill documents that release's options.
 
 **Claude Code** (any folder, nothing to clone):
 

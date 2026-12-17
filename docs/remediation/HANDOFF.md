@@ -320,6 +320,9 @@ All in `ContentBoxDetector.swift` and the placement code; one writer.
   against the source; check the rendered PDF page by page; unflagged pages lose text too; after any change of a box
   or a split look at every page again. Explain every message (the table of 1.6, with the new reasons). (Opus 5.5 ·
   high drafts; the arbiter edits.)
+- The skill has sections 7 (the arbiter and its helpers: models and effort) and 8 (state: work folder, handoff,
+  resume prompt) since 2026-12-17, written outside the sessions at the user's request and not tested with
+  operators. The rewrite keeps them and adds the check of the rendered PDF to the table of section 7.
 - Tool: the render run writes a manifest; the adjustments report counts a `drop` once and lists book options; a
   message when a hand-made box changes the page size of the book; an `erase` key for stamps and handwriting.
 - The plugin: `plugin.json` follows the release; the installed 1.0.1 copies update with the release (3.3).
