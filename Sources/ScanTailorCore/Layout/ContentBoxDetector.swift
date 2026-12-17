@@ -565,10 +565,30 @@ public struct ContentBoxDetector: Sendable {
         }
         splitEdgeRejected.append(contentsOf: edgeStackBoxes.map { RejectedCluster(box: $0, reason: .edgeStack) })
 
+        // Printed rules (a column rule, the rules of a table, the sides of a frame): a long thin vertical stroke
+        // chains every line that comes within the closing brick of it into one cluster, side notes with them, so the
+        // text block can start at the notes (the control cajetan-ii-ii-64-7). Rules are erased for the clustering
+        // only, and each comes back as a cluster of its own (`ruleClusters`), judged like any other, so it is still
+        // drawn. Everything else uses `cleaned`, rules and all.
+        let rules = Self.verticalRules(in: cleaned, scale: scale)
+        var clusterSource = copy cleaned
+        var ruleClusters: [Cluster] = []
+        for rule in rules {
+            let box = rule.component.boundingBox
+            for y in 0..<box.height {
+                for x in 0..<box.width where rule.mask[x, y] { clusterSource[box.minX + x, box.minY + y] = false }
+            }
+            ruleClusters.append(Cluster(
+                exactBounds: box, foregroundPixels: rule.component.pixelCount,
+                largestComponentPixels: rule.component.pixelCount, pieceCount: 1,
+                pieceHeight: box.height, pieceWidth: box.width
+            ))
+        }
+
         // Extract fine connected components from the cleaned bitmap so we can compute exact bounds
         // and exact foreground pixel counts inside each morphologically fused cluster.
-        let fineComponents = ConnectedComponentAnalyzer.extractComponents(from: cleaned, connectivity: .eight)
-        guard !fineComponents.isEmpty else {
+        let fineComponents = ConnectedComponentAnalyzer.extractComponents(from: clusterSource, connectivity: .eight)
+        guard !fineComponents.isEmpty || !ruleClusters.isEmpty else {
             return DetectionResult(
                 contentBox: nil,
                 mainBodyBox: nil,
@@ -580,7 +600,7 @@ public struct ContentBoxDetector: Sendable {
 
         let brickW = max(5, Int((Double(configuration.closingBrickWidthAt600DPI) * scale).rounded()))
         let brickH = max(3, Int((Double(configuration.closingBrickHeightAt600DPI) * scale).rounded()))
-        let closed = BinaryMorphology.closeBrick(cleaned, width: brickW, height: brickH)
+        let closed = BinaryMorphology.closeBrick(clusterSource, width: brickW, height: brickH)
         let coarseComponents = ConnectedComponentAnalyzer.extractComponents(from: closed, connectivity: .eight)
 
         // Each fine component belongs to the coarse component it is connected to: the one that holds its seed
@@ -619,6 +639,7 @@ public struct ContentBoxDetector: Sendable {
                 ))
             }
         }
+        allClusters += ruleClusters
 
         // The cluster that holds a piece freed from a crease: the coarse component whose mask holds its seed pixel.
         func clusterHolding(_ seed: Point2I) -> Rect2I? {
@@ -1020,6 +1041,47 @@ public struct ContentBoxDetector: Sendable {
             finalContentBox = marginal.kept.reduce(finalContentBox) { $0.union($1.exactBounds) }
         }
 
+        // What a printed rule ties to the body stays in, as when the closing chained it (losing print is worse than
+        // keeping a little junk): a rule within the closing brick of a retained cluster, and what lies within it of
+        // such a rule (the cells of a table whose rules stand apart, a note beside a marginal rule), are retained.
+        // Not what was erased before the closing as a crease, leaf edges or line art: it was never tied.
+        // And what the rectangle of such a chain covers stays drawn: the renderer does not erase a rejected cluster
+        // under a retained cluster's rectangle, and the chain was one cluster before (a row number of a table that
+        // the edge-noise step drops, under the rectangle of the table its rule held together, SLE.2 p2). Such a
+        // cluster is retained too, but not listed as marginal print: it was never judged to be print.
+        var coveredByChains: Set<Rect2I> = []
+        if !ruleClusters.isEmpty {
+            let erasedBefore: Set<RejectionReason> = [.creaseSliver, .edgeStack, .lineArt]
+            var byBox: [Rect2I: Cluster] = [:]
+            for cluster in allClusters where byBox[cluster.exactBounds] == nil { byBox[cluster.exactBounds] = cluster }
+            let retainedBoxes = Set(retainedAll.map(\.exactBounds))
+            var candidates: [Rect2I] = []
+            var seen: Set<Rect2I> = []
+            for item in rejected where !erasedBefore.contains(item.reason) && byBox[item.box] != nil
+                && !retainedBoxes.contains(item.box) && !seen.contains(item.box) {
+                candidates.append(item.box)
+                seen.insert(item.box)
+            }
+            let chains = Self.ruleChains(
+                retained: retainedAll.map(\.exactBounds), rules: Set(ruleClusters.map(\.exactBounds)),
+                candidates: candidates, reachX: brickW, reachY: brickH
+            )
+            var taken = Set(chains.tied.map { candidates[$0] })
+            for item in rejected where item.reason.erasedInsideBox && !erasedBefore.contains(item.reason)
+                && seen.contains(item.box) && !taken.contains(item.box)
+                && chains.rectangles.contains(where: { $0.intersection(item.box) == item.box }) {
+                coveredByChains.insert(item.box)
+                taken.insert(item.box)
+            }
+            if !taken.isEmpty {
+                rejected.removeAll { taken.contains($0.box) && !erasedBefore.contains($0.reason) }
+                for box in candidates where taken.contains(box) {
+                    if let cluster = byBox[box] { retainedAll.append(cluster) }
+                    finalContentBox = finalContentBox.union(box)
+                }
+            }
+        }
+
         // A mark at a line end hangs with its line. A full stop after a raised footnote figure, a closing quotation
         // mark or a hanging hyphen can stand farther from the last letter than the closing brick reaches and is
         // then a speck by its size. Outside the box, level with a retained cluster and within 0.2 in of its side,
@@ -1071,7 +1133,9 @@ public struct ContentBoxDetector: Sendable {
             hangingMarks: hangingMarks,
             creaseJoinedPieces: joinedPrint,
             textBlockBox: marginal.textBlock,
-            marginaliaBoxes: Self.marginaliaBoxes(of: retainedAll.map(\.exactBounds), beside: marginal.textBlock),
+            marginaliaBoxes: Self.marginaliaBoxes(
+                of: retainedAll.map(\.exactBounds).filter { !coveredByChains.contains($0) }, beside: marginal.textBlock
+            ),
             confidence: confidence
         )
     }
@@ -1692,6 +1756,82 @@ public struct ContentBoxDetector: Sendable {
         let filledRows = column.reduce(0) { $0 + $1.exactBounds.height }
         guard span.width <= maxWidth, filledRows * 10 <= span.height * 6 else { return [] }
         return column
+    }
+
+    /// The printed vertical rules of `bitmap` that stand by themselves (lengths at 600 dpi, times `scale`).
+    ///
+    /// A run is a connected piece of the vertical runs of ink at least 0.5 in long (the opening by a vertical segment
+    /// of that length) that is thin: no more than 0.04 in of ink per row on average, and at least eight times as tall
+    /// as wide. No glyph has such a run; a solid area (a photograph, a dark border) is not thin. A rule is a connected
+    /// component of `bitmap` that holds such runs, and whose ink is at least three quarters theirs: a column rule, or
+    /// one with a letter touching it. A rule joined to rules across (a table, a frame, the rim of a page at a
+    /// corner) is no rule here: its component is left whole. Each comes with its mask, cropped to its box.
+    static func verticalRules(in bitmap: borrowing BinaryBitmap, scale: Double) -> [ConnectedComponentWithMask] {
+        let minLength = max(16, Int((300.0 * scale).rounded()))
+        guard bitmap.height >= minLength else { return [] }
+        let maxThickness = max(2.0, 24.0 * scale)
+        let opened = BinaryMorphology.openBrick(bitmap, width: 1, height: minLength, borderFillBlack: false)
+        guard opened.countBlackPixels() > 0 else { return [] }
+        var runs = BinaryBitmap(width: bitmap.width, height: bitmap.height, initialBlack: false)
+        var any = false
+        for piece in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: opened, connectivity: .eight) {
+            let box = piece.component.boundingBox
+            guard box.height >= minLength, 8 * box.width <= box.height,
+                  Double(piece.component.pixelCount) <= Double(box.height) * maxThickness else { continue }
+            any = true
+            for y in 0..<box.height {
+                for x in 0..<box.width where piece.mask[x, y] { runs[box.minX + x, box.minY + y] = true }
+            }
+        }
+        guard any else { return [] }
+        let holders = SeedFill.reconstruct(seed: runs, mask: bitmap, connectivity: .eight)
+        return ConnectedComponentAnalyzer.extractComponentsWithMasks(from: holders, connectivity: .eight).filter { piece in
+            let box = piece.component.boundingBox
+            var runInk = 0
+            for y in 0..<box.height {
+                for x in 0..<box.width where piece.mask[x, y] && runs[box.minX + x, box.minY + y] { runInk += 1 }
+            }
+            return 4 * runInk >= 3 * piece.component.pixelCount
+        }
+    }
+
+    /// The chains that printed rules made before they were erased for the closing: the clusters (retained, or
+    /// rejected `candidates`) and the `rules` among them, linked where a rule's box comes within the closing brick
+    /// (`reachX` across, `reachY` down) of another cluster's box. Only links through a rule count: other clusters
+    /// were apart before as well. A chain that holds a rule and a retained cluster other than a rule was one
+    /// retained cluster before. Returns the indices in `candidates` that lie in such a chain, and the rectangle of
+    /// each such chain (the union of its boxes).
+    static func ruleChains(
+        retained: [Rect2I], rules: Set<Rect2I>, candidates: [Rect2I], reachX: Int, reachY: Int
+    ) -> (tied: [Int], rectangles: [Rect2I]) {
+        func near(_ a: Rect2I, _ b: Rect2I) -> Bool {
+            a.minX - reachX < b.maxX && b.minX - reachX < a.maxX && a.minY - reachY < b.maxY && b.minY - reachY < a.maxY
+        }
+        let boxes = retained + candidates
+        var parent = Array(boxes.indices)
+        func root(_ i: Int) -> Int {
+            var i = i
+            while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
+            return i
+        }
+        let ruleIndices = boxes.indices.filter { rules.contains(boxes[$0]) }
+        for r in ruleIndices {
+            for j in boxes.indices where j != r && near(boxes[r], boxes[j]) {
+                let a = root(r), b = root(j)
+                if a != b { parent[a] = b }
+            }
+        }
+        // The chains that hold a rule and a retained cluster other than a rule.
+        var hasRule: Set<Int> = [], hasBody: Set<Int> = []
+        for r in ruleIndices { hasRule.insert(root(r)) }
+        for i in retained.indices where !rules.contains(boxes[i]) { hasBody.insert(root(i)) }
+        let tiedRoots = hasRule.intersection(hasBody)
+        var rectangles: [Int: Rect2I] = [:]
+        for i in boxes.indices where tiedRoots.contains(root(i)) {
+            rectangles[root(i)] = rectangles[root(i)]?.union(boxes[i]) ?? boxes[i]
+        }
+        let tied = candidates.indices.filter { tiedRoots.contains(root(retained.count + $0)) }
+        return (tied, Array(rectangles.values))
     }
 
     /// Box of the text block: clusters of `bitmap` closed with a `brickWidth × brickHeight` brick, grown from the
