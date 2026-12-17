@@ -6,11 +6,10 @@ twelve sessions. **Sessions 0 to 6 are done.** The plan, the rulings, the rules 
 
 ## Where things stand
 
-- **Session 6 is not released and not pushed.** It is on the local branch `fix/v110-findings` (cut from `main`
-  at `1d1fb12`). Go on with that branch. If the user has had it merged and released meanwhile (it would be
-  v1.1.3), the handoff's header says so: then cut the branch again from `main`. Release v1.1.2 (sessions 4 and
-  5) is on `main`, pushed and tagged; the installed plugin is at 1.1.2. Nothing more is pushed, merged or
-  tagged without the user's word.
+- **Release v1.1.3 was made on 2026-12-17** on the user's word: session 6 is on `main`, pushed, tagged
+  `v1.1.3` (on `545aa94`), and the Homebrew tap delivers it. The branch `fix/v110-findings` was merged and
+  deleted: **cut it again from `main`** before the first commit. The installed plugin is left to the user
+  (closure row 3.3 has the commands). Nothing more is pushed, merged or tagged without the user's word.
 - **Session 6 as closed** (session log in the handoff): the desk mask refuses to flood a page of type (C2); a
   flat copy with a black surround is not a camera photo, so pellegrino.1988 has one page size (C3); on camera
   pages head and foot paragraphs join the body (C4); `--scope substantive|cover-to-cover` and `--cover-handling
