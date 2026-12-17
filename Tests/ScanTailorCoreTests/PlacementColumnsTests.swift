@@ -192,8 +192,8 @@ struct RegistrationUnderRuleVTests {
     /// Where the full pages' boxes start on the scans.
     static let source = Rect2I(x: 100, y: 200, width: 800, height: 1100)
 
-    static func plan(_ index: Int, top: Int) -> MarginHarmonizer.PageLayoutPlan {
-        let box = Rect2I(x: 100, y: top, width: 800, height: 1100)
+    static func plan(_ index: Int, top: Int, height: Int = 1100) -> MarginHarmonizer.PageLayoutPlan {
+        let box = Rect2I(x: 100, y: top, width: 800, height: height)
         return MarginHarmonizer.PageLayoutPlan(
             pageIndex: index, side: index % 2 == 0 ? .recto : .verso, tier: .fullBody, wasOutlierTrimmed: false,
             sourceContentBox: box, retainedClusterBoxes: [box], rejectedClusterBoxes: [],
@@ -210,14 +210,14 @@ struct RegistrationUnderRuleVTests {
     /// Six pages whose first baseline is 26 to 33 px below the box top, and two pages whose first baseline is 10 px
     /// below it (an ornament above the first line): page 6 starts at the head of the scan's frame, page 7 20 px below
     /// it. The body line is the median offset, 29 px below the frame top: 179.
-    static func inputs() -> [VerticalRegistration.PageInput] {
+    static func inputs(_ extra: [(top: Int, height: Int)] = [(200, 1100), (220, 1100)]) -> [VerticalRegistration.PageInput] {
         let offsets = [28, 33, 30, 26, 31, 30]
         var pages = offsets.enumerated().map { i, off -> VerticalRegistration.PageInput in
             let p = plan(i, top: 200 + i)
             return .init(plan: p, anchor: body(p, offset: off))
         }
-        for (i, top) in [(6, 200), (7, 220)] {
-            let p = plan(i, top: top)
+        for (k, e) in extra.enumerated() {
+            let p = plan(6 + k, top: e.top, height: e.height)
             pages.append(.init(plan: p, anchor: body(p, offset: 10)))
         }
         return pages
@@ -241,6 +241,21 @@ struct RegistrationUnderRuleVTests {
             #expect(result.records[i].method == .bodyBaseline, "page \(i)")
             #expect(result.records[i].anchorCanvasY == 179, "page \(i)")
         }
+    }
+
+    @Test("The origin compared with the scan is the anchor's, before the clamp to the canvas")
+    func theAnchorsOriginBeforeTheClamp() throws {
+        // Boxes 1300 px tall on a canvas 1400 px tall: registration clamps their origin at 100. Page 6 starts 20 px
+        // above the scan's frame (scan drop 130): its anchor asks for 169 (39 px off, more than the snap of 35), though
+        // the clamp stops at 100 (30 px off). Page 7 starts 39 px below it (scan drop 189): the anchor's 169 agrees.
+        let result = VerticalRegistration().register(
+            pages: Self.inputs([(180, 1300), (239, 1300)]), versoFrame: Self.frame, rectoFrame: Self.frame, bodyLinePitch: 40,
+            placementSnapPixels: 35, versoSourceFrame: Self.source, rectoSourceFrame: Self.source)
+        #expect(result.plans[6].destinationOrigin.y == 150)
+        #expect(result.records[6].flags == ["registration:disagreesWithScan"])
+        #expect(result.plans[7].destinationOrigin.y == 100)
+        #expect(result.records[7].method == .bodyBaseline)
+        #expect(result.records[7].flags == ["registration:clamped"])
     }
 
     @Test("Without rule V (no snap) registration moves the page as before")

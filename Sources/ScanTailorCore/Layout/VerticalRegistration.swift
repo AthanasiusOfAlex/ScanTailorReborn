@@ -220,7 +220,7 @@ public struct VerticalRegistration: Sendable {
     ///     a box too tall for it is centred.
     ///   - placementSnapPixels: The snap of rule V (``MarginHarmonizer/BookLayoutModel/placementSnapPixels``; `nil`
     ///     when rule V did not apply). With it, a page registered by its first body baseline whose registered origin
-    ///     differs by more than the snap from its drop on the scan (the frame top plus its box's drop below its side's
+    ///     (before the clamp to the canvas) differs by more than the snap from its drop on the scan (the frame top plus its box's drop below its side's
     ///     source frame) stays where the harmonizer put it (rule N3, flag `registration:disagreesWithScan`).
     ///   - versoSourceFrame: Where the full verso pages' text block sits on their scans
     ///     (``MarginHarmonizer/BookLayoutModel/versoSourceFrame``).
@@ -382,10 +382,12 @@ public struct VerticalRegistration: Sendable {
             let newY = MarginHarmonizer.clampOrigin(wantedY, span: box.height, canvasSpan: canvasH, clearance: edgeClearancePixels)
             // Rule N3: under rule V a first body baseline that would move the page away from the drop it has on its scan
             // (by more than the snap) is not trusted: the page has no header on a side with headers, or its first
-            // line is not where the full pages' first line is. The harmonizer's position stands.
+            // line is not where the full pages' first line is. The harmonizer's position stands. The origin compared
+            // is the one the anchor asks for, before the clamp: a clamp that happens to stop near the scan's drop
+            // does not make the anchor right, and one that stops away from it does not make it wrong.
             if !candidate.forced, candidate.kind == .body, newY != currentY, let snap = placementSnapPixels,
                let source = pages[i].plan.side == .verso ? versoSourceFrame : rectoSourceFrame,
-               abs(newY - (pageFrame.minY + box.minY - source.minY)) > snap {
+               abs(wantedY - (pageFrame.minY + box.minY - source.minY)) > snap {
                 records[i] = PageVerticalRegistration(method: .preserved, flags: ["registration:disagreesWithScan"])
                 continue
             }
