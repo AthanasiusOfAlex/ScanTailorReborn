@@ -86,6 +86,12 @@ public struct ContentBoxDetector: Sendable {
         public let pieceHeight: Int?
         /// Ink-weighted median width of the boxes of the cluster's connected components, as ``pieceHeight``.
         public let pieceWidth: Int?
+        /// `true` for a retained cluster that a printed rule held together with the text before rules were erased
+        /// for the clustering: the rule itself (with the letters touching it), a cluster within the closing brick of
+        /// a rule, and one wholly under the rectangle of a rule's chain. The width trim of pass 2 keeps it, as it
+        /// kept the chain (``ContentBoxDetector/refineWithCanonicalWidthPrior(_:canonicalWidth:maxWidthExcessFraction:dpi:)``).
+        /// `nil` otherwise and in results written before it was recorded.
+        public let ruleChain: Bool?
 
         public init(
             exactBounds: Rect2I,
@@ -93,7 +99,8 @@ public struct ContentBoxDetector: Sendable {
             largestComponentPixels: Int? = nil,
             pieceCount: Int? = nil,
             pieceHeight: Int? = nil,
-            pieceWidth: Int? = nil
+            pieceWidth: Int? = nil,
+            ruleChain: Bool? = nil
         ) {
             self.exactBounds = exactBounds
             self.foregroundPixels = foregroundPixels
@@ -101,6 +108,14 @@ public struct ContentBoxDetector: Sendable {
             self.pieceCount = pieceCount
             self.pieceHeight = pieceHeight
             self.pieceWidth = pieceWidth
+            self.ruleChain = ruleChain
+        }
+
+        /// The same cluster marked as held together with the text by a printed rule (``ruleChain``).
+        var inRuleChain: Cluster {
+            Cluster(
+                exactBounds: exactBounds, foregroundPixels: foregroundPixels, largestComponentPixels: largestComponentPixels,
+                pieceCount: pieceCount, pieceHeight: pieceHeight, pieceWidth: pieceWidth, ruleChain: true)
         }
     }
 
@@ -230,8 +245,10 @@ public struct ContentBoxDetector: Sendable {
         /// has fewer than three wide lines. `nil` for a blank page and in results written before it was recorded.
         public let textBlockBox: Rect2I?
         /// Boxes of the retained clusters that stand wholly beside the text block's columns, level with its rows:
-        /// side notes, marginal numbers and references, contents labels and page numbers. Empty when there are
-        /// none and in results written before it was recorded.
+        /// side notes, marginal numbers and references, contents labels and page numbers. A printed rule beside the
+        /// block is among them, and so is what a rule ties back to the body there (a blot or a smudge too: junk is
+        /// kept rather than print lost). A cluster retained only because it lies under the rectangle of a rule's
+        /// chain is not. Empty when there are none and in results written before it was recorded.
         public let marginaliaBoxes: [Rect2I]
         /// Detection confidence in `[0, 1]`.
         public let confidence: Double
@@ -604,9 +621,10 @@ public struct ContentBoxDetector: Sendable {
         let coarseComponents = ConnectedComponentAnalyzer.extractComponents(from: closed, connectivity: .eight)
 
         // Each fine component belongs to the coarse component it is connected to: the one that holds its seed
-        // pixel. Closing is extensive, so every black pixel of `cleaned` is black in `closed` and lies in exactly
-        // one coarse component. A bounding box is no evidence of belonging: the box of an L-shaped rim at a paper
-        // corner covers the folio and the line ends beside it (finding A4).
+        // pixel. Closing is extensive, so every black pixel of `clusterSource` (where the fine components lie) is
+        // black in `closed` and lies in exactly one coarse component. The pixels of the erased rules are in no coarse
+        // component: they are the rule clusters. A bounding box is no evidence of belonging: the box of an L-shaped
+        // rim at a paper corner covers the folio and the line ends beside it (finding A4).
         var clusterBounds = [Rect2I?](repeating: nil, count: coarseComponents.count)
         var clusterPixels = [Int](repeating: 0, count: coarseComponents.count)
         var clusterLargest = [Int](repeating: 0, count: coarseComponents.count)
@@ -642,6 +660,9 @@ public struct ContentBoxDetector: Sendable {
         allClusters += ruleClusters
 
         // The cluster that holds a piece freed from a crease: the coarse component whose mask holds its seed pixel.
+        // A kept piece that is itself part of a printed rule lies on erased pixels, in no mask: its probe falls back
+        // to the boxes (``coarseIndex(holding:in:closed:masks:)``) and may call it joined, which keeps only the
+        // crease's spine erased. The cost is crease junk drawn, not print lost.
         func clusterHolding(_ seed: Point2I) -> Rect2I? {
             let probe = ConnectedComponent(id: -1, boundingBox: Rect2I(x: seed.x, y: seed.y, width: 1, height: 1), pixelCount: 1, seedPoint: seed)
             return Self.coarseIndex(holding: probe, in: coarseComponents, closed: closed, masks: &coarseMasks).flatMap { clusterBounds[$0] }
@@ -1044,11 +1065,16 @@ public struct ContentBoxDetector: Sendable {
         // What a printed rule ties to the body stays in, as when the closing chained it (losing print is worse than
         // keeping a little junk): a rule within the closing brick of a retained cluster, and what lies within it of
         // such a rule (the cells of a table whose rules stand apart, a note beside a marginal rule), are retained.
-        // Not what was erased before the closing as a crease, leaf edges or line art: it was never tied.
-        // And what the rectangle of such a chain covers stays drawn: the renderer does not erase a rejected cluster
-        // under a retained cluster's rectangle, and the chain was one cluster before (a row number of a table that
-        // the edge-noise step drops, under the rectangle of the table its rule held together, SLE.2 p2). Such a
-        // cluster is retained too, but not listed as marginal print: it was never judged to be print.
+        // Not what was rejected as a crease, leaf edges or line art: creases, leaf edges and the line art of strict
+        // margins were erased before the closing and never tied; the sparse line art that the header test of strict
+        // margins rejects was not erased before, but it is no print to tie (the loss guard still lists it when it
+        // is print-sized).
+        // And what lies wholly under the rectangle of such a chain stays drawn: the renderer does not erase a
+        // rejected cluster under a retained cluster's rectangle, and the chain was one cluster before (a row number
+        // of a table that the edge-noise step drops, under the rectangle of the table its rule held together, SLE.2
+        // p2). Such a cluster is retained too, but not listed as marginal print: it was never judged to be print. A
+        // cluster only partly under the rectangle stays rejected and is erased, where before its part under the
+        // rectangle was drawn; the loss guard lists it when it is print-sized (erased inside the box, or left out).
         var coveredByChains: Set<Rect2I> = []
         if !ruleClusters.isEmpty {
             let erasedBefore: Set<RejectionReason> = [.creaseSliver, .edgeStack, .lineArt]
@@ -1125,10 +1151,22 @@ public struct ContentBoxDetector: Sendable {
             confidence = 1.0
         }
 
+        // What a printed rule held together with the text before rules were erased for the clustering: the rule
+        // (with the letters touching it), what lies within the closing brick of it, and what lies wholly under a
+        // chain's rectangle. The chain was one cluster with text and the width trim of pass 2 kept it; it keeps
+        // these too (``Cluster/ruleChain``).
+        let ruleBoxes = ruleClusters.map(\.exactBounds)
+        let retainedOut = ruleBoxes.isEmpty ? retainedAll : retainedAll.map { cluster -> Cluster in
+            let box = cluster.exactBounds
+            let chained = coveredByChains.contains(box)
+                || ruleBoxes.contains { Self.withinBrick($0, box, reachX: brickW, reachY: brickH) }
+            return chained ? cluster.inRuleChain : cluster
+        }
+
         return DetectionResult(
             contentBox: finalContentBox,
             mainBodyBox: mainBodyBox,
-            retainedClusters: retainedAll,
+            retainedClusters: retainedOut,
             rejectedClusters: rejected,
             hangingMarks: hangingMarks,
             creaseJoinedPieces: joinedPrint,
@@ -1411,8 +1449,9 @@ public struct ContentBoxDetector: Sendable {
 
     /// Index of the coarse component of `closed` that holds the seed pixel of `fine`. The bounding boxes decide
     /// when only one contains the seed; when several do, their masks decide (made on first use and kept in
-    /// `masks`, by index). When no mask holds it (it cannot happen, closing being extensive), the first coarse
-    /// component whose box contains the centre of `fine` or meets its box, as before.
+    /// `masks`, by index). When no mask holds it, the first coarse component whose box contains the centre of `fine`
+    /// or meets its box, as before. For a fine component of the bitmap that was closed this cannot happen, closing
+    /// being extensive; it can for a probe on pixels that were erased before the closing (a printed rule).
     static func coarseIndex(
         holding fine: ConnectedComponent,
         in coarse: [ConnectedComponent],
@@ -1795,6 +1834,12 @@ public struct ContentBoxDetector: Sendable {
         }
     }
 
+    /// Whether boxes `a` and `b` come within the closing brick of each other (`reachX` across, `reachY` down), or
+    /// meet: before rules were erased for the clustering the closing would have joined them.
+    static func withinBrick(_ a: Rect2I, _ b: Rect2I, reachX: Int, reachY: Int) -> Bool {
+        a.minX - reachX < b.maxX && b.minX - reachX < a.maxX && a.minY - reachY < b.maxY && b.minY - reachY < a.maxY
+    }
+
     /// The chains that printed rules made before they were erased for the closing: the clusters (retained, or
     /// rejected `candidates`) and the `rules` among them, linked where a rule's box comes within the closing brick
     /// (`reachX` across, `reachY` down) of another cluster's box. Only links through a rule count: other clusters
@@ -1804,9 +1849,7 @@ public struct ContentBoxDetector: Sendable {
     static func ruleChains(
         retained: [Rect2I], rules: Set<Rect2I>, candidates: [Rect2I], reachX: Int, reachY: Int
     ) -> (tied: [Int], rectangles: [Rect2I]) {
-        func near(_ a: Rect2I, _ b: Rect2I) -> Bool {
-            a.minX - reachX < b.maxX && b.minX - reachX < a.maxX && a.minY - reachY < b.maxY && b.minY - reachY < a.maxY
-        }
+        func near(_ a: Rect2I, _ b: Rect2I) -> Bool { withinBrick(a, b, reachX: reachX, reachY: reachY) }
         let boxes = retained + candidates
         var parent = Array(boxes.indices)
         func root(_ i: Int) -> Int {
@@ -1866,7 +1909,8 @@ public struct ContentBoxDetector: Sendable {
     /// If a page's Pass 1 content box width exceeds `canonicalWidth * (1 + maxWidthExcessFraction)`, finds the
     /// horizontal band of width `allowedMaxWidth` that encloses the most foreground pixels and, if it holds at least
     /// 80 % of them, trims the clusters not wholly inside it that are not text-like (``isTextLike(_:scale:)``: a tall
-    /// sliver, a thin line, one dominant component larger than a glyph, sparse line art). A text-like cluster stays
+    /// sliver, a thin line, one dominant component larger than a glyph, sparse line art) and that no printed rule held
+    /// together with the text (below). A text-like cluster stays
     /// wherever it lies (a line longer than the block, a caption, a column of marginal numbers): losing print is
     /// worse than keeping a little junk, so the box may stay wider than the book's text block, and the page review
     /// says so. When nothing is trimmed the detection is returned unchanged.
@@ -1875,6 +1919,11 @@ public struct ContentBoxDetector: Sendable {
     /// of ``DetectionResult/contentBoxWithoutMarginalia``, the window is sought over the other clusters, and a
     /// marginal cluster is never trimmed. A page that keeps its side notes is not trimmed for them, and a printed
     /// bracket or rule beside its text does not go with them.
+    ///
+    /// Nor is what a printed rule held together with the text (``Cluster/ruleChain``: the rule with the letters
+    /// touching it, what lies within the closing brick of it). Before rules were erased for the clustering it was
+    /// one cluster with the text, text-like and kept; trimmed now, it would be erased and, being a sliver, not
+    /// listed by the page review.
     ///
     /// A hanging mark stays only while a cluster it can hang from is still retained (`dpi` gives the reach).
     public func refineWithCanonicalWidthPrior(
@@ -1929,7 +1978,9 @@ public struct ContentBoxDetector: Sendable {
         }
 
         let scale = Double(max(72, dpi)) / 600.0
-        let trims = clusters.indices.map { !bestInside[$0] && !Self.isTextLike(clusters[$0], scale: scale) }
+        let trims = clusters.indices.map {
+            !bestInside[$0] && clusters[$0].ruleChain != true && !Self.isTextLike(clusters[$0], scale: scale)
+        }
         guard trims.contains(true) else { return detection }
 
         var newRejected = detection.rejectedClusters

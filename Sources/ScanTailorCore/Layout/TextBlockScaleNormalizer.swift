@@ -133,7 +133,8 @@ public enum TextBlockScaleNormalizer {
                 largestComponentPixels: c.largestComponentPixels.map(pixels),
                 pieceCount: c.pieceCount,
                 pieceHeight: c.pieceHeight.map { length($0, scale.height) },
-                pieceWidth: c.pieceWidth.map { length($0, scale.width) }
+                pieceWidth: c.pieceWidth.map { length($0, scale.width) },
+                ruleChain: c.ruleChain
             )
         }
         return ContentBoxDetector.DetectionResult(

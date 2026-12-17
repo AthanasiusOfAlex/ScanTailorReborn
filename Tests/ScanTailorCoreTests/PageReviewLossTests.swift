@@ -413,6 +413,33 @@ struct PageReviewLossTests {
         #expect(Self.third(Self.book { $0[2] = Self.page(2, rejected: [block]) })?.lossKinds == ["trim"])
     }
 
+    @Test("erased: a blot only partly under the rectangle of a rule's chain is erased, and the page is listed (finding 1.2)")
+    func partlyUnderARuleChainIsListed() throws {
+        // The page of `PrintedRuleTests.chainRectangleStaysDrawn` with a running head above, and the blot 27 px out of
+        // the chain's rectangle (which starts at the rule across, x = 707): it stays a margin smudge and is erased.
+        let helpers = PrintedRuleTests()
+        var scan = BinaryBitmap(width: 3000, height: 4200, initialBlack: false)
+        for i in 0..<44 { helpers.glyphs(&scan, x: 1300, y: helpers.lineY(i), width: 1400) }
+        helpers.glyphs(&scan, x: 600, y: 300, width: 600)
+        helpers.fill(&scan, Rect2I(x: 1267, y: helpers.lineY(0), width: 3, height: helpers.lineY(43) + 40 - helpers.lineY(0)))
+        helpers.fill(&scan, Rect2I(x: 707, y: helpers.lineY(0), width: 550, height: 4))
+        let blot = Rect2I(x: 680, y: helpers.lineY(20), width: 40, height: 44)
+        helpers.fill(&scan, blot)
+
+        let detection = ContentBoxDetector().detect(in: scan, dpi: 600)
+        let rejected = try #require(detection.rejectedClusters.first { $0.box == blot })
+        #expect(rejected.reason.erasedInsideBox, "the blot is erased (\(rejected.reason))")
+        let retained = detection.retainedClusters.map(\.exactBounds)
+        #expect(!retained.contains { $0.intersection(blot) == blot })
+        let box = try #require(detection.contentBox)
+        #expect(box.intersection(blot) == blot, "the head line puts the blot inside the box \(box)")
+        let m = Self.book {
+            $0[2] = Self.page(2, rejected: detection.rejectedClusters, retained: retained, box: box)
+        }
+        let finding = try #require(Self.third(m))
+        #expect(finding.lossKinds == ["erased"], "\(Self.text(finding))")
+    }
+
     @Test("the body core height falls back to 0.06 in when it is out of range")
     func coreHeightFallback() throws {
         let piece = Rect2I(x: 1500, y: 450, width: 500, height: 30)

@@ -4,9 +4,12 @@ import ScanTailorContracts
 
 /// Printed rules and the content box (the control cajetan-ii-ii-64-7 of the v1.1.0 stress test). A column rule
 /// between two columns used to chain every line of the page through the closing into one cluster, side notes with
-/// it, so the text block started at the notes and no marginal print was recorded. Long thin vertical rules are
-/// erased for the clustering only and come back as clusters of their own: the rule is still drawn, and what it
-/// used to tie to the body (table cells, a boxed paragraph) is still in the content box.
+/// it, so the text block started at the notes and no marginal print was recorded. Long thin vertical rules that stand
+/// by themselves (a column rule, rules down a table without rules across, with any letters touching them) are erased
+/// for the clustering only and come back as clusters of their own: the rule is still drawn, what it used to tie to
+/// the body is still in the content box, and the width trim of pass 2 keeps it as it kept the chain. Rules joined to
+/// rules across (a ruled table, a frame) are no such rules: `ruledTable` and `boxedParagraph` guard that existing
+/// behaviour, they do not reach the erasure.
 @Suite("Printed rules: erased for the clustering, still drawn; what they tied to the body stays in")
 struct PrintedRuleTests {
 
@@ -43,7 +46,9 @@ struct PrintedRuleTests {
         for note in notes + [close] { #expect(holds(box, note)) }
     }
 
-    @Test("A ruled table under a paragraph: the content box holds the whole table with its outer rules, every cell is drawn")
+    /// Guards existing behaviour: the vertical rules are joined to the rules across (about a fifth of the component's
+    /// ink), so `verticalRules` leaves the table whole and the erasure is not reached.
+    @Test("Guard, rules joined across: a ruled table under a paragraph is whole in the content box, every cell drawn")
     func ruledTable() throws {
         var page = BinaryBitmap(width: 3000, height: 4200, initialBlack: false)
         for i in 0..<12 { glyphs(&page, x: 700, y: lineY(i), width: 1600) }
@@ -71,7 +76,8 @@ struct PrintedRuleTests {
         for rule in rules { #expect(covered(rule, by: drawn), "rule \(rule) is drawn") }
     }
 
-    @Test("A boxed paragraph between paragraphs: its frame and its text are whole and drawn")
+    /// Guards existing behaviour: the frame's sides are joined to its top and foot, so the frame is no rule here.
+    @Test("Guard, rules joined across: a boxed paragraph between paragraphs has its frame and its text whole and drawn")
     func boxedParagraph() throws {
         var page = BinaryBitmap(width: 3000, height: 4200, initialBlack: false)
         for i in 0..<10 { glyphs(&page, x: 700, y: lineY(i), width: 1600) }
@@ -111,7 +117,9 @@ struct PrintedRuleTests {
             cells.append(glyphs(&page, x: 920, y: lineY(i), width: 154))
             cells.append(glyphs(&page, x: 1120, y: lineY(i), width: 134))
         }
-        // A rule 30 px right of the text and, 30 px right of it, a solid blot (no glyph, so no marginal print).
+        // A rule 30 px right of the text and, 30 px right of it, a solid blot (no glyph, so no marginal print). The
+        // blot is near enough to the text (63 px) to be retained by step 2 without the rule: that half guards that it
+        // stays; only the rules down the left, rejected as margin outliers and tied back, exercise the tie.
         let rightRule = Rect2I(x: 2694 + 30, y: lineY(0), width: 3, height: lineY(43) + 40 - lineY(0))
         fill(&page, rightRule)
         let blot = Rect2I(x: rightRule.maxX + 30, y: lineY(20), width: 40, height: 44)
@@ -187,7 +195,132 @@ struct PrintedRuleTests {
         #expect(paragraphs.minX == 505 && paragraphs.maxX == 2672)
     }
 
+    @Test("A column rule that letters touch: the rule and the letters are one drawn cluster, the text block is the columns")
+    func ruleTouchingLetters() throws {
+        let (plain, layout) = columnPage()
+        var page = plain
+        // A mark touching the rule on its left on three lines, one touching it on its right.
+        let touching = [10, 30, 50].map { Rect2I(x: layout.rule.minX - 14, y: lineY($0), width: 14, height: 40) }
+            + [Rect2I(x: layout.rule.maxX, y: lineY(20), width: 14, height: 40)]
+        for letter in touching { fill(&page, letter) }
+
+        let result = ContentBoxDetector().detect(in: page, dpi: 600)
+        let block = try #require(result.textBlockBox)
+        #expect(block.minX == layout.left && block.maxX == layout.right, "text block \(block)")
+        let rule = try #require(result.retainedClusters.first { holds($0.exactBounds, layout.rule) })
+        for letter in touching { #expect(holds(rule.exactBounds, letter), "letter \(letter) is drawn with the rule \(rule.exactBounds)") }
+        #expect(rule.ruleChain == true)
+        for note in layout.notes { #expect(result.marginaliaBoxes.contains(note), "note \(note) is marginal print") }
+    }
+
+    @Test("The same page at 300 dpi: the text block is the columns, the notes are marginal print, the rule is drawn")
+    func columnRuleAt300DPI() throws {
+        let (page, layout) = columnPage(k: 2)
+        let result = ContentBoxDetector().detect(in: page, dpi: 300)
+        let block = try #require(result.textBlockBox)
+        #expect(block.minX == layout.left && block.maxX == layout.right, "text block \(block)")
+        for note in layout.notes { #expect(result.marginaliaBoxes.contains(note), "note \(note) is marginal print") }
+        let drawn = result.retainedClusters.map(\.exactBounds)
+        #expect(drawn.contains { holds($0, layout.rule) }, "the column rule is inside a drawn box")
+        #expect(drawn.contains { holds($0, layout.close) }, "the close note is drawn")
+    }
+
+    @Test("Strict margins (a camera page): the column rule and every line are drawn")
+    func columnRuleUnderStrictMargins() throws {
+        let (page, layout) = columnPage()
+        let result = ContentBoxDetector(configuration: .init(strictMargins: true)).detect(in: page, dpi: 600)
+        let drawn = result.retainedClusters.map(\.exactBounds)
+        #expect(covered(layout.rule, by: drawn), "the column rule is drawn")
+        for line in layout.lines { #expect(drawn.contains { holds($0, line) }, "line \(line) is drawn") }
+        let box = try #require(result.contentBox)
+        #expect(holds(box, layout.rule))
+    }
+
+    @Test("The second detection pass of a split page (a crease that freed only a sliver, erased whole): the rule still stands apart")
+    func ruleInTheSecondSpinePass() throws {
+        var page = BinaryBitmap(width: 2400, height: 3600, initialBlack: false)
+        var last = 0
+        for i in 0..<40 { last = glyphs(&page, x: 300, y: lineY(i), width: 1500).maxX }
+        let rule = Rect2I(x: last + 36, y: lineY(0) - 20, width: 5, height: lineY(39) + 60 - lineY(0))
+        fill(&page, rule)
+        let notes = [5, 20, 33].map { glyphs(&page, x: rule.maxX + 90, y: lineY($0), width: 260) }
+        // A crease at the cut whose spine frees only a sliver of its shadow: the page is detected again with the
+        // crease erased whole.
+        let crease = Rect2I(x: 20, y: 0, width: 6, height: 3600)
+        let flank = Rect2I(x: 26, y: 1000, width: 16, height: 40)
+        fill(&page, crease)
+        fill(&page, flank)
+
+        let result = ContentBoxDetector(configuration: .init(cleanBordersFirst: false)).detect(in: page, dpi: 600, splitSide: .rightRecto)
+        #expect(result.rejectedClusters.filter { $0.reason == .creaseSliver }.map(\.box) == [crease.union(flank)], "the second pass ran")
+        let block = try #require(result.textBlockBox)
+        #expect(block.minX == 300 && block.maxX == last, "text block \(block)")
+        for note in notes { #expect(result.marginaliaBoxes.contains(note), "note \(note) is marginal print") }
+        #expect(result.retainedClusters.contains { $0.exactBounds == rule && $0.ruleChain == true }, "the rule is a drawn cluster of its own")
+    }
+
+    @Test("Pass 2: a rule inside the text block but outside the book's width, with letters touching it, is not trimmed (finding 1.1)")
+    func widthTrimKeepsTheRule() throws {
+        // 38 lines from x = 700 to 2194 with a rule 50 px right of them and a mark touching it on three lines, then
+        // two lines from 700 to 2894 under the rule: the text block runs to 2894, so the rule is no marginal print. The
+        // book's text width (1380 px, 1518 with the 10 % allowed) leaves the rule outside the window of pass 2, which
+        // holds over 80 % of the ink, and a rule is no text-like cluster.
+        var page = BinaryBitmap(width: 3400, height: 4200, initialBlack: false)
+        var last = 0
+        for i in 0..<38 { last = glyphs(&page, x: 700, y: lineY(i), width: 1500).maxX }
+        let wide = (38..<40).map { glyphs(&page, x: 700, y: lineY($0), width: 2200) }
+        let rule = Rect2I(x: last + 50, y: lineY(0) - 20, width: 4, height: lineY(37) + 45 - lineY(0))
+        fill(&page, rule)
+        let touching = [5, 15, 25].map { Rect2I(x: rule.minX - 14, y: lineY($0), width: 14, height: 40) }
+        for letter in touching { fill(&page, letter) }
+
+        let detector = ContentBoxDetector()
+        let pass1 = detector.detect(in: page, dpi: 600)
+        let block = try #require(pass1.textBlockBox)
+        #expect(block.minX == 700 && block.maxX == wide[0].maxX, "the rule stands inside the text block \(block)")
+        #expect(!pass1.marginaliaBoxes.contains { $0.intersection(rule) != nil })
+        let ruleCluster = try #require(pass1.retainedClusters.first { holds($0.exactBounds, rule) })
+        #expect(ruleCluster.exactBounds.maxX < wide[0].maxX, "the rule is a cluster of its own")
+        for letter in touching { #expect(holds(ruleCluster.exactBounds, letter), "letter \(letter) is in the rule's cluster") }
+        #expect(ruleCluster.ruleChain == true)
+
+        let pass2 = detector.refineWithCanonicalWidthPrior(pass1, canonicalWidth: 1380, dpi: 600)
+        let drawn = pass2.retainedClusters.map(\.exactBounds)
+        #expect(drawn.contains(ruleCluster.exactBounds), "the rule is kept")
+        for letter in touching { #expect(drawn.contains { holds($0, letter) }, "letter \(letter) is kept") }
+        #expect(!pass2.rejectedClusters.contains { $0.reason == .widthTrim }, "nothing is trimmed")
+    }
+
     // MARK: - Helpers
+
+    /// Where ``columnPage(k:)`` put things.
+    struct ColumnLayout {
+        var rule: Rect2I
+        var notes: [Rect2I]
+        var close: Rect2I
+        var left: Int
+        var right: Int
+        var lines: [Rect2I]
+    }
+
+    /// The page of `columnRuleAndSideNotes` at 600 / `k` dpi: two columns of 60 lines with a column rule between
+    /// them, three side notes 0.15 in out on each side and a note 40 / 600 in from its line.
+    func columnPage(k: Int = 1) -> (BinaryBitmap, ColumnLayout) {
+        var page = BinaryBitmap(width: 5000 / k, height: 6000 / k, initialBlack: false)
+        func y(_ i: Int) -> Int { lineY(i) / k }
+        var lines: [Rect2I] = []
+        for i in 0..<60 {
+            lines.append(glyphs(&page, x: 700 / k, y: y(i), width: 1600 / k, k: k))
+            lines.append(glyphs(&page, x: 2380 / k, y: y(i), width: 1600 / k, k: k))
+        }
+        let lastLeft = lines[0].maxX, lastRight = lines[1].maxX
+        let rule = Rect2I(x: lastLeft + 36 / k, y: y(0) - 20 / k, width: max(2, 5 / k), height: (lineY(59) + 60 - lineY(0)) / k)
+        fill(&page, rule)
+        let notes = [5, 22, 41].map { glyphs(&page, right: (700 - 90) / k, y: y($0), width: 260 / k, k: k) }
+            + [9, 30, 50].map { glyphs(&page, x: lastRight + 90 / k, y: y($0), width: 260 / k, k: k) }
+        let close = glyphs(&page, right: (700 - 40) / k, y: y(15), width: 200 / k, k: k)
+        return (page, ColumnLayout(rule: rule, notes: notes, close: close, left: 700 / k, right: lastRight, lines: lines))
+    }
 
     /// Whether `inner` lies wholly inside `outer`.
     func holds(_ outer: Rect2I, _ inner: Rect2I) -> Bool { outer.intersection(inner) == inner }
@@ -203,23 +336,26 @@ struct PrintedRuleTests {
     /// Top of line `i`: lines 40 px tall, 70 px apart from y = 500.
     func lineY(_ i: Int) -> Int { 500 + 70 * i }
 
-    /// Glyphs 14 × 40 px, 20 px apart, from `x` over `width` px; returns the box of their ink.
+    /// Glyphs 14 × 40 px, 20 px apart (at 600 / `k` dpi: each length divided by `k`), from `x` over `width` px;
+    /// returns the box of their ink.
     @discardableResult
-    func glyphs(_ page: inout BinaryBitmap, x: Int, y: Int, width: Int) -> Rect2I {
+    func glyphs(_ page: inout BinaryBitmap, x: Int, y: Int, width: Int, k: Int = 1) -> Rect2I {
+        let w = 14 / k, h = 40 / k, pitch = 20 / k
         var gx = x, maxX = x
-        while gx + 14 <= x + width {
-            fill(&page, Rect2I(x: gx, y: y, width: 14, height: 40))
-            maxX = gx + 14
-            gx += 20
+        while gx + w <= x + width {
+            fill(&page, Rect2I(x: gx, y: y, width: w, height: h))
+            maxX = gx + w
+            gx += pitch
         }
-        return Rect2I(minX: x, minY: y, maxX: maxX, maxY: y + 40)
+        return Rect2I(minX: x, minY: y, maxX: maxX, maxY: y + h)
     }
 
-    /// Glyphs as ``glyphs(_:x:y:width:)`` whose ink ends at `right`.
+    /// Glyphs as ``glyphs(_:x:y:width:k:)`` whose ink ends at `right`.
     @discardableResult
-    func glyphs(_ page: inout BinaryBitmap, right: Int, y: Int, width: Int) -> Rect2I {
-        let count = max(1, (width - 14) / 20 + 1)
-        return glyphs(&page, x: right - (count - 1) * 20 - 14, y: y, width: width)
+    func glyphs(_ page: inout BinaryBitmap, right: Int, y: Int, width: Int, k: Int = 1) -> Rect2I {
+        let w = 14 / k, pitch = 20 / k
+        let count = max(1, (width - w) / pitch + 1)
+        return glyphs(&page, x: right - (count - 1) * pitch - w, y: y, width: width, k: k)
     }
 
     func fill(_ page: inout BinaryBitmap, _ rect: Rect2I) {
