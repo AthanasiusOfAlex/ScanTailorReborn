@@ -155,4 +155,30 @@ struct PlacementColumnsTests {
         // The block centred (1440 px at 180) puts the box at -30: the fit keeps it 15 px in.
         #expect(plan.destinationOrigin.x == 15)
     }
+
+    // MARK: - N2
+
+    /// Eight full pages with running headers whose heads stray by `jitter` px (0, 0, -j, j, j, -j, 0, 0), and a header
+    /// page 400 px below the head, shorter than the frame.
+    static func jitterBook(_ jitter: Int) -> MarginHarmonizer.BookLayoutModel {
+        let offsets = [0, 0, -jitter, jitter, jitter, -jitter, 0, 0]
+        let full = offsets.enumerated().map { k, dy in input(k, fullPage(dy), header: true) }
+        let sunk = Rect2I(x: 300, y: 700, width: 1500, height: 1500)
+        let header = Detection(
+            contentBox: sunk, mainBodyBox: sunk, retainedClusters: [.init(exactBounds: sunk, foregroundPixels: sunk.area / 5)],
+            rejectedClusters: [], textBlockBox: sunk, confidence: 0.95)
+        return MarginHarmonizer().harmonizeBook(pages: full + [input(8, header, header: true)])
+    }
+
+    @Test("N2: heads that stray by 0.30 in (under the old tolerance, over 0.20 in) turn rule V off; 0.14 in keeps it")
+    func ruleVGate() throws {
+        let camera = Self.jitterBook(90)
+        #expect(camera.placementSnapPixels == nil)
+        #expect(camera.pagePlans[8].destinationOrigin.y == 75, "the header page hangs from the top")
+        #expect(camera.pagePlans[8].runningHeaderRefused == nil)
+
+        let flatbed = Self.jitterBook(42)
+        #expect(flatbed.placementSnapPixels == 42)
+        #expect(flatbed.pagePlans[8].runningHeaderRefused == true)
+    }
 }

@@ -559,6 +559,27 @@
     1
    ],
    "why": "N4: a title page whose text block has no column edges (every wide line ends elsewhere) is placed by its box; it stood 0.05/0.38 in"
+  },
+  {
+   "ruling": "N2",
+   "kind": "top",
+   "sample": "torrell.2015",
+   "pages": [
+    8,
+    11
+   ],
+   "inches": 0.25,
+   "why": "N2: a camera book (head jitter 0.32 in) gets the rules before rule V; rule V kept p11 at 1.37 in, p8 at 0.40 in"
+  },
+  {
+   "ruling": "N2",
+   "kind": "top",
+   "sample": "simpson.1968",
+   "pages": [
+    13
+   ],
+   "inches": 0.25,
+   "why": "N2: a camera book (head jitter 0.48 in); rule V put the outlier at 0.10 in"
   }
  ]
 }

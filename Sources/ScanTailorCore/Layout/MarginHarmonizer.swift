@@ -32,8 +32,8 @@ import ScanTailorContracts
 /// 4. A block within the snap of the foot stands on the median foot line of the full pages.
 /// 5. Anything else keeps its drop from the head.
 /// Rules 4 and 5 keep the box 0.1 in clear of the canvas's top and foot
-/// (``Configuration/verticalEdgeClearanceInches``). When the full pages' tops stray by more than the cap (the scans
-/// share no frame: camera books), when no page is full size, and on a page whose tier was forced, the rules before
+/// (``Configuration/verticalEdgeClearanceInches``). When the full pages' tops stray by more than the cap or more than
+/// 0.20 in (rule N2: the scans share no frame, camera books), when no page is full size, and on a page whose tier was forced, the rules before
 /// rule V apply: tier 1 on the frame top; tier 2 on the top with a header, else on the frame bottom or the top
 /// within the cap, else natural; tier 3 natural, or on the frame bottom when a narrower opening reaches the foot.
 ///
@@ -710,7 +710,8 @@ public struct MarginHarmonizer: Sendable {
         let topJitter = fullTopDeviations.isEmpty
             ? nil
             : fullTopDeviations[min(fullTopDeviations.count - 1, Int(0.8 * Double(fullTopDeviations.count - 1) + 0.5))]
-        let usesRuleV = topJitter.map { $0 <= edgeAnchorTolerance } ?? false
+        // Rule N2: and when they stray by more than 0.20 in (camera books whose few full pages happen to agree).
+        let usesRuleV = topJitter.map { $0 <= min(edgeAnchorTolerance, inchFraction(Self.ruleVJitterCeilingInches)) } ?? false
         let snap = min(max(inchFraction(0.08), topJitter ?? 0), edgeAnchorTolerance)
         let headerReach = max(inchFraction(0.25), 2 * snap)
         let sinkageMin = max(inchFraction(0.25), 2 * snap)
@@ -1102,6 +1103,10 @@ public struct MarginHarmonizer: Sendable {
         guard maxX > minX else { return box }
         return Rect2I(minX: minX, minY: box.minY, maxX: maxX, maxY: box.maxY)
     }
+
+    /// Above this head jitter of the full pages (in inches) rule V does not apply, whatever the frame's height (rule
+    /// N2): the largest jitter of the flatbed samples is 0.14 in, the smallest of the camera books 0.32 in.
+    static let ruleVJitterCeilingInches = 0.20
 
     /// The page's placement columns left to right (rule N1), with the box's rows: its text block's columns
     /// (``textColumns(of:box:)``), or the box without its marginal print
