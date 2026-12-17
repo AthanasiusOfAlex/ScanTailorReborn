@@ -124,4 +124,35 @@ struct PlacementColumnsTests {
         #expect(plan.tier == .fullBody)
         #expect(Self.canvasX(plan, 300) == 150)
     }
+
+    // MARK: - N4
+
+    /// A title page: five wide lines whose ends all differ (the text block is the leftmost start and the rightmost end),
+    /// and a short line further left ("MORALI", too short to be wide). `shared` makes three lines share both ends.
+    static func titlePage(shared: Bool = false) -> Detection {
+        let ends: [(Int, Int)] = shared
+            ? [(330, 1770), (330, 1770), (330, 1770), (420, 1650), (390, 1740)]
+            : [(330, 1770), (360, 1700), (345, 1755), (420, 1650), (390, 1740)]
+        let lines = ends.enumerated().map { k, e in Rect2I(minX: e.0, minY: 600 + 200 * k, maxX: e.1, maxY: 640 + 200 * k) }
+        let short = Rect2I(x: 120, y: 400, width: 320, height: 40)
+        return page(lines: lines, textBlock: Rect2I(minX: 330, minY: 0, maxX: 1770, maxY: 1), extra: [short])
+    }
+
+    @Test("N4: a title page laid on the book's page whose text block has no column edges is centred by its box")
+    func titlePageIsCentredByItsBox() throws {
+        let plan = Self.harmonize(Self.titlePage(), outlier: true)
+        let box = try #require(plan.sourceContentBox)
+        #expect(box.width == 1650)
+        #expect(plan.canvasSize == Size2I(width: 1800, height: 2550), "R7's fits test keeps the block: the book's page")
+        #expect(plan.destinationOrigin.x == 75, "box at \(plan.destinationOrigin.x), white \(plan.destinationOrigin.x)/\(1800 - plan.destinationOrigin.x - box.width)")
+        #expect(plan.placementColumns == box)
+    }
+
+    @Test("N4: a title page whose block edges are each shared by three lines keeps its block")
+    func titlePageWithColumnEdgesKeepsTheBlock() throws {
+        let plan = Self.harmonize(Self.titlePage(shared: true), outlier: true)
+        #expect(plan.placementColumns == nil)
+        // The block centred (1440 px at 180) puts the box at -30: the fit keeps it 15 px in.
+        #expect(plan.destinationOrigin.x == 15)
+    }
 }

@@ -47,8 +47,9 @@ import ScanTailorContracts
 /// into the margins), and otherwise by its whole content box (or by its text block when the box is wider than the
 /// frame). Its text block here is its placement columns (rule N1): the box without its marginal print when that has
 /// the frame's width, nearer it than the detector's block, and its side edges are line ends shared by two lines (an
-/// indented passage that outnumbers the full measure does not narrow the page). Then the whole content box is fitted on
-/// the canvas, 0.05 in clear of its edges
+/// indented passage that outnumbers the full measure does not narrow the page). A tier 3 page whose text block has no
+/// column edges (rule N4: under 10 wide lines, an edge shared by fewer than 3) is placed by its whole box. Then the
+/// whole content box is fitted on the canvas, 0.05 in clear of its edges
 /// (``Configuration/marginalFitClearanceInches``): print is never cut, and a kept speck far out moves the text only
 /// by the least amount needed (``PageLayoutPlan/marginalFitShiftPixels``).
 public struct MarginHarmonizer: Sendable {
@@ -296,8 +297,9 @@ public struct MarginHarmonizer: Sendable {
         /// otherwise, and in plans written before the field existed.
         public var runningHeaderRefused: Bool?
         /// The columns the page was placed by left to right, in source page coordinates (the box's rows), when they
-        /// are not its text block's: the box without the marginal print whose side edges are line ends (rule N1).
-        /// `nil` otherwise, and in plans written before the field existed.
+        /// are not its text block's: the box without the marginal print whose side edges are line ends (rule N1), or
+        /// the whole box of a tier 3 page whose text block has no column edges (rule N4). `nil` otherwise, and in
+        /// plans written before the field existed.
         public var placementColumns: Rect2I?
 
         /// The ``ownCanvasReason`` of a page whose box is wider or taller than the book's canvas.
@@ -775,8 +777,13 @@ public struct MarginHarmonizer: Sendable {
             // What is placed left to right: the text block when it has the frame's width (the marginal print hangs
             // into the margins); otherwise the whole box, or the text block when the box is wider than the frame.
             let tolerance = configuration.fullWidthToleranceFraction
-            let placed = matchesCanonicalWidth || Double(box.width) > Double(canonicalTextWidth) * (1 + tolerance) ? block : box
-            let placedColumns: Rect2I? = byLineEnds && placed == block ? block : nil
+            let byBlock = matchesCanonicalWidth || Double(box.width) > Double(canonicalTextWidth) * (1 + tolerance)
+            // Rule N4: a tier 3 page whose text block has no column edges (few wide lines that end each elsewhere: a
+            // title page) is placed by its whole box. R7's fits test below keeps the block.
+            let withoutColumnEdges = tier == .standaloneFloating && byBlock && !byLineEnds && block != box
+                && !Self.hasColumnEdges(det, scale: Double(max(72, page.dpi)) / 600.0)
+            let placed = byBlock && !withoutColumnEdges ? block : box
+            let placedColumns: Rect2I? = withoutColumnEdges ? box : (byLineEnds && placed == block ? block : nil)
             let centeredPlacedX = targetFrame.minX + (targetFrame.width - placed.width) / 2
             let topY = Self.clampOrigin(targetFrame.minY, span: box.height, canvasSpan: canvasSize.height, clearance: clearance)
             let naturalY = Self.clampOrigin(
@@ -1142,6 +1149,23 @@ public struct MarginHarmonizer: Sendable {
         guard let left = shared(wide.map(\.minX), low: true), let right = shared(wide.map(\.maxX), low: false), right > left
         else { return nil }
         return (left, right)
+    }
+
+    /// Whether the page's text block has column edges (rule N4): `false` when the page has 3 to 9 wide lines (as for
+    /// ``lineEnds(of:rows:minWide:scale:)``, of any height) and one edge of its text block is the end of fewer than 3
+    /// of them, by the detector's bins of 0.02 in (a title page of centred lines of unequal length, whose block is
+    /// the leftmost start and the rightmost end).
+    static func hasColumnEdges(_ detection: ContentBoxDetector.DetectionResult, scale: Double) -> Bool {
+        guard let block = detection.textBlockBox, let plain = detection.contentBoxWithoutMarginalia else { return true }
+        let minWide = max(0.8 * 600.0 * scale, 0.25 * Double(plain.width))
+        let wide = detection.retainedClusters.map(\.exactBounds).filter {
+            Double($0.width) >= minWide && $0.maxY > block.minY && $0.minY < block.maxY
+        }
+        guard wide.count >= 3, wide.count < 10 else { return true }
+        let bin = max(1, Int((12.0 * scale).rounded()))
+        let left = wide.filter { $0.minX / bin == block.minX / bin }.count
+        let right = wide.filter { $0.maxX / bin == block.maxX / bin }.count
+        return min(left, right) >= 3
     }
 
     // MARK: - Statistical Helpers

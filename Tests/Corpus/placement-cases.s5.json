@@ -550,6 +550,15 @@
     13
    ],
    "why": "N1: an indented passage outnumbers the full-measure lines, so the text block is the indent; the page stands off by half the difference (0.42/0.58 on fix-s5b)"
+  },
+  {
+   "ruling": "N4",
+   "kind": "boxCentred",
+   "sample": "vermeersch.1932",
+   "pages": [
+    1
+   ],
+   "why": "N4: a title page whose text block has no column edges (every wide line ends elsewhere) is placed by its box; it stood 0.05/0.38 in"
   }
  ]
 }
