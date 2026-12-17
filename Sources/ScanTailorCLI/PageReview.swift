@@ -57,6 +57,10 @@ extension ScanTailorCLI {
         static let flushPixels = 2
         /// The desk mask removed at least this fraction of the scan.
         static let deskFraction = 0.55
+        /// On a page laid out blank, a streak-shaped piece is a streak up to this thickness (inches): 0.04 in as the
+        /// reports round it (singer.1994 s5's piece of a hairline is 25 px at 600 DPI, 0.042 in). A line of type is
+        /// thicker.
+        static let streakThickness = 0.045
         /// Reasons that never mark a cluster as print.
         static let neverPrint: Set<ContentBoxDetector.RejectionReason> = [.speck, .blankPage, .creaseSliver, .borderLine, .edgeStack, .unspecified]
     }
@@ -449,10 +453,13 @@ extension ScanTailorCLI {
             loss.reasons.append("no line of print was found on the page, but \(what): possibly printed, so it is drawn as found")
         }
         guard let box = plan.sourceContentBox, box.width > 0, box.height > 0 else {
-            // On a page the blank check found to hold nothing but specks and streaks, a piece shaped like a streak (at
-            // least three times longer than wide) is one too, also in the edge band the check does not look at
-            // (singer.1994 s5: a 0.04 x 0.23 in piece of a hairline at the slice's edge). Anything else is reported.
-            func streakShaped(_ r: Rect2I) -> Bool { max(r.width, r.height) >= 3 * min(r.width, r.height) }
+            // On a page the blank check found to hold nothing but specks and streaks, a streak (at least three times
+            // longer than wide, and thin) is one too, also in the edge band the check does not look at (singer.1994
+            // s5: a 0.04 x 0.23 in piece of a hairline at the slice's edge). A line of type there is thicker, and is
+            // reported like anything else (review B F2).
+            func streakShaped(_ r: Rect2I) -> Bool {
+                max(r.width, r.height) >= 3 * min(r.width, r.height) && Double(min(r.width, r.height)) <= LossGuard.streakThickness * dpi
+            }
             let ink = (plan.rejectedClusters ?? []).filter {
                 mayBePrint($0.reason, pageHasBox: false) && !(checkedBlank && ($0.reason == .blankPage || streakShaped($0.box)))
                     && !stamps.contains($0.box) && isPrintSized($0.box, core: c)

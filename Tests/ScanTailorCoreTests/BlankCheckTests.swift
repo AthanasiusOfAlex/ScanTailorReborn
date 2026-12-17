@@ -286,6 +286,25 @@ struct BlankCheckTests {
         #expect(lines(adding: Rect2I(x: 2, y: 300, width: 40, height: 30)).contains { $0.contains("drawn blank") })
     }
 
+    @Test("On a page drawn blank a line of type in the edge band is reported; only a thin streak is not (review B F2)")
+    func lineAtEdgeOfBlankPage() async throws {
+        let manifest = try await Self.pipeline()
+            .processGrayscalePages(Self.book(middle: Self.streakPage, last: BookScopeTests.paper()),
+                                   writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+            .manifest
+        #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil)
+        func lines(adding piece: Rect2I) -> [String] {
+            var m = manifest
+            m.pages[3].layoutPlan.rejectedClusters = (m.pages[3].layoutPlan.rejectedClusters ?? [])
+                + [ContentBoxDetector.RejectedCluster(box: piece, reason: .outerEdge)]
+            return ScanTailorCLI.reviewFindings(m).first { $0.page == 4 }?.reasons ?? []
+        }
+        // "Printed in Belgium" at the foot, 0.08 x 1.2 in (300 DPI): long, but no streak.
+        #expect(lines(adding: Rect2I(x: 120, y: 728, width: 360, height: 24)).contains { $0.contains("drawn blank") })
+        // A piece of a hairline 0.04 in thick (singer.1994 s5's, 25 px at 600 DPI) is a streak.
+        #expect(!lines(adding: Rect2I(x: 2, y: 300, width: 12, height: 68)).contains { $0.contains("drawn blank") })
+    }
+
     @Test("The paper outline of a spread photo that leaves out one page is not used to mask it (keenan.1993 scan 1)")
     func cameraOutlineGuard() {
         let keenan = CameraPaperMaskResult(maskedFraction: 0.491, paperLeft: 0.487, paperRight: 0.99)
