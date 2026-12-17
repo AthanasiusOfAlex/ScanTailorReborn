@@ -236,6 +236,19 @@ extension ScanTailorCLI {
                 ))
             }
         }
+        // Blank pages left out with glyph-sized pieces in a row on them, short of a line (finding C6). They have no
+        // output page: `page` is 0 and the entry names the scan.
+        for pruned in manifest.prunedPages where pruned.possiblyPrinted == true {
+            let number = manifest.sourceScanNumbers.indices.contains(pruned.sourcePageIndex)
+                ? manifest.sourceScanNumbers[pruned.sourcePageIndex] : pruned.sourcePageIndex + 1
+            let scan = "s\(number)" + (pruned.splitSide == .leftVerso ? "L" : pruned.splitSide == .rightRecto ? "R" : "")
+            findings.append(PageReviewFinding(
+                page: 0, scan: scan,
+                reasons: ["left out as a blank page, but glyph-sized pieces stand in a row on it: possibly printed; look at the scan"],
+                suggestion: "\"\(scan)\": { \"keep\": true }  (keeps the page in the book)",
+                lossKinds: ["blank"]
+            ))
+        }
         return findings
     }
 
@@ -416,11 +429,20 @@ extension ScanTailorCLI {
             loss.reasons.append("the desk mask removed \(Int((maskedFraction * 100).rounded())) % of the scan: print may have been masked with the desk")
         }
         let c = bodyCoreHeight(manifest, side: plan.side)
+        // A page laid out blank by the blank check had no line of glyphs and no picture: what it held (dust, a streak,
+        // leaf edges) is not counted as print. Glyphs in a row short of a line are reported, and the page is drawn.
+        let checkedBlank = record.blankEvidence != nil
+        if let evidence = record.blankEvidence, evidence.possiblyPrinted {
+            loss.kinds.append("blank")
+            loss.reasons.append("no line of print was found on the page, but \(evidence.longestLine) glyph-sized pieces stand in a row: "
+                + "possibly printed, so it is drawn as found")
+        }
         guard let box = plan.sourceContentBox, box.width > 0, box.height > 0 else {
             let ink = (plan.rejectedClusters ?? []).filter {
-                mayBePrint($0.reason, pageHasBox: false) && !stamps.contains($0.box) && isPrintSized($0.box, core: c)
+                mayBePrint($0.reason, pageHasBox: false) && !(checkedBlank && $0.reason == .blankPage)
+                    && !stamps.contains($0.box) && isPrintSized($0.box, core: c)
             }.map(\.box)
-            if !ink.isEmpty {
+            if !ink.isEmpty && !loss.kinds.contains("blank") {
                 loss.kinds.append("blank")
                 loss.reasons.append("the page is drawn blank, but \(count(ink.count, "print-sized piece")) of ink "
                     + "\(ink.count == 1 ? "was" : "were") found on it (largest \(size(largest(ink)))); print may be missing")
@@ -581,7 +603,8 @@ extension ScanTailorCLI {
         guard !findings.isEmpty else { return "Pages to check: none" }
         var lines = ["Pages to check (\(findings.count)); look at their diagnostic images, then edit the adjustments file:"]
         for finding in findings {
-            lines.append("  page \(finding.page) (\(finding.scan)): " + finding.reasons.joined(separator: "; "))
+            let name = finding.page > 0 ? "page \(finding.page)" : "left out"
+            lines.append("  \(name) (\(finding.scan)): " + finding.reasons.joined(separator: "; "))
             if let suggestion = finding.suggestion { lines.append("      \(suggestion)") }
         }
         return lines.joined(separator: "\n")

@@ -886,7 +886,7 @@ public struct ScanTailorCLI {
     /// One line naming the pages that need a look, with the command that explains why, and one on the marks taken
     /// for stamps.
     private static func printReviewSummary(_ manifest: BookProcessingManifest) {
-        let pages = reviewFindings(manifest).map { String($0.page) }
+        let pages = reviewFindings(manifest).map { $0.page > 0 ? String($0.page) : "left out \($0.scan)" }
         if !pages.isEmpty {
             print("Pages to check (\(pages.count)): [\(pages.joined(separator: ", "))]. Reasons and adjustments-file entries: scantailor-reborn-cli inspect <manifest.json> --pages")
         }

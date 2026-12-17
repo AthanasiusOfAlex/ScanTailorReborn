@@ -216,6 +216,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// match the book's text block (Substep 7.1.1b-i). Every box in ``layoutPlan`` is in the resampled page.
     /// `nil` for unscaled pages and manifests written before 7.1.1b.
     public var textBlockScale: Size2D?
+    /// What the blank check found on a page laid out blank, or on a page drawn as found because glyphs stand in a
+    /// row on it (``BlankEvidence/possiblyPrinted``); `nil` otherwise and in older manifests.
+    public var blankEvidence: BlankEvidence?
 
     public init(
         outputPageIndex: Int,
@@ -239,8 +242,10 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         topAnchor: PageTopAnchor? = nil,
         registration: PageVerticalRegistration? = nil,
         dimension: PageDimensionRecord? = nil,
-        textBlockScale: Size2D? = nil
+        textBlockScale: Size2D? = nil,
+        blankEvidence: BlankEvidence? = nil
     ) {
+        self.blankEvidence = blankEvidence
         self.dimension = dimension
         self.textBlockScale = textBlockScale
         self.borderFallback = borderFallback
@@ -278,22 +283,27 @@ public struct PrunedPageRecord: Sendable, Equatable, Codable {
     public var reason: String
     /// Why, in a word: `leadingBlank`, `trailingBlank`, `coverSheet`, `cover` or `adjustment` (`nil` in older manifests).
     public var kind: String?
+    /// A blank page left out with glyph-sized pieces in a row on it, short of a line (``BlankEvidence/possiblyPrinted``):
+    /// listed in "Pages to check". `nil` for other pages and in older manifests.
+    public var possiblyPrinted: Bool?
 
     public init(
         sourcePageIndex: Int,
         splitSide: PageSide,
         inkDensity: Double,
         reason: String,
-        kind: String? = nil
+        kind: String? = nil,
+        possiblyPrinted: Bool? = nil
     ) {
         self.sourcePageIndex = sourcePageIndex
         self.splitSide = splitSide
         self.inkDensity = inkDensity
         self.reason = reason
         self.kind = kind
+        self.possiblyPrinted = possiblyPrinted
     }
 
-    private enum CodingKeys: String, CodingKey { case sourcePageIndex, splitSide, inkDensity, reason, kind }
+    private enum CodingKeys: String, CodingKey { case sourcePageIndex, splitSide, inkDensity, reason, kind, possiblyPrinted }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -302,6 +312,7 @@ public struct PrunedPageRecord: Sendable, Equatable, Codable {
         inkDensity = try c.decode(Double.self, forKey: .inkDensity)
         reason = try c.decode(String.self, forKey: .reason)
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        possiblyPrinted = try c.decodeIfPresent(Bool.self, forKey: .possiblyPrinted)
     }
 }
 
@@ -1174,6 +1185,8 @@ public struct BookPipelineCoordinator: Sendable {
         let textBlockScale: Size2D?
         /// A cover drawn whole: an outlier whose box is the whole page.
         var drawnWhole = false
+        /// The blank check's evidence on a page laid out blank or drawn as found with glyphs in a row.
+        var blankEvidence: BlankEvidence? = nil
     }
 
     /// Runs the complete 3-pass pipeline directly on an array of source `GrayscaleBuffer` scans
@@ -1749,12 +1762,18 @@ public struct BookPipelineCoordinator: Sendable {
 
                 // Covers and blank pages at the ends of the book (pages with any edit are kept).
                 if manualOverride == nil, let verdict = pruneVerdicts[flatIndex] {
-                    let reason: String
+                    var reason: String
+                    var possiblyPrinted: Bool? = nil
                     switch verdict {
                     case .coverSheet, .cover:
                         reason = coverVerdicts[srcIdx]?.reason ?? "Cover"
                     case .leadingBlank, .trailingBlank:
-                        reason = "Blank \(verdict == .leadingBlank ? "leading" : "trailing") sub-page slice (ink density \(String(format: "%.4f", slice.inkDensity)) < \(String(format: "%.4f", configuration.blankPageInkDensityThreshold)), 0 OCR words)"
+                        let evidence = slice.blankEvidence
+                        reason = "Blank \(verdict == .leadingBlank ? "leading" : "trailing") sub-page slice (ink density \(String(format: "%.4f", slice.inkDensity)) < \(String(format: "%.4f", configuration.blankPageInkDensityThreshold)), no line of glyphs, 0 OCR words)"
+                        if let evidence, evidence.possiblyPrinted {
+                            possiblyPrinted = true
+                            reason += "; possibly printed: \(evidence.longestLine) glyph-sized pieces stand in a row on it"
+                        }
                     }
                     prunedPages.append(
                         PrunedPageRecord(
@@ -1762,7 +1781,8 @@ public struct BookPipelineCoordinator: Sendable {
                             splitSide: slice.side,
                             inkDensity: slice.inkDensity,
                             reason: reason,
-                            kind: verdict.rawValue
+                            kind: verdict.rawValue,
+                            possiblyPrinted: possiblyPrinted
                         )
                     )
                     continue
@@ -1796,13 +1816,15 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
 
-        // 1b-iii. A blank page kept between pages (or between covers) is laid out blank: the fibres and specks the
-        // detector found on it would otherwise make a text block, a skew and an own canvas of their own. An edited
-        // content box keeps the page as content.
+        // 1b-iii. A blank page that is kept (between pages, or at an end without pruning) is laid out blank: the
+        // fibres, specks, streaks and leaf edges the detector found on it would otherwise be drawn, and make a text
+        // block, a skew and an own canvas of their own (ruling R5). An edited content box keeps the page as content.
+        // A page with glyphs in a row short of a line is drawn as found and listed: losing a word is worse than
+        // keeping dust.
         let automaticDetections = numbered.map { page -> ContentBoxDetector.DetectionResult in
             let slice = scanResults[page.sourceIndex].slices[page.sliceIndex]
             let edited = page.manualOverride?.overrideContentBox != nil || page.manualOverride?.contentBoxNudge != nil
-            guard slice.isBlank == true, !edited, slice.detection.holdsOnlySpecks(dpi: configuration.processingDPI) else {
+            guard slice.isBlank == true, !edited, slice.blankEvidence?.possiblyPrinted != true else {
                 return slice.detection
             }
             return slice.detection.blanked
@@ -1820,6 +1842,7 @@ public struct BookPipelineCoordinator: Sendable {
                         group: page.sourceIndex,
                         contentBox: automaticDetections[k].contentBoxWithoutMarginalia,
                         isEligible: scanResults[page.sourceIndex].header.geometry.looksLikeCameraPhoto
+                            && !scanResults[page.sourceIndex].slices[page.sliceIndex].drawnWhole   // a cover keeps its size
                     )
                 },
                 configuration: scaling
@@ -1919,7 +1942,8 @@ public struct BookPipelineCoordinator: Sendable {
                     manualOverride: manualOverride,
                     borderFallback: slice.borderFallback,
                     textBlockScale: textBlockScale,
-                    drawnWhole: slice.drawnWhole
+                    drawnWhole: slice.drawnWhole,
+                    blankEvidence: slice.isBlank == true ? slice.blankEvidence : nil
                 )
             )
         }
@@ -2353,7 +2377,8 @@ public struct BookPipelineCoordinator: Sendable {
                     topAnchor: topAnchors[idx],
                     registration: registrationRecords[idx],
                     dimension: dimensionRecord,
-                    textBlockScale: p1.textBlockScale
+                    textBlockScale: p1.textBlockScale,
+                    blankEvidence: p1.blankEvidence
                 )
             )
             if let renderedBitmap { outputBitmaps.append(renderedBitmap) }

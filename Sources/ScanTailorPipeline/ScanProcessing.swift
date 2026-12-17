@@ -136,11 +136,13 @@ struct SliceOutcome: Sendable, Codable {
     let isBlank: Bool?
     /// Whether the page is a cover drawn whole: not deskewed, and its content box is the whole bitmap.
     var drawnWhole: Bool = false
+    /// What the blank check found on a low-ink page (`nil` when it was not checked: enough ink).
+    var blankEvidence: BlankEvidence? = nil
 
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
-        case drawnWhole
+        case drawnWhole, blankEvidence
     }
 
     init(
@@ -186,6 +188,7 @@ struct SliceOutcome: Sendable, Codable {
         inkDensity = try c.decode(Double.self, forKey: .inkDensity)
         isBlank = try c.decodeIfPresent(Bool.self, forKey: .isBlank)
         drawnWhole = try c.decodeIfPresent(Bool.self, forKey: .drawnWhole) ?? false
+        blankEvidence = try c.decodeIfPresent(BlankEvidence.self, forKey: .blankEvidence)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -205,6 +208,7 @@ struct SliceOutcome: Sendable, Codable {
         try c.encode(inkDensity, forKey: .inkDensity)
         try c.encodeIfPresent(isBlank, forKey: .isBlank)
         try c.encode(drawnWhole, forKey: .drawnWhole)
+        try c.encodeIfPresent(blankEvidence, forKey: .blankEvidence)
     }
 }
 
@@ -264,7 +268,7 @@ extension BookPipelineCoordinator {
         var hasher = KeyHasher()
         for part in [
             "dpi=\(c.processingDPI);out=\(c.outputDPI);gutter=\(c.gutterTrimWidth)",
-            "prune=\(c.autoPruneBlankPages);blank=\(c.blankPageInkDensityThreshold)",
+            "blank=\(c.blankPageInkDensityThreshold);blankCheck=glyphLines",
             "dewarp=\(c.enableDewarp);sag=\(c.minDewarpSagPixelsAt600DPI);heldBeyondLines=1",
             String(reflecting: c.binarizerConfiguration),
             String(reflecting: c.cleanerConfiguration),
@@ -349,7 +353,8 @@ extension BookPipelineCoordinator {
         let cameraOutline = geometry.looksLikeCameraPhoto
             ? clock.measure("pass1.cameraOutline") { CameraGutterLocator.Outline(photo: rectified) }
             : nil
-        if let cameraOutline, let (cropped, result) = clock.measure("pass1.cameraOutline", { CameraPaperMasker.mask(rawScan, outline: cameraOutline) }) {
+        if let cameraOutline, let (cropped, result) = clock.measure("pass1.cameraOutline", { CameraPaperMasker.mask(rawScan, outline: cameraOutline) }),
+           !Self.paperOutlineMissesAPage(result, scanWidth: rawScan.width, scanHeight: rawScan.height) {
             rawScan = cropped
             geometry.cameraPaperMask = result
         }
@@ -496,7 +501,8 @@ extension BookPipelineCoordinator {
             return detector.detect(in: finalCleaned, dpi: configuration.processingDPI, splitSide: side)
         }
 
-        // 1d. Blank check: run on every low-ink page; whether it prunes depends on the page's edits.
+        // 1d. Blank check: run on every low-ink page, whether or not blank pages are pruned (a blank page is drawn
+        // blank wherever it is kept); whether it prunes depends on the page's edits and on pruning.
         let totalPixels = finalCleaned.width * finalCleaned.height
         var inkPixels = finalCleaned.countBlackPixels()
         if Double(inkPixels) >= configuration.blankPageInkDensityThreshold * Double(totalPixels),
@@ -509,9 +515,16 @@ extension BookPipelineCoordinator {
         }
         let inkDensity = totalPixels > 0 ? Double(inkPixels) / Double(totalPixels) : 0.0
         var isBlank: Bool? = nil
-        if configuration.autoPruneBlankPages && inkDensity < configuration.blankPageInkDensityThreshold {
+        var blankEvidence: BlankEvidence? = nil
+        if inkDensity < configuration.blankPageInkDensityThreshold {
             let noContent = detection.contentBox == nil || detection.retainedClusters.isEmpty
-            if let ocrEngine = context.ocrEngine {
+            // A line of glyph-sized pieces, or a picture, is print whatever OCR reads (finding C6: a faint line that
+            // Vision did not read). Without either, the page is blank unless OCR reads a word on it.
+            let evidence = clock.measure("pass1.blankCheck") { BlankEvidence.measure(finalCleaned, dpi: configuration.processingDPI) }
+            blankEvidence = evidence
+            if evidence.hasLine || evidence.hasPicture {
+                isBlank = false
+            } else if let ocrEngine = context.ocrEngine {
                 let checkBitmap = configuration.processingDPI >= configuration.outputDPI * 2
                     ? accelerator.downsampleBinaryTo300DPI(finalCleaned)
                     : finalCleaned
@@ -530,11 +543,11 @@ extension BookPipelineCoordinator {
                 }
                 clock.add("pass1.blankCheck", ContinuousClock.now - start)
             } else {
-                isBlank = noContent
+                isBlank = true
             }
         }
 
-        return SliceOutcome(
+        var outcome = SliceOutcome(
             side: side,
             edits: edits,
             skewEstimate: skewEstimate,
@@ -550,6 +563,17 @@ extension BookPipelineCoordinator {
             inkDensity: inkDensity,
             isBlank: isBlank
         )
+        outcome.blankEvidence = blankEvidence
+        return outcome
+    }
+
+    /// Whether the paper outline of a camera photo of a spread leaves out one of its pages: on a landscape scan, the
+    /// paper starts past 40 % of the width or ends before 60 % (keenan.1993 scan 1: the advertisement on the left page
+    /// was masked as desk, 49 % of the scan). Desk photos of spreads have the paper from at most 20 % to at least 78 %.
+    /// Masking nothing keeps the page's print; the desk that stays is the lesser error.
+    static func paperOutlineMissesAPage(_ result: CameraPaperMaskResult, scanWidth: Int, scanHeight: Int) -> Bool {
+        guard Double(scanWidth) > 1.15 * Double(scanHeight) else { return false }
+        return result.paperLeft > 0.4 || result.paperRight < 0.6
     }
 
     /// A cover drawn whole: thresholded and despeckled, but not deskewed (unless a skew edit says so), not dewarped,
