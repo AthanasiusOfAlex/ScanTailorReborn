@@ -436,6 +436,34 @@ struct BookScopeTests {
         #expect(inner.skewAngleDegrees == alone.skewAngleDegrees)
     }
 
+    @Test("The cover half of a rectified spread is cut at the scan's fold mapped back, not at the middle of the scan (review B F3)")
+    func coverCutAtTheFold() throws {
+        // The paper runs from x 500 to 2500 of a 3000 px scan; rectified, it fills 2000 px, and the fold lies at 58 %.
+        let shift = try Homography2D(matrix: [1, 0, 500, 0, 1, 0, 0, 0, 1])
+        let fold = PageSplitDecision(
+            layoutType: .twoPageSpread, splitLine: GutterSplitLine(centerX: 1160, normalizedCenterX: 0.58), confidence: 0.9
+        )
+        let cut = try #require(BookPipelineCoordinator.coverCut(
+            fold, rectifiedToSource: shift, rectifiedSize: Size2I(width: 2000, height: 2000), sourceSize: Size2I(width: 3000, height: 2000)
+        ))
+        let line = try #require(cut.splitLine)
+        #expect(abs(line.centerX - 1660) < 0.5 && abs(line.tiltDegrees) < 1e-9, "at the fold, not at 1500")
+        var scan = GrayscaleBuffer(width: 3000, height: 2000, dpi: 300, initialValue: 235)
+        for y in 0..<2000 { for x in 500..<1660 { scan.pixels[y * 3000 + x] = 60 } }   // the cover, to the fold
+        let cover = try #require(PageSplitEstimator.split(scan, using: cut, gutterTrimWidth: 24).first { $0.side == .leftVerso })
+        #expect(cover.buffer.width == 1660 - 12, "the cover reaches the fold, less half the gutter trim")
+
+        // Under perspective the cut is the image of the fold: a straight line through the images of its ends.
+        let tilt = try Homography2D(matrix: [1.1, 0.05, 300, 0.02, 1.0, 40, 0.00004, 0.00002, 1])
+        let slanted = try #require(BookPipelineCoordinator.coverCut(
+            fold, rectifiedToSource: tilt, rectifiedSize: Size2I(width: 2000, height: 2000), sourceSize: Size2I(width: 3000, height: 2200)
+        )?.splitLine)
+        for y in [0.0, 2000.0] {
+            let p = try #require(tilt.transform(Point2D(x: 1160, y: y)))
+            #expect(abs(slanted.x(atY: p.y, height: 2200) - p.x) < 0.01)
+        }
+    }
+
     @Test("A cover edit in the adjustments file still wins over the whole page")
     func coverEditWins() async throws {
         let adjustments = try PageAdjustments.parse(Data(#"{"version":1,"pages":{"s1":{"contentBox":{"rect":["0.1in","0.1in","1in","1in"]}}}}"#.utf8))

@@ -396,14 +396,20 @@ extension BookPipelineCoordinator {
         if let part = job.cover, part != .whole, slices.count == 2 {
             // The cover half of a spread, from the scan as it came (review A3): the scan was rectified, masked, cropped
             // and split as it would be without the cover, so the page beside it is unchanged. The cut is the scan's
-            // own where the frame is the same, else the middle of the scan (where the cover test measured the half).
+            // own where the frame is the same; where the scan was rectified, the scan's cut mapped back onto the scan
+            // as it came (a straight line stays straight), so that no strip of the cover by the fold is in no page
+            // (review B F3). Only without a plan, which does not happen, the middle of the scan.
             let side: PageSide = part == .left ? .leftVerso : .rightRecto
             let sameFrame = !geometry.rectified && rawScan.width == unrectified.width && rawScan.height == unrectified.height
-            let decision = sameFrame ? splitDecision : PageSplitDecision(
+            let decision = sameFrame ? splitDecision : (geometry.plan.flatMap {
+                Self.coverCut(splitDecision, rectifiedToSource: $0.rectifiedToSource,
+                              rectifiedSize: Size2I(width: rawScan.width, height: rawScan.height),
+                              sourceSize: Size2I(width: unrectified.width, height: unrectified.height))
+            } ?? PageSplitDecision(
                 layoutType: .twoPageSpread,
                 splitLine: GutterSplitLine(centerX: Double(unrectified.width) / 2, normalizedCenterX: 0.5),
                 confidence: splitDecision.confidence
-            )
+            ))
             if let whole = PageSplitEstimator.split(unrectified, using: decision, gutterTrimWidth: context.gutterTrimWidth).first(where: { $0.side == side }),
                let k = slices.firstIndex(where: { $0.side == side }) {
                 slices[k] = whole
@@ -435,6 +441,30 @@ extension BookPipelineCoordinator {
             outcomes.append(outcome)
         }
         return ScanResult(header: header, slices: outcomes, reused: false, clock: clock)
+    }
+
+    /// The cut of a rectified spread scan, `decision`, mapped back onto the scan as it came: the line through the
+    /// images of its top and bottom ends under `rectifiedToSource` (review B F3). `nil` when the decision has no line
+    /// or the line cannot be mapped (a degenerate plan).
+    static func coverCut(
+        _ decision: PageSplitDecision, rectifiedToSource: Homography2D, rectifiedSize: Size2I, sourceSize: Size2I
+    ) -> PageSplitDecision? {
+        guard let line = decision.splitLine, rectifiedSize.height > 0, sourceSize.width > 0 else { return nil }
+        let h = Double(rectifiedSize.height)
+        guard let top = rectifiedToSource.transform(Point2D(x: line.x(atY: 0, height: rectifiedSize.height), y: 0)),
+              let bottom = rectifiedToSource.transform(Point2D(x: line.x(atY: h, height: rectifiedSize.height), y: h)),
+              abs(bottom.y - top.y) > 1 else { return nil }
+        let slope = (bottom.x - top.x) / (bottom.y - top.y)   // dx/dy in the scan as it came
+        let centerX = top.x + slope * (Double(sourceSize.height) / 2 - top.y)
+        guard centerX.isFinite else { return nil }
+        return PageSplitDecision(
+            layoutType: .twoPageSpread,
+            splitLine: GutterSplitLine(
+                centerX: centerX, normalizedCenterX: centerX / Double(sourceSize.width),
+                tiltDegrees: atan(-slope) * 180 / .pi, isDarkCrease: line.isDarkCrease
+            ),
+            confidence: decision.confidence
+        )
     }
 
     /// Deskews, binarizes, cleans, dewarps and measures one page, and checks whether it is blank.
