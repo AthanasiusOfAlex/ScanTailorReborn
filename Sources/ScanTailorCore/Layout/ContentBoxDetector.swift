@@ -1086,6 +1086,29 @@ public struct ContentBoxDetector: Sendable {
             finalContentBox = marginal.kept.reduce(finalContentBox) { $0.union($1.exactBounds) }
         }
 
+        // Strict margins: the header test once more, now that marginal print is kept. Step 3 measured the columns
+        // on the body alone, so a folio or a header over a column of marginal dates failed it (torrell.2015 p1, p2).
+        // Only clusters wholly above or below the body's rows, and only when they look like type by themselves:
+        // beside the body's rows a photo holds slivers of the desk and the facing page.
+        if strict && !marginal.kept.isEmpty {
+            let columns = retainedAll.dropFirst().reduce(retainedAll[0].exactBounds) { $0.union($1.exactBounds) }
+            var byBox: [Rect2I: Cluster] = [:]
+            for cluster in allClusters where byBox[cluster.exactBounds] == nil { byBox[cluster.exactBounds] = cluster }
+            var taken: [Cluster] = []
+            for item in rejected where item.reason == .deskResidue && outsideBodyRows(item.box) {
+                guard let cluster = byBox[item.box], !retainedAll.contains(cluster), !taken.contains(cluster),
+                      headerTest(of: cluster, body: mainBodyBox, columns: columns, maxGap: strictVertGap).passes,
+                      Self.looksLikeHeaderType(cluster, width: width, height: height, scale: scale) else { continue }
+                taken.append(cluster)
+            }
+            if !taken.isEmpty {
+                let boxes = Set(taken.map(\.exactBounds))
+                rejected.removeAll { $0.reason == .deskResidue && boxes.contains($0.box) }
+                retainedAll += taken
+                finalContentBox = taken.reduce(finalContentBox) { $0.union($1.exactBounds) }
+            }
+        }
+
         // What a printed rule ties to the body stays in, as when the closing chained it (losing print is worse than
         // keeping a little junk): a rule within the closing brick of a retained cluster, and what lies within it of
         // such a rule (the cells of a table whose rules stand apart, a note beside a marginal rule), are retained.

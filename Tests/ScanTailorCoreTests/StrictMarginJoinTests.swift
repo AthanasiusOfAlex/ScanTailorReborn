@@ -81,6 +81,45 @@ struct StrictMarginJoinTests {
         #expect(!retained.contains { $0.intersection(grid) != nil })
     }
 
+    // MARK: - The header test after marginal print
+
+    @Test("A folio above a marginal column of dates is kept (torrell.2015 p1, folio 422)")
+    func folioAboveMarginalColumn() throws {
+        var page = BinaryBitmap(width: 2800, height: 4000, initialBlack: false)
+        let body = (0..<30).map { glyphs(&page, x: 1000, y: 1600 + 70 * $0, width: 1600) }
+        // A column of dates 0.88 in left of the body, level with every fourth line: marginal print.
+        let dates = stride(from: 0, to: 30, by: 4).map { glyphs(&page, x: 400, y: 1600 + 70 * $0, width: 80) }
+        // The running header 80 px above the body, and the folio on its line above the dates: outside the body's
+        // columns, so the header test of step 3 rejects it, before the dates are retained.
+        let header = glyphs(&page, x: 1200, y: 1480, width: 1200)
+        let folio = glyphs(&page, x: 410, y: 1480, width: 60)
+
+        let result = Self.strict.detect(in: page, dpi: 600)
+        let retained = result.retainedClusters.map(\.exactBounds)
+        for line in body + dates + [header] { #expect(retained.contains { holds($0, line) }, "\(line) is retained") }
+        #expect(retained.contains { holds($0, folio) }, "the folio \(folio) is retained")
+        let box = try #require(result.contentBox)
+        #expect(box.minX <= folio.minX && box.minY <= folio.minY, "content box \(box)")
+    }
+
+    @Test("After marginal print, a blot beside the body's rows or above the dates stays out")
+    func onlyTypeAboveMarginalColumn() throws {
+        var page = BinaryBitmap(width: 2800, height: 4000, initialBlack: false)
+        _ = (0..<30).map { glyphs(&page, x: 1000, y: 1600 + 70 * $0, width: 1600) }
+        _ = stride(from: 0, to: 30, by: 4).map { glyphs(&page, x: 400, y: 1600 + 70 * $0, width: 80) }
+        _ = glyphs(&page, x: 1200, y: 1480, width: 1200)
+        // A solid blot where the folio stood (one piece filling its box: no folio), and a sliver 0.3 in tall.
+        let blot = Rect2I(x: 410, y: 1470, width: 160, height: 50)
+        let sliver = Rect2I(x: 600, y: 1350, width: 12, height: 180)
+        fill(&page, blot)
+        fill(&page, sliver)
+
+        let result = Self.strict.detect(in: page, dpi: 600)
+        let retained = result.retainedClusters.map(\.exactBounds)
+        #expect(!retained.contains { $0.intersection(blot) != nil })
+        #expect(!retained.contains { $0.intersection(sliver) != nil })
+    }
+
     // MARK: - Helpers
 
     /// Whether `inner` lies wholly inside `outer`.
