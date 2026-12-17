@@ -449,8 +449,12 @@ extension ScanTailorCLI {
             loss.reasons.append("no line of print was found on the page, but \(what): possibly printed, so it is drawn as found")
         }
         guard let box = plan.sourceContentBox, box.width > 0, box.height > 0 else {
+            // On a page the blank check found to hold nothing but specks and streaks, a piece shaped like a streak (at
+            // least three times longer than wide) is one too, also in the edge band the check does not look at
+            // (singer.1994 s5: a 0.04 x 0.23 in piece of a hairline at the slice's edge). Anything else is reported.
+            func streakShaped(_ r: Rect2I) -> Bool { max(r.width, r.height) >= 3 * min(r.width, r.height) }
             let ink = (plan.rejectedClusters ?? []).filter {
-                mayBePrint($0.reason, pageHasBox: false) && !(checkedBlank && $0.reason == .blankPage)
+                mayBePrint($0.reason, pageHasBox: false) && !(checkedBlank && ($0.reason == .blankPage || streakShaped($0.box)))
                     && !stamps.contains($0.box) && isPrintSized($0.box, core: c)
             }.map(\.box)
             if !ink.isEmpty && !loss.kinds.contains("blank") {

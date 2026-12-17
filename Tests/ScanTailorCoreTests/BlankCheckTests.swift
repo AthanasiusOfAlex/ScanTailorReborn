@@ -267,6 +267,25 @@ struct BlankCheckTests {
         #expect(manifest.prunedPages.first?.reason.contains("nothing but specks and streaks") == true)
     }
 
+    @Test("On a page drawn blank a streak-shaped piece at the slice's edge raises no line; a compact one does (review A1, singer.1994 s5)")
+    func edgeOfBlankPage() async throws {
+        let manifest = try await Self.pipeline()
+            .processGrayscalePages(Self.book(middle: Self.streakPage, last: BookScopeTests.paper()),
+                                   writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+            .manifest
+        #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil && manifest.pages[3].blankEvidence?.holdsOnlySpecksAndStreaks == true)
+        func lines(adding piece: Rect2I) -> [String] {
+            var m = manifest
+            m.pages[3].layoutPlan.rejectedClusters = (m.pages[3].layoutPlan.rejectedClusters ?? [])
+                + [ContentBoxDetector.RejectedCluster(box: piece, reason: .outerEdge)]
+            return ScanTailorCLI.reviewFindings(m).first { $0.page == 4 }?.reasons ?? []
+        }
+        // A piece of a hairline in the edge band the blank check does not look at (singer.1994 s5: 25 x 136 px at 600 DPI).
+        #expect(!lines(adding: Rect2I(x: 2, y: 300, width: 10, height: 45)).contains { $0.contains("drawn blank") })
+        // A compact piece there (a number at the edge) is reported.
+        #expect(lines(adding: Rect2I(x: 2, y: 300, width: 40, height: 30)).contains { $0.contains("drawn blank") })
+    }
+
     @Test("The paper outline of a spread photo that leaves out one page is not used to mask it (keenan.1993 scan 1)")
     func cameraOutlineGuard() {
         let keenan = CameraPaperMaskResult(maskedFraction: 0.491, paperLeft: 0.487, paperRight: 0.99)

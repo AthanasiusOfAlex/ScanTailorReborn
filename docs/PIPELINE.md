@@ -300,7 +300,7 @@ A page is flagged below 0.75 (`lowConfidenceThreshold`). `inspect --pages` names
 | Kind | Fires when |
 | :--- | :--- |
 | `desk` | The desk mask removed at least 55 % of the scan. |
-| `blank` | The page is laid out blank (no content box), but a rejected cluster of print size was found on it (`blankPage` clusters count here). |
+| `blank` | The page is laid out blank (no content box), but a rejected cluster of print size was found on it (`blankPage` clusters count here). On a page the blank check laid out blank (nothing but specks and streaks) neither its `blankPage` clusters nor a streak-shaped cluster (at least three times longer than wide, also in the 0.1 in edge band the check does not look at) count; a compact one does. A possibly printed page is reported as such and judged like any page. |
 | `outside` | A rejected cluster of print size lies outside the box and is not drawn. |
 | `trim` | The same, rejected as `widthTrim` (taken for a rim, a rule or line art; print joined to it may be lost). |
 | `erased` | A rejected cluster of print size inside the box is erased (its reason is erased inside the box) and no retained cluster covers it. A drawn cluster never counts; a speck or a lone glyph is kept also under the rectangle of an erased cluster. |
