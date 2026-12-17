@@ -241,6 +241,7 @@ Phases 4–7 took the pipeline from flatbed scans to smartphone photographs of b
 - **Fixed: an odd-sized end scan of a page in a desk or copier surround was taken for a cover** (review A2). The surround counted as the cover's dark area, so a title page copied alone in a black border was dropped by default. A dark area joined to the frame that borders a light page on all sides of the frame but one is now a surround and does not count. The five covers of the samples are found as before.
 - **Fixed: the page beside a kept cover that is half of a spread lost the perspective, desk and camera steps** (review A3). Only the cover half is now taken from the scan as it came; the scan is rectified, masked, cropped and split as without the cover.
 - **Fixed: a cover put back with `"keep": true` under the default mode was cut to fragments** (review A4). A cover that is kept for any reason is drawn whole.
+- **Fixed: the crop of a flat copy grew over real paper where the paper runs off the frame** (review A5): the 0.02 in growth applies only where a paper edge was traced.
 - Cached scans from earlier versions are not reused.
 - Skill: new section on smoothing, resolution and dither; `disableDescreen` and `binarizeDPI` added to the adjustments keys.
 

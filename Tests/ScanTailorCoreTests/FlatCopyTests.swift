@@ -167,6 +167,21 @@ struct FlatCopyTests {
         #expect(grown.pixels[300 * w + 200] == photo.pixels[300 * w + 200])
     }
 
+    @Test("The crop does not grow where the paper runs off the frame: print at the frame's edge stays (review A5)")
+    func noGrowthAtTheFrame() throws {
+        // The paper of surroundPhoto runs off the top of the frame; a running head stands 4 px below it.
+        var photo = Self.surroundPhoto()
+        let w = photo.width
+        var px = photo.pixels
+        Self.line(&px, width: w, x0: 300, x1: 1100, y: 4, glyph: 8, seed: 3)
+        photo = GrayscaleBuffer(width: w, height: photo.height, dpi: photo.dpi, pixels: px)
+        let outline = try #require(CameraGutterLocator.Outline(photo: photo))
+        let (grown, _) = try #require(CameraPaperMasker.mask(photo, outline: outline, edgeGrowthInches: 0.02))
+        var lost = 0
+        for y in 0..<12 { for x in 300..<1100 where photo.pixels[y * w + x] == 30 && grown.pixels[y * w + x] != 30 { lost += 1 } }
+        #expect(lost == 0, "\(lost) pixels of the head painted over")
+    }
+
     // MARK: - Pipeline
 
     /// Lines of text planted on a synthetic spread, in scan pixels.

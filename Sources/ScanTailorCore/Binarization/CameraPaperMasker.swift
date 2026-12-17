@@ -76,9 +76,11 @@ public enum CameraPaperMasker {
         }
         if edgeGrowthInches > 0 {
             let growth = (edgeGrowthInches * Double(page.dpi) / outline.scale).rounded(.up)
+            // Only at a traced edge: where the walk reached the frame (top 0, bottom h), the paper runs off it and
+            // there is no edge to grow past (review A5).
             for x in left...right {
-                top[x] += growth
-                bottom[x] -= growth
+                if top[x] > 0 { top[x] += growth }
+                if bottom[x] < Double(h) { bottom[x] -= growth }
             }
         }
         var masked = [UInt8](repeating: 0, count: w * h)
