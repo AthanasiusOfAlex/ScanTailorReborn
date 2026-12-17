@@ -178,6 +178,8 @@ struct CoverHandlingTests {
         let auto = try await Self.run(.auto, pages: pages)
         #expect(auto.pages.map(\.sourcePageIndex) == [1, 2, 3, 4, 5])
         #expect(auto.prunedPages.map(\.kind) == ["cover"])
+        #expect(auto.prunedPages.first?.reason.hasPrefix("cover: a first or last scan of another size, with a dark area (") == true,
+                "\(auto.prunedPages.first?.reason ?? "")")
         let sheets = try await Self.run(.sheets, pages: pages)
         #expect(sheets.pages.count == 6)
     }

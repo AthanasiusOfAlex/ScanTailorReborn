@@ -200,7 +200,7 @@ struct AdjustmentsTests {
         #expect(output.manifest.pages.count == 7)
         #expect(output.manifest.pages.map(\.sourcePageIndex) == [0, 1, 2, 3, 5, 6, 7])
         #expect(output.manifest.prunedPages.map(\.sourcePageIndex) == [4])
-        #expect(output.manifest.prunedPages.first?.reason.contains("Dropped") == true)
+        #expect(output.manifest.prunedPages.first?.reason.contains("dropped by the adjustments file") == true)
 
         let report = try #require(output.manifest.adjustments)
         #expect(report.applied.map(\.reference) == ["s5"])

@@ -42,8 +42,8 @@ public enum BookEnds {
             let ground = Int((groundRatio * 100).rounded())
             let dark = Int((darkFraction * 100).rounded())
             return notPaper
-                ? "Cover (not a paper page: its ground is at \(ground) % of the book's paper, \(dark) % of it dark)"
-                : "Cover (odd-sized \(half == .whole ? "" : "half of the ")end scan with a dark area: \(dark) % of it dark)"
+                ? "cover: a dark sheet, not a paper page (\(dark) % of it dark; its ground \(ground) % as light as the book's paper)"
+                : "cover: \(half == .whole ? "a" : "the outer half of a") first or last scan of another size, with a dark area (\(dark) % of it)"
         }
     }
 

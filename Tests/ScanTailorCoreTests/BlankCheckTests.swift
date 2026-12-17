@@ -297,6 +297,8 @@ struct BlankCheckTests {
         #expect(manifest.prunedPages.map(\.kind) == ["trailingBlank"])
         #expect(manifest.prunedPages.first?.possiblyPrinted == true)
         #expect(manifest.prunedPages.first?.reason.contains("possibly printed") == true)
+        #expect(manifest.prunedPages.first?.reason.hasPrefix("blank page after the last page with print (") == true)
+        #expect(manifest.prunedPages.first?.reason.contains("% ink; no line of print, and OCR read no word)") == true)
         let findings = ScanTailorCLI.reviewFindings(manifest)
         let leftOut = findings.filter { $0.page == 0 }
         #expect(leftOut.map(\.scan) == ["s7"])
@@ -389,7 +391,7 @@ struct BlankCheckTests {
                                    writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: FailingOCR())
             .manifest
         let reason = try #require(manifest.prunedPages.first?.reason)
-        #expect(!reason.contains("0 OCR words"), "\(reason)")
+        #expect(!reason.contains("OCR read no word"), "\(reason)")
         #expect(reason.contains("OCR failed"), "\(reason)")
     }
 

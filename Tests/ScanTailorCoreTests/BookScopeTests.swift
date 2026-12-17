@@ -335,10 +335,11 @@ struct BookScopeTests {
         // Announced where a person reads (review A6): the run's summary, `inspect` and `inspect --pages`.
         let leftOut = try #require(ScanTailorCLI.formatPagesLeftOut(manifest))
         #expect(leftOut.hasPrefix("Pages left out: 2"))
-        #expect(leftOut.contains("  - s1: Cover (not a paper page") && leftOut.contains("  - s8: Cover"))
+        #expect(leftOut.contains("  - s1: cover: a dark sheet, not a paper page (") && leftOut.contains("  - s8: cover: "))
+        #expect(leftOut.hasPrefix("Pages left out: 2 (s1 is scan 1 of the source PDF, s1L and s1R its left and right halves)"))
         #expect(leftOut.contains("--scope cover-to-cover") && leftOut.contains(#""s1": { "keep": true }"#))
         #expect(ScanTailorCLI.formatPageTable(manifest).contains("Pages left out: 2"))
-        #expect(ScanTailorCLI.formatManifestSummary(manifest).contains("  - s8: Cover"))
+        #expect(ScanTailorCLI.formatManifestSummary(manifest).contains("  - s8: cover: "))
     }
 
     @Test("sheets and keep leave the covers in the book")

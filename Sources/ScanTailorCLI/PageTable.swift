@@ -188,7 +188,7 @@ extension ScanTailorCLI {
     /// page was left out). Printed at the end of a run and by `inspect`: whatever is not kept is announced.
     public static func formatPagesLeftOut(_ manifest: BookProcessingManifest) -> String? {
         guard !manifest.prunedPages.isEmpty else { return nil }
-        var lines = ["Pages left out: \(manifest.prunedPages.count)"]
+        var lines = ["Pages left out: \(manifest.prunedPages.count) (s1 is scan 1 of the source PDF, s1L and s1R its left and right halves)"]
         for pruned in manifest.prunedPages {
             let number = manifest.sourceScanNumbers.indices.contains(pruned.sourcePageIndex)
                 ? manifest.sourceScanNumbers[pruned.sourcePageIndex] : pruned.sourcePageIndex + 1
