@@ -1533,3 +1533,31 @@ more than the snap). **Not built, by the arbiter's condition:** the gated column
 build, rings 1 to 3 as `fix-s6b` with `/private/tmp/.../scratchpad/rings.sh` (its text is in the ledger's
 session), reviewers on the pages that differ from `fix-s6a`, a review of `2a960c1..HEAD`, the closure table,
 RESUME.md.
+
+**At 20:45.** Merged: the ten review-fix commits of `impl-reviewfix` up to `b52ed30` (A1 a low-ink page with
+print is not erased silently; A2 a surround is not a cover; A3 the half-spread cover; A4 a cover kept by an edit
+is drawn whole; A5 no crop growth at an outline edge on the frame; A6 every page left out is listed on stdout
+and by `inspect`; the command line's scope wins over the book section; B1, B5, B6). **`fix-s6b`** (rings 1 to 3
+on `b52ed30`, 20:04 to 20:26, then the variants): ring 1 ok; rings 2 and 3 CHECK for the same four ink-share
+pages as `fix-s6a` (explained by the reviewers: pages paired by number, erased non-print); loss checks entry by
+entry as `fix-s6a`; nothing worse than the baseline; `check-detection.py` 118 of 123; `check-placement.py` 51
+of 52; the controls with no layout change and no new line (`adhoc/s6/flags-s6a-to-s6b.txt`). Reviewers r6 and r7
+on the pages that differ from `fix-s6a` (100 pages): 3 better (gury.1866 p13 header at 0.26 in; vasquez.1631
+p1, p15), 97 same, none worse; vasquez.1614 p6, p9 pixel-identical to `fix-s5d`.
+**The second independent review** (`adhoc/s6/review-b/REVIEW.md`, on `2a960c1..b52ed30`): F1 a small folio on a
+kept low-ink page is still laid out blank without a warning, F2 the loss guard ignores any cluster 3:1 or
+longer, F3 the cover half of a rectified spread is cut at the middle of the raw scan, F4 CHANGELOG entries
+misplaced or missing; three document mismatches; eight plausible. **Running at 20:45:** `impl-reviewfix2`
+(worktree at `b52ed30`, run `dev-s6-reviewfix2`; also the plain wording of the list of pages left out). Its
+changes should touch warning lines only; it compares its runs with `fix-s6b`. **Then:** cherry-pick,
+`scripts/test.sh fast`, release build, a ring only if a layout changes, the closure table, RESUME.md.
+**Open, for the closure table** (from the reviewers): pellegrino.1988 p4 "xii", "14." (listed); torrell.2015
+p9 the "e" of "de" (line-art step), p12 six line ends and "que" (cut by the camera paper mask), scan 1 stretched
+14 % by text-block scaling, p2 fore-edge strip, p11 0.87 in from the left; keenan.1993 p1 masthead cut at the
+left (listed); simpson.1968 p14 cut at both sides (old; warned only for the head); vasquez.1631 p15 an edge
+stroke still sets the box top, p5, p15 two side notes clipped (old), text-block widths 5.17 to 6.39 in (the
+gated column rule was not built: p9 would get worse); vasquez.1614 no headers detected; covers in cover to
+cover (anscombe.1963 cloth as noise, pilsner.2006 3.50 x 5.61 in on an 8.50 x 10.44 page, singer.1994 blotched);
+donagan.1977 s16 date stamps lost and singer.1994 s2 "(continued on back flap)" lost (old; not or barely
+warned); false alarms in "Pages to check" (pellegrino.1988 nine pages and p12, vasquez.1631 p8, p11, p13
+`shiftTooLarge`, miranda.2014.01 p4, long.2015 p29).
