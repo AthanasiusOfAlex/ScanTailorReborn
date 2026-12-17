@@ -351,7 +351,7 @@ extension BookPipelineCoordinator {
         geometry.descreen = loaded.descreen
         // 0b'. Paper in a dark surround (a camera photo or a flat copy): crop to the paper outline, traced on the
         //      photo before masking painted the desk over. Evenly lit paper with a straight-edged candidate is a
-        //      flat copy, not a camera photo (no strict margins, no text-block scaling).
+        //      flat copy, not a camera photo; its crop reaches 0.02 in past the top and bottom paper edges.
         let cameraOutline = geometry.hasDarkSurround
             ? clock.measure("pass1.cameraOutline") { CameraGutterLocator.Outline(photo: rectified) }
             : nil
@@ -361,8 +361,10 @@ extension BookPipelineCoordinator {
                 illuminationSpread: geometry.illuminationSpread, quadConfidence: geometry.detection?.confidence
             )
         }
-        if let cameraOutline, let (cropped, result) = clock.measure("pass1.cameraOutline", { CameraPaperMasker.mask(rawScan, outline: cameraOutline) }),
-           !Self.paperOutlineMissesAPage(result, scanWidth: rawScan.width, scanHeight: rawScan.height) {
+        let edgeGrowth = geometry.isFlatCopy ? 0.02 : 0
+        if let cameraOutline, let (cropped, result) = clock.measure("pass1.cameraOutline", {
+            CameraPaperMasker.mask(rawScan, outline: cameraOutline, edgeGrowthInches: edgeGrowth)
+        }), !Self.paperOutlineMissesAPage(result, scanWidth: rawScan.width, scanHeight: rawScan.height) {
             rawScan = cropped
             geometry.cameraPaperMask = result
         }

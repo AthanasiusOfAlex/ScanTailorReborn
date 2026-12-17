@@ -28,9 +28,14 @@ public struct CameraPaperMaskResult: Sendable, Equatable, Codable {
 public enum CameraPaperMasker {
     /// Masks `page` (same size as the photo `outline` was traced on), or returns `nil` when the outline is not
     /// trustworthy or leaves nothing to mask.
+    ///
+    /// - Parameter edgeGrowthInches: How far to paint past the traced top and bottom paper edges (never the left
+    ///   and right ones). A flat copy uses 0.02 in, so the thin sliver of the paper's own edge that the trace
+    ///   leaves goes; at the sides a growth cuts into the paper and leaves a seam.
     public static func mask(
         _ page: borrowing GrayscaleBuffer,
-        outline: CameraGutterLocator.Outline
+        outline: CameraGutterLocator.Outline,
+        edgeGrowthInches: Double = 0
     ) -> (page: GrayscaleBuffer, result: CameraPaperMaskResult)? {
         let w = outline.width
         let h = outline.height
@@ -68,6 +73,13 @@ public enum CameraPaperMasker {
             let medianBottom = CameraGutterLocator.median(Array(outline.bottom[lo...hi]))
             top[x] = outline.top[x] > medianTop + tolerance ? medianTop : outline.top[x]
             bottom[x] = (outline.bottom[x] < medianBottom - tolerance ? medianBottom : outline.bottom[x]) + 1
+        }
+        if edgeGrowthInches > 0 {
+            let growth = (edgeGrowthInches * Double(page.dpi) / outline.scale).rounded(.up)
+            for x in left...right {
+                top[x] += growth
+                bottom[x] -= growth
+            }
         }
         var masked = [UInt8](repeating: 0, count: w * h)
         var maskedCount = 0

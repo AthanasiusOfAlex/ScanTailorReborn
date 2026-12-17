@@ -133,6 +133,40 @@ struct FlatCopyTests {
         #expect(decoded.looksLikeCameraPhoto)
     }
 
+    // MARK: - The crop
+
+    @Test("The crop of a flat copy grows past the top and bottom paper edges only: the sliver of the paper's foot goes")
+    func cropGrowsAtTopAndBottom() throws {
+        // The paper's foot: a 2 px dark line (the edge of the sheet) on a bright lip just above the black surround.
+        var photo = Self.surroundPhoto()
+        let w = photo.width
+        for x in 180..<w {
+            for y in 628..<630 { photo.pixels[y * w + x] = 90 }
+            for y in 630..<640 { photo.pixels[y * w + x] = 200 }
+        }
+        let outline = try #require(CameraGutterLocator.Outline(photo: photo))
+        let (plain, _) = try #require(CameraPaperMasker.mask(photo, outline: outline))
+        let (grown, result) = try #require(CameraPaperMasker.mask(photo, outline: outline, edgeGrowthInches: 0.02))
+        func darkest(_ page: GrayscaleBuffer, rows: Range<Int>) -> Int {
+            var lowest = 255
+            for y in rows { for x in 300..<1100 { lowest = min(lowest, Int(page.pixels[y * w + x])) } }
+            return lowest
+        }
+        #expect(darkest(plain, rows: 620..<640) < 150, "without the growth the sliver stays")
+        #expect(darkest(grown, rows: 620..<640) >= 150, "with it the sliver goes")
+
+        // The left edge is not grown: between the head and foot bands every pixel the plain crop leaves alone is
+        // left alone by the grown one too, and the paper next to the surround is untouched.
+        #expect(abs(result.paperLeft * Double(w) - 180) <= 12)
+        for y in 40..<600 {
+            for x in 0..<w where plain.pixels[y * w + x] == photo.pixels[y * w + x] && grown.pixels[y * w + x] != photo.pixels[y * w + x] {
+                Issue.record("pixel (\(x), \(y)) painted by the grown crop only: \(grown.pixels[y * w + x]) against \(plain.pixels[y * w + x]), photo \(photo.pixels[y * w + x])")
+                return
+            }
+        }
+        #expect(grown.pixels[300 * w + 200] == photo.pixels[300 * w + 200])
+    }
+
     // MARK: - Pipeline
 
     /// Lines of text planted on a synthetic spread, in scan pixels.
