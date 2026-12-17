@@ -88,6 +88,11 @@ public struct ScanTailorCLI {
         public var coverHandling: CoverHandling = .auto
         /// Which pages make the book (`--scope`): `cover-to-cover` sets the two options above unless they are given.
         public var scope: BookScope = .substantive
+        /// Whether `--scope`, `--no-auto-prune` and `--cover-handling` were given (``loadAdjustments(into:arguments:)``
+        /// lets the command line's scope win over the adjustments file and the manifest).
+        var explicitScope = false
+        var explicitPrune = false
+        var explicitCoverHandling = false
         public var margins: PublicationMargins = .publicationDefault
         public var pageSize: PhysicalSizeSpec? = nil
         public var contentBoxSize: PhysicalSizeSpec? = nil
@@ -187,6 +192,7 @@ public struct ScanTailorCLI {
         // Given explicitly: these win over what the scope implies, whatever their order.
         var explicitPrune = false
         var explicitCoverHandling = false
+        var explicitScope = false
         var margins: PublicationMargins = .publicationDefault
         var pageSize: PhysicalSizeSpec? = nil
         var contentBoxSize: PhysicalSizeSpec? = nil
@@ -505,6 +511,7 @@ public struct ScanTailorCLI {
                     throw .invalidChoice(flag: arg, value: args[i + 1], choices: BookScope.allCases.map(\.rawValue))
                 }
                 scope = value
+                explicitScope = true
                 i += 2
             case "--no-ocr":
                 enableOCR = false
@@ -559,6 +566,9 @@ public struct ScanTailorCLI {
         opts.autoPruneBlankPages = autoPruneBlankPages
         opts.coverHandling = coverHandling
         opts.scope = scope
+        opts.explicitScope = explicitScope
+        opts.explicitPrune = explicitPrune
+        opts.explicitCoverHandling = explicitCoverHandling
         opts.margins = margins
         opts.pageSize = pageSize
         opts.contentBoxSize = contentBoxSize
@@ -938,6 +948,22 @@ public struct ScanTailorCLI {
            root["processingDPI"] != nil, root["pages"] is [Any] {
             var updated = options
             updated.priorManifestPath = path
+            // The manifest's scope, cover mode and pruning reproduce its pages, unless the command line names them
+            // (review B5); a scope on the command line sets both of the others it does not name.
+            if !options.explicitScope {
+                if let text = root["scope"] as? String, let scope = BookScope(rawValue: text) { updated.scope = scope }
+                if !options.explicitCoverHandling, let text = root["coverHandling"] as? String,
+                   let mode = CoverHandling(rawValue: text) {
+                    updated.coverHandling = mode
+                } else if !options.explicitCoverHandling, updated.scope == .coverToCover {
+                    updated.coverHandling = .keep
+                }
+                if !options.explicitPrune, let prune = root["autoPruneBlankPages"] as? Bool {
+                    updated.autoPruneBlankPages = prune
+                } else if !options.explicitPrune, updated.scope == .coverToCover {
+                    updated.autoPruneBlankPages = false
+                }
+            }
             return updated
         }
         let adjustments: PageAdjustments
@@ -948,6 +974,12 @@ public struct ScanTailorCLI {
         }
         // File options come first so that anything on the command line overrides them.
         var updated = try parseProcessOptions(adjustments.bookArguments + arguments)
+        // A scope on the command line wins over the file's scope, cover mode and pruning: it sets what it implies
+        // for the two it does not name, as it would without the file.
+        if options.explicitScope {
+            if !options.explicitPrune { updated.autoPruneBlankPages = options.autoPruneBlankPages }
+            if !options.explicitCoverHandling { updated.coverHandling = options.coverHandling }
+        }
         updated.adjustments = adjustments
         return updated
     }

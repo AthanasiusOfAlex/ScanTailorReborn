@@ -169,7 +169,7 @@ scantailor-reborn-cli --help
 
 | Option | Meaning |
 | :--- | :--- |
-| `--apply-manifest <file>` | Apply an [adjustments file](#adjustments-file). Flags on the command line win over its `book` section. A complete manifest from an earlier run is also accepted. |
+| `--apply-manifest <file>` | Apply an [adjustments file](#adjustments-file). Flags on the command line win over its `book` section; a `--scope` on the command line also sets cover handling and pruning, unless the command line names them. A complete manifest from an earlier run is also accepted; its scope, cover handling and pruning are used unless the command line names them. |
 
 ### `inspect`
 

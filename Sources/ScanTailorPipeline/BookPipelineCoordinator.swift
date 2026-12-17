@@ -401,6 +401,11 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// Which pages make the book (`substantive` or `cover-to-cover`, `--scope`; `nil` for manifests written before
     /// the option existed, and for runs that did not record it).
     public var scope: String?
+    /// The cover mode the run used (`keep`, `sheets`, `auto`; `nil` for manifests written before it was recorded).
+    /// With `scope` and `autoPruneBlankPages`, `--apply-manifest` takes it from the manifest (review B5).
+    public var coverHandling: String?
+    /// Whether the run left out blank pages at the ends (`nil` for manifests written before it was recorded).
+    public var autoPruneBlankPages: Bool?
 
     /// Scan number of the scan a page came from.
     public func scanNumber(of record: PageProcessingRecord) -> Int {
@@ -497,6 +502,8 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case binarizeDPI
         case run
         case scope
+        case coverHandling
+        case autoPruneBlankPages
     }
 
     public init(from decoder: Decoder) throws {
@@ -531,6 +538,8 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.smoothing = try container.decodeIfPresent(String.self, forKey: .smoothing)
         self.binarizeDPI = try container.decodeIfPresent(Int.self, forKey: .binarizeDPI)
         self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
+        self.coverHandling = try container.decodeIfPresent(String.self, forKey: .coverHandling)
+        self.autoPruneBlankPages = try container.decodeIfPresent(Bool.self, forKey: .autoPruneBlankPages)
     }
 }
 
@@ -2506,6 +2515,8 @@ public struct BookPipelineCoordinator: Sendable {
             sourceScanNumbers: scanNumbers
         )
         manifest.scope = configuration.scope?.rawValue
+        manifest.coverHandling = configuration.coverHandling.rawValue
+        manifest.autoPruneBlankPages = configuration.autoPruneBlankPages
         manifest.marginaliaModel = marginaliaModel
         manifest.versoSourceFrame = bookLayout.versoSourceFrame
         manifest.rectoSourceFrame = bookLayout.rectoSourceFrame

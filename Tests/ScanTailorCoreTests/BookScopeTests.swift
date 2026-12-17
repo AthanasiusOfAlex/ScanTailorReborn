@@ -82,6 +82,47 @@ struct BookScopeTests {
         let args2 = args + ["--cover-handling", "auto"]
         let overridden = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args2), arguments: args2)
         #expect(overridden.coverHandling == .auto && !overridden.autoPruneBlankPages)
+        // The reverse: the file names a cover mode and pruning, the command line a scope, which wins over both.
+        try Data(#"{"version":1,"book":{"cover-handling":"sheets","no-auto-prune":true}}"#.utf8).write(to: url)
+        let args3 = args + ["--scope", "cover-to-cover"]
+        let scoped = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args3), arguments: args3)
+        #expect(scoped.scope == .coverToCover && scoped.coverHandling == .keep && !scoped.autoPruneBlankPages)
+        let args4 = args + ["--scope", "substantive"]
+        let narrow = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args4), arguments: args4)
+        #expect(narrow.coverHandling == .auto && narrow.autoPruneBlankPages)
+        let fileOnly = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args), arguments: args)
+        #expect(fileOnly.coverHandling == .sheets && !fileOnly.autoPruneBlankPages)
+    }
+
+    @Test("A complete manifest given to --apply-manifest reproduces its scope, cover mode and pruning (review B5)")
+    func manifestReproducesScope() throws {
+        var manifest = BookProcessingManifest(
+            processingDPI: 600, outputDPI: 300, canonicalCanvasSizeAtProcessingDPI: Size2I(width: 10, height: 10),
+            versoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1), rectoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1),
+            sourcePageSplits: [], pages: []
+        )
+        manifest.scope = "cover-to-cover"
+        manifest.coverHandling = "sheets"
+        manifest.autoPruneBlankPages = false
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("prior-\(UUID().uuidString).json")
+        try JSONEncoder().encode(manifest).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let args = ["book.pdf", "-o", "out.pdf", "--apply-manifest", url.path]
+        let reproduced = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args), arguments: args)
+        #expect(reproduced.priorManifestPath == url.path)
+        #expect(reproduced.scope == .coverToCover && reproduced.coverHandling == .sheets && !reproduced.autoPruneBlankPages)
+        let args2 = args + ["--scope", "substantive"]
+        let overridden = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args2), arguments: args2)
+        #expect(overridden.scope == .substantive && overridden.coverHandling == .auto && overridden.autoPruneBlankPages)
+        let args3 = args + ["--cover-handling", "auto"]
+        let partly = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args3), arguments: args3)
+        #expect(partly.scope == .coverToCover && partly.coverHandling == .auto && !partly.autoPruneBlankPages)
+        // A manifest written before the fields were recorded changes nothing.
+        var dict = try #require(try JSONSerialization.jsonObject(with: try Data(contentsOf: url)) as? [String: Any])
+        for key in ["scope", "coverHandling", "autoPruneBlankPages"] { dict.removeValue(forKey: key) }
+        try JSONSerialization.data(withJSONObject: dict).write(to: url)
+        let legacy = try ScanTailorCLI.loadAdjustments(into: try ScanTailorCLI.parseProcessOptions(args), arguments: args)
+        #expect(legacy.scope == .substantive && legacy.coverHandling == .auto && legacy.autoPruneBlankPages)
     }
 
     @Test("The manifest records the scope; older manifests decode without it")
