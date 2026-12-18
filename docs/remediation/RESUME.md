@@ -28,9 +28,9 @@ twelve sessions. **Sessions 0 to 6 are done.** The plan, the rulings, the rules 
   session, the false alarms in "Pages to check" and the new messages the skill must teach; for session 9, how
   covers are drawn, the junk let in by the desk-mask fix, vasquez.1631's column rule and edge stroke; for
   session 10, torrell.2015 p9, p12 and scan 1, keenan.1993 p1, simpson.1968 p14.
-- **Left over on disk, removable on the user's word** (the handoff's header lists them): nine worktrees under
-  `.claude/worktrees/`, the dev runs `<lib>/runs/dev-s5*`, `dev-caj*`, `dev-s6-*`, and the rings `fix-s6a`,
-  `fix-s6b`. The disk had 12 GB free at the end of session 6: ask the user before the retest fills it.
+- **The disk was cleared on 2026-12-18** on the user's word (worktrees, dev runs, `fix-s6a`, `fix-s6b`): 16 GB
+  were free afterwards. `fix-s6c`, `fix-s5d` and `<lib>/runs/v110` are kept. Ask the user before the retest
+  fills the disk.
 
 ## What to do
 

@@ -15,12 +15,13 @@ the user** (finding 3.3 has the commands). Release v1.1.2 (sessions 4 and 5) was
 **Branch:** session 6 ran on `fix/v110-findings`, cut from `main` at `1d1fb12`; it was merged into `main`
 (fast-forward) with the release and deleted here (it was never pushed). `main` holds everything. A session cuts
 the branch again from `main`.
-**Left over on disk, removable on the user's word:** the worktrees under `.claude/worktrees/`
-(`agent-aadf0aaafd4c2102e` with the branch `feature/jbig2`, `agent-a5fde054fe6fccf9b`, and the seven of session 6:
-`agent-ac819d63e276bdab5`, `agent-acf3e2112d2226acc`, `agent-a49a7db1eb9bf31a5`, `agent-a12f8d168254420c7`,
-`agent-ab8b1bc2a47289fd5`, `agent-ac0dca32bc758b4ed`, `agent-afa0566a69db39a16`; every commit of theirs is on
-`main`), and the dev runs `<lib>/runs/dev-s5c`, `dev-s5d`, `dev-s5e`, `dev-caj`, `dev-caj2`,
-`dev-s6-*` (ten), and the intermediate rings `fix-s6a`, `fix-s6b` once `fix-s6c` is the reference.
+**Cleared on 2026-12-18, on the user's word:** the nine worktrees under `.claude/worktrees/`, the dev runs
+`<lib>/runs/dev-s5c`, `dev-s5d`, `dev-s5e`, `dev-caj`, `dev-caj2`, the ten `dev-s6-*`, and the rings `fix-s6a`,
+`fix-s6b` (about 16 GB). Kept: `fix-s6c`, every earlier `fix-s*` run, `dev-audit`, `<lib>/runs/v110`, and all
+reports under `<lib>/runs/fix/`. Four local branches stay because their commits are on `main` only in another
+form (squashed, or cherry-picked with a conflict resolved): `feature/jbig2`, `worktree-agent-aadf0aaafd4c2102e`,
+`worktree-agent-a5fde054fe6fccf9b`, `worktree-agent-a49a7db1eb9bf31a5`. The session log names dev runs and
+worktrees that no longer exist; the reports written from them are kept.
 **The report being remedied:** [../testing/FINDINGS.md](../testing/FINDINGS.md), frozen. The campaign's own handoff
 and resume prompt are in git at commit `027c776` (`docs/testing/HANDOFF.md`, `docs/testing/RESUME.md`); this file
 replaces them. There is one handoff and one resume prompt, here.
@@ -516,7 +517,7 @@ stays and is listed), or left (with the reason).
 - **Memory:** simpson.1968 peaks at 15.7 GB and is never run beside another run; torrell.2015 9.5 GB.
 - **Cache:** use `--cache-dir` inside `<lib>/runs/<run-id>/` or `--no-cache`, not the default cache, so that a fix
   is not hidden by an old cleaned page.
-- **Disk:** 12 GB free on 2026-12-17 at the end of session 6 (a ring's run folder is about 1.6 GB; see the header for what can go); 61 GB free on 2026-12-14; `<lib>/runs/v110` is 8.4 GB. Diagnostic overlays are 600 DPI PNGs: write
+- **Disk:** 16 GB free on 2026-12-18 after the clearing, more once the local Time Machine snapshots expire (a ring's run folder is about 1.6 GB); 61 GB free on 2026-12-14; `<lib>/runs/v110` is 8.4 GB. Diagnostic overlays are 600 DPI PNGs: write
   them for the pages that are looked at, not for whole rings.
 - **Python:** the audit tools need numpy, PIL and scipy: `/opt/homebrew/bin/python3.14` (`clip-audit.py`,
   `probe-truth.py`, `make-probes.py`, `textlayer-fit.py`, `audit-sheet.py`). The system `python3` is enough for
