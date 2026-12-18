@@ -17,8 +17,12 @@ the user** (finding 3.3 has the commands). Release v1.1.2 (sessions 4 and 5) was
 the branch again from `main`.
 **Cleared on 2026-12-18, on the user's word:** the nine worktrees under `.claude/worktrees/`, the dev runs
 `<lib>/runs/dev-s5c`, `dev-s5d`, `dev-s5e`, `dev-caj`, `dev-caj2`, the ten `dev-s6-*`, and the rings `fix-s6a`,
-`fix-s6b` (about 16 GB). Kept: `fix-s6c`, every earlier `fix-s*` run, `dev-audit`, `<lib>/runs/v110`, and all
-reports under `<lib>/runs/fix/`. Four local branches stay because their commits are on `main` only in another
+`fix-s6b` (about 16 GB). A second clearing the same day, on the user's word: the superseded runs `fix-s1`,
+`fix-s1b`, `fix-s2`, `fix-s2-r9`, `fix-s3`, `fix-s3b`, `fix-s3-dev`, `fix-s4`, `fix-s4b`, `fix-s4c`, `fix-s4-dev`,
+`fix-s5`, `fix-s5b`, `fix-s5c`, `fix-s5-dev`, `jbig2-accept`, `jbig2-dev`, and the `cache/` folders of `fix-s6c`
+and `dev-audit` (about 23 GB; the library is now 14 GB). Their numbers live on in the session log only. Kept:
+`fix-s6c`, `fix-s5d` with its cache (`check-detection.py` reads its cached slices as `ref`), `dev-audit` (the
+probe baseline of `ring.sh`), `<lib>/runs/v110`, and all reports under `<lib>/runs/fix/`. Four local branches stay because their commits are on `main` only in another
 form (squashed, or cherry-picked with a conflict resolved): `feature/jbig2`, `worktree-agent-aadf0aaafd4c2102e`,
 `worktree-agent-a5fde054fe6fccf9b`, `worktree-agent-a49a7db1eb9bf31a5`. The session log names dev runs and
 worktrees that no longer exist; the reports written from them are kept.

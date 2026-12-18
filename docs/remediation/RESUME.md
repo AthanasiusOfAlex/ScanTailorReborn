@@ -29,8 +29,10 @@ twelve sessions. **Sessions 0 to 6 are done.** The plan, the rulings, the rules 
   covers are drawn, the junk let in by the desk-mask fix, vasquez.1631's column rule and edge stroke; for
   session 10, torrell.2015 p9, p12 and scan 1, keenan.1993 p1, simpson.1968 p14.
 - **The disk was cleared on 2026-12-18** on the user's word (worktrees, dev runs, `fix-s6a`, `fix-s6b`): 16 GB
-  were free afterwards. `fix-s6c`, `fix-s5d` and `<lib>/runs/v110` are kept. Ask the user before the retest
-  fills the disk.
+  were free afterwards. A second clearing the same day removed every superseded `fix-s1`…`fix-s5c` run, the
+  `-dev` and `jbig2-*` runs, and the caches of `fix-s6c` and `dev-audit`: the library is 14 GB, the disk had
+  90 GB free. Only `fix-s6c`, `fix-s5d` (cache kept: the `ref` of `check-detection.py`), `dev-audit`,
+  `<lib>/runs/v110` and `<lib>/runs/fix/` remain. Ask the user before the retest fills the disk.
 
 ## What to do
 
