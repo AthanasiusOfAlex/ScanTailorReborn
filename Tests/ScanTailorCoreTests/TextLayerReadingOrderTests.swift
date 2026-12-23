@@ -59,21 +59,48 @@ struct TextLayerReadingOrderTests {
             let x = [60.0, 305, 200][row % 3], reach = 40 + 4 * Double(row)
             return observation(x, 400 - reach, x + 230, 400 + reach, "words of a nested box")
         }
-        // A heading after every eight rows: one gutter below the other, more of them than a page can hold.
+        // A heading after every four rows: one gutter below the other, more of them than parts may lie within parts.
         var bands: [RecognizedTextObservation] = []
-        for band in 0..<150 {
-            let top = 100 * Double(band)
-            for row in 0..<8 {
+        for band in 0..<108 {
+            let top = 60 * Double(band) + (band > 0 ? 48 : 0)
+            for row in 0..<(band > 0 ? 4 : 8) {
                 let y = top + 12 * Double(row)
                 bands.append(observation(60, y, 290, y + 10, "left words"))
                 bands.append(observation(305, y, 535, y + 10, "right words"))
             }
-            bands.append(observation(100, top + 96, 500, top + 99, "a heading over both columns"))
+            let foot = top + (band > 0 ? 48 : 96)
+            bands.append(observation(190, foot, 410, foot + 9, "a heading over both columns"))
         }
         for page in [nested, bands] {
             let order = TextLayerReadingOrder.permutation(of: page, pageWidth: 600, pageHeight: 15_000)
             #expect(order.sorted() == Array(page.indices))
         }
+    }
+
+    /// Found by review: 1,000 scattered boxes took 8 s, in the loop that writes the book. Now 0.6 s; more than that many
+    /// boxes keep the engine's order (the fullest page of the samples holds 242).
+    @Test("A page full of scattered boxes does not hold up the book", arguments: [1000, 2000])
+    func scatteredBoxes(count: Int) {
+        var state: UInt64 = 7
+        func random(_ range: ClosedRange<Double>) -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return range.lowerBound + (range.upperBound - range.lowerBound) * Double(state >> 33) / Double(1 << 31)
+        }
+        let page = (0..<count).map { _ -> RecognizedTextObservation in
+            let x = random(20...500), y = random(20...780)
+            return observation(x, y, x + random(10...80), y + 8, "word word")
+        }
+        #if DEBUG
+        let limit = Duration.seconds(120)
+        #else
+        let limit = Duration.seconds(5)
+        #endif
+        var order: [Int] = []
+        let time = ContinuousClock().measure {
+            order = TextLayerReadingOrder.permutation(of: page, pageWidth: 600, pageHeight: 800)
+        }
+        #expect(order.sorted() == Array(page.indices))
+        #expect(time < limit, "\(count) boxes took \(time)")
     }
 
     private func observation(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, _ text: String) -> RecognizedTextObservation {

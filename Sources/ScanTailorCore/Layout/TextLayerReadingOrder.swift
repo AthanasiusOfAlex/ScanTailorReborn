@@ -87,8 +87,11 @@ public enum TextLayerReadingOrder {
         /// A box across the gutter takes the boxes on its row along, unless it is taller than this: an ornament or a
         /// picture stands beside many lines, and they belong to the columns.
         static let tallestCrossingLine = 3.0
-        /// Parts within parts; the deepest stored page needs far fewer.
+        /// Parts within parts. The deepest stored page reaches 2.
         static let deepestPart = 64
+        /// A page with more boxes keeps the engine's order: the search takes about 21 times the square of their number.
+        /// The fullest of the 738 stored pages holds 242.
+        static let mostBoxes = 1000
     }
 
     // MARK: - Entry points
@@ -118,7 +121,7 @@ public enum TextLayerReadingOrder {
         }
         let isMeasurable = boxes.allSatisfy { $0.x0.isFinite && $0.x1.isFinite && $0.y0.isFinite && $0.y1.isFinite }
         let flat = boxes.filter { !$0.isUpright }
-        guard isMeasurable, flat.count >= 4 else { return Array(observations.indices) }
+        guard isMeasurable, flat.count >= 4, boxes.count <= Parameter.mostBoxes else { return Array(observations.indices) }
         let lineHeight = percentile(flat.map(\.height), 0.5)
         guard lineHeight > 0 else { return Array(observations.indices) }
 
@@ -232,8 +235,11 @@ public enum TextLayerReadingOrder {
 
     /// The value at the nearest rank; `values` must not be empty.
     static func percentile(_ values: [Double], _ share: Double) -> Double {
-        let sorted = values.sorted()
-        return sorted[min(sorted.count - 1, max(0, Int(share * Double(sorted.count - 1) + 0.5)))]
+        values.sorted()[rank(share, of: values.count)]
+    }
+
+    private static func rank(_ share: Double, of count: Int) -> Int {
+        min(count - 1, max(0, Int(share * Double(count - 1) + 0.5)))
     }
 
     /// The boxes as rows from top to bottom. A row keeps the height of its first box.
@@ -292,13 +298,102 @@ public enum TextLayerReadingOrder {
         let isOfFigures: Bool
     }
 
-    /// A box seen from a possible gutter (sheared by its slope): side -1 left, 1 right, 0 across.
-    private struct Placed {
-        let box: Box
-        let left: Double
-        let right: Double
-        let side: Int
-        let isClean: Bool
+    /// The boxes of a part of the page, from top to bottom, sheared by the slope of the gutters that are tried, and where
+    /// each stands to the gutter in hand. One value serves all gutters of a slope: a page has as many possible gutters as
+    /// boxes, and each looks at every box.
+    private struct Sheared {
+        let boxes: [Box]
+        let left: [Double]
+        let right: [Double]
+        /// Positions in `boxes` by `left` and by `right`.
+        let byLeft: [Int]
+        let byRight: [Int]
+        /// -1 left of the gutter, 1 right of it, 0 across.
+        var side: [Int8]
+        /// Whether the box is on its side without hanging over.
+        var isClean: [Bool]
+        var isMerged: [Bool]
+        var leftCount = 0
+        var rightCount = 0
+
+        init(_ boxes: [Box], slope: Double, middleY: Double) {
+            self.boxes = boxes
+            left = boxes.map { $0.x0 - slope * ($0.centerY - middleY) }
+            right = boxes.map { $0.x1 - slope * ($0.centerY - middleY) }
+            byLeft = boxes.indices.sorted { [left] in left[$0] < left[$1] }
+            byRight = boxes.indices.sorted { [right] in right[$0] < right[$1] }
+            side = Array(repeating: 0, count: boxes.count)
+            isClean = Array(repeating: false, count: boxes.count)
+            isMerged = isClean
+        }
+
+        /// The percentile of `left` over the boxes on one side.
+        func leftEdge(ofSide wanted: Int8, _ share: Double) -> Double {
+            nth(rank(share, of: wanted < 0 ? leftCount : rightCount), of: byLeft, side: wanted).map { left[$0] } ?? 0
+        }
+
+        /// The percentile of `right` over the boxes right of the gutter.
+        func rightEdge(_ share: Double) -> Double {
+            nth(rank(share, of: rightCount), of: byRight, side: 1).map { right[$0] } ?? 0
+        }
+
+        private func nth(_ rank: Int, of order: [Int], side wanted: Int8) -> Int? {
+            var passed = 0
+            for position in order where side[position] == wanted {
+                if passed == rank { return position }
+                passed += 1
+            }
+            return nil
+        }
+    }
+
+    /// The rows of one column, as `rows(_:)` forms them, from boxes that come in from top to bottom; only what a gutter
+    /// is judged by. The lists are used again for every gutter.
+    private struct RowList {
+        /// The first box of each row; the row keeps its height.
+        var first: [Box] = []
+        /// Where each row starts, along the slope.
+        var starts: [Double] = []
+        var minX: [Double] = []
+        var maxX: [Double] = []
+
+        var count: Int { first.count }
+
+        mutating func clear() {
+            first.removeAll(keepingCapacity: true)
+            starts.removeAll(keepingCapacity: true)
+            minX.removeAll(keepingCapacity: true)
+            maxX.removeAll(keepingCapacity: true)
+        }
+
+        mutating func add(_ box: Box, slope: Double) {
+            let start = box.x0 - slope * box.centerY
+            var row = first.count - 1
+            while row >= max(0, first.count - 3) {
+                if box.sharesRow(with: first[row]) {
+                    starts[row] = min(starts[row], start)
+                    minX[row] = min(minX[row], box.x0)
+                    maxX[row] = max(maxX[row], box.x1)
+                    return
+                }
+                row -= 1
+            }
+            first.append(box)
+            starts.append(start)
+            minX.append(box.x0)
+            maxX.append(box.x1)
+        }
+
+        /// Whether the percentile of the rows' widths reaches `width`, told by counting.
+        func isWide(_ share: Double, atLeast width: Double) -> Bool {
+            var narrower = 0
+            for row in first.indices where maxX[row] - minX[row] < width { narrower += 1 }
+            return narrower <= rank(share, of: count)
+        }
+
+        func width(_ share: Double) -> Double {
+            percentile(zip(minX, maxX).map { $1 - $0 }, share)
+        }
     }
 
     struct Page {
@@ -414,117 +509,172 @@ public enum TextLayerReadingOrder {
             text = text.sortedStably { $0.centerY }
             let middleY = (text[0].centerY + text[text.count - 1].centerY) / 2
             var best: Gutter?
+            var leftRows = RowList(), rightRows = RowList()
             // The upright gutter first, then the slanted ones by their slope: the first of equals is kept.
             for step in [0] + (1...Parameter.slopeSteps).flatMap({ [-$0, $0] }) {
                 let slope = Double(step) * Parameter.slopeStep
-                let edges = text.map { box in
-                    let shift = slope * (box.centerY - middleY)
-                    return (left: box.x0 - shift, right: box.x1 - shift)
-                }
+                var sheared = Sheared(text, slope: slope, middleY: middleY)
+                let tolerance = Parameter.sideTolerance * lineHeight
+                // How many boxes at most can stand on each side; both only move one way as the gutter moves right.
+                var atMostLeft = 0, notRight = 0
                 var previous = -Double.infinity
-                for x in edges.map({ $0.right + 0.01 * lineHeight }).sorted() where x != previous {
+                for candidate in sheared.byRight {
+                    let x = sheared.right[candidate] + 0.01 * lineHeight
+                    guard x != previous else { continue }
                     previous = x
-                    let placed = zip(text, edges).map { place($0, left: $1.left, right: $1.right, gutter: x) }
-                    let cleanLeft = placed.count { $0.isClean && $0.side < 0 }
-                    let cleanRight = placed.count { $0.isClean && $0.side > 0 }
+                    while atMostLeft < text.count, sheared.right[sheared.byRight[atMostLeft]] - x <= tolerance { atMostLeft += 1 }
+                    while notRight < text.count, x - sheared.left[sheared.byLeft[notRight]] > tolerance { notRight += 1 }
+                    let atMostRight = text.count - notRight
+                    guard min(atMostLeft, atMostRight) >= demand.rows else { continue }
+                    if let best, Double(atMostLeft + atMostRight) * (1 - abs(slope)) < best.score - 1e-9 { continue }
+
+                    let (cleanLeft, cleanRight) = place(&sheared, gutter: x)
                     guard min(cleanLeft, cleanRight) >= demand.rows else { continue }
                     if let best, Double(cleanLeft + cleanRight) * (1 - abs(slope)) < best.score - 1e-9 { continue }
-                    let merged = mergedLines(in: placed, gutter: x)
+                    markMergedLines(in: &sheared, gutter: x)
                     // The other boxes across the gutter cut the page into bands.
-                    var above: Box?
-                    var band: [Placed] = []
-                    for item in placed {
-                        if item.side != 0 || merged.contains(item.box.index) {
-                            band.append(item)
-                        } else {
-                            improve(&best, band: band, gutter: x, slope: slope, middleY: middleY, above: above, below: item.box, merged: merged, demand: demand)
-                            band.removeAll(keepingCapacity: true)
-                            above = item.box
-                        }
+                    var start = 0
+                    for end in 0...text.count where end == text.count || (sheared.side[end] == 0 && !sheared.isMerged[end]) {
+                        improve(
+                            &best, band: start..<end, of: sheared, gutter: x, slope: slope, middleY: middleY,
+                            above: start > 0 ? text[start - 1] : nil, below: end < text.count ? text[end] : nil, demand: demand,
+                            leftRows: &leftRows, rightRows: &rightRows
+                        )
+                        start = end + 1
                     }
-                    improve(&best, band: band, gutter: x, slope: slope, middleY: middleY, above: above, below: nil, merged: merged, demand: demand)
                 }
             }
             return best
         }
 
-        private func place(_ box: Box, left: Double, right: Double, gutter: Double) -> Placed {
-            let center = (left + right) / 2
-            let reachLeft = gutter - left, reachRight = right - gutter
-            let tolerance = Parameter.sideTolerance * lineHeight
-            var side = 0
-            if reachRight <= tolerance, center < gutter { side = -1 } else if reachLeft <= tolerance, center > gutter { side = 1 }
-            let isClean = side != 0
-            if !isClean, min(reachLeft, reachRight) <= Parameter.overhang * lineHeight,
-               max(reachLeft, reachRight) >= Parameter.overhangRatio * min(reachLeft, reachRight) {
-                side = reachLeft > reachRight ? -1 : 1
+        /// Tells for every box on which side of the gutter it stands; returns the clean boxes left and right.
+        private func place(_ sheared: inout Sheared, gutter: Double) -> (left: Int, right: Int) {
+            let tolerance = Parameter.sideTolerance * lineHeight, overhang = Parameter.overhang * lineHeight
+            var cleanLeft = 0, cleanRight = 0, left = 0, right = 0
+            for position in sheared.boxes.indices {
+                let center = (sheared.left[position] + sheared.right[position]) / 2
+                let reachLeft = gutter - sheared.left[position], reachRight = sheared.right[position] - gutter
+                var side: Int8 = 0
+                if reachRight <= tolerance, center < gutter {
+                    side = -1
+                    cleanLeft += 1
+                } else if reachLeft <= tolerance, center > gutter {
+                    side = 1
+                    cleanRight += 1
+                }
+                sheared.isClean[position] = side != 0
+                if side == 0, min(reachLeft, reachRight) <= overhang,
+                   max(reachLeft, reachRight) >= Parameter.overhangRatio * min(reachLeft, reachRight) {
+                    side = reachLeft > reachRight ? -1 : 1
+                }
+                if side < 0 { left += 1 } else if side > 0 { right += 1 }
+                sheared.side[position] = side
+                sheared.isMerged[position] = false
             }
-            return Placed(box: box, left: left, right: right, side: side, isClean: isClean)
+            sheared.leftCount = left
+            sheared.rightCount = right
+            return (cleanLeft, cleanRight)
         }
 
-        /// The boxes across the gutter that the OCR read as one line out of a line of each column.
-        private func mergedLines(in placed: [Placed], gutter: Double) -> Set<Int> {
-            guard placed.contains(where: { $0.side == 0 }) else { return [] }
-            let leftColumn = placed.filter { $0.side < 0 }, rightColumn = placed.filter { $0.side > 0 }
-            let leftEdge = percentile(leftColumn.map(\.left), 0.2)
-            let rightEdge = percentile(rightColumn.map(\.right), 0.8)
-            let rightColumnStart = percentile(rightColumn.map(\.left), 0.2)
-            var merged: Set<Int> = []
+        /// Marks the boxes across the gutter that the OCR read as one line out of a line of each column.
+        private func markMergedLines(in sheared: inout Sheared, gutter: Double) {
+            let count = sheared.boxes.count
+            guard sheared.leftCount + sheared.rightCount < count else { return }
+            let leftEdge = sheared.leftEdge(ofSide: -1, 0.2), rightColumnStart = sheared.leftEdge(ofSide: 1, 0.2)
+            let rightEdge = sheared.rightEdge(0.8)
             var start = 0
-            while start < placed.count {
-                guard placed[start].side == 0 else { start += 1; continue }
-                let end = placed[start...].firstIndex { $0.side != 0 } ?? placed.count
-                let group = placed[start..<end]
-                let fills = group.allSatisfy { item in
-                    let left = (gutter - item.left) / max(1, gutter - leftEdge)
-                    let right = (item.right - gutter) / max(1, rightEdge - gutter)
-                    return max(left, right) >= Parameter.mergedFill && min(left, right) >= Parameter.mergedFillOther
+            while start < count {
+                guard sheared.side[start] == 0 else { start += 1; continue }
+                var end = start
+                var fills = true
+                while end < count, sheared.side[end] == 0 {
+                    let left = (gutter - sheared.left[end]) / max(1, gutter - leftEdge)
+                    let right = (sheared.right[end] - gutter) / max(1, rightEdge - gutter)
+                    if max(left, right) < Parameter.mergedFill || min(left, right) < Parameter.mergedFillOther { fills = false }
+                    end += 1
                 }
-                let isBetweenColumns = [(-1, leftEdge), (1, rightColumnStart)].allSatisfy { side, edge in
-                    let before = placed[..<start].reversed().lazy.filter { $0.side == side }.prefix(Parameter.mergedNeighbours)
-                    let after = placed[end...].lazy.filter { $0.side == side }.prefix(Parameter.mergedNeighbours)
-                    let isAligned = { (item: Placed) in abs(item.left - edge) <= Parameter.mergedEdgeTolerance * lineHeight }
-                    return before.count(where: isAligned) >= Parameter.mergedAlignedNeighbours
-                        && after.count(where: isAligned) >= Parameter.mergedAlignedNeighbours
-                }
-                if fills, isBetweenColumns, rows(group.map(\.box)).count <= Parameter.mergedRows {
-                    merged.formUnion(group.map(\.box.index))
+                if fills, isAligned(stride(from: start - 1, through: 0, by: -1), side: -1, edge: leftEdge, in: sheared),
+                   isAligned(stride(from: start - 1, through: 0, by: -1), side: 1, edge: rightColumnStart, in: sheared),
+                   isAligned(stride(from: end, to: count, by: 1), side: -1, edge: leftEdge, in: sheared),
+                   isAligned(stride(from: end, to: count, by: 1), side: 1, edge: rightColumnStart, in: sheared),
+                   rows(Array(sheared.boxes[start..<end])).count <= Parameter.mergedRows {
+                    for position in start..<end { sheared.isMerged[position] = true }
                 }
                 start = end
             }
-            return merged
+        }
+
+        /// Whether enough of the first boxes on one side start at the edge of their column.
+        private func isAligned(_ positions: StrideThrough<Int>, side: Int8, edge: Double, in sheared: Sheared) -> Bool {
+            alignedNeighbours(positions, side: side, edge: edge, in: sheared)
+        }
+
+        private func isAligned(_ positions: StrideTo<Int>, side: Int8, edge: Double, in sheared: Sheared) -> Bool {
+            alignedNeighbours(positions, side: side, edge: edge, in: sheared)
+        }
+
+        private func alignedNeighbours(_ positions: some Sequence<Int>, side: Int8, edge: Double, in sheared: Sheared) -> Bool {
+            var seen = 0, aligned = 0
+            for position in positions where sheared.side[position] == side {
+                if abs(sheared.left[position] - edge) <= Parameter.mergedEdgeTolerance * lineHeight { aligned += 1 }
+                seen += 1
+                if seen == Parameter.mergedNeighbours { break }
+            }
+            return aligned >= Parameter.mergedAlignedNeighbours
         }
 
         /// Keeps the gutter over one band if it divides columns and is better than the best so far.
         private func improve(
-            _ best: inout Gutter?, band: [Placed], gutter: Double, slope: Double, middleY: Double,
-            above: Box?, below: Box?, merged: Set<Int>, demand: Demand
+            _ best: inout Gutter?, band: Range<Int>, of sheared: Sheared, gutter: Double, slope: Double, middleY: Double,
+            above: Box?, below: Box?, demand: Demand, leftRows: inout RowList, rightRows: inout RowList
         ) {
-            let leftSide = band.filter { $0.side < 0 }, rightSide = band.filter { $0.side > 0 }
-            guard min(leftSide.count, rightSide.count) >= demand.rows,
-                  let leftTop = leftSide.map(\.box.y0).min(), let rightTop = rightSide.map(\.box.y0).min(),
-                  let leftFoot = leftSide.map(\.box.y1).max(), let rightFoot = rightSide.map(\.box.y1).max() else { return }
+            // Without an accepted gutter to continue, both sides together need the rows of a strong one.
+            guard band.count >= max(2 * demand.rows, gutters.isEmpty ? Parameter.strongGutterRows : 0) else { return }
             // The height that both sides share.
-            let top = max(leftTop, rightTop), foot = min(leftFoot, rightFoot)
-            let isShared = { (item: Placed) in top <= item.box.centerY && item.box.centerY <= foot }
-            let left = leftSide.filter(isShared).map(\.box), right = rightSide.filter(isShared).map(\.box)
-            guard min(left.count, right.count) >= demand.rows else { return }
-
-            let clean = leftSide.count { $0.isClean && isShared($0) } + rightSide.count { $0.isClean && isShared($0) }
-            let score = Double(clean) * (1 - abs(slope))
-            let rightStart = rightSide.lazy.filter(\.isClean).map(\.left).min() ?? gutter
-            let leftEnd = leftSide.lazy.filter(\.isClean).map(\.right).max() ?? gutter
+            var leftCount = 0, rightCount = 0, cleanCount = 0
+            var leftTop = Double.infinity, rightTop = Double.infinity, leftFoot = -Double.infinity, rightFoot = -Double.infinity
+            var rightStart = Double.infinity, leftEnd = -Double.infinity
+            for position in band {
+                let box = sheared.boxes[position], isClean = sheared.isClean[position]
+                if isClean { cleanCount += 1 }
+                if sheared.side[position] < 0 {
+                    leftCount += 1
+                    leftTop = min(leftTop, box.y0)
+                    leftFoot = max(leftFoot, box.y1)
+                    if isClean { leftEnd = max(leftEnd, sheared.right[position]) }
+                } else if sheared.side[position] > 0 {
+                    rightCount += 1
+                    rightTop = min(rightTop, box.y0)
+                    rightFoot = max(rightFoot, box.y1)
+                    if isClean { rightStart = min(rightStart, sheared.left[position]) }
+                }
+            }
+            guard min(leftCount, rightCount) >= demand.rows else { return }
+            if let best, Double(cleanCount) * (1 - abs(slope)) < best.score { return }
+            if rightStart == .infinity { rightStart = gutter }
+            if leftEnd == -.infinity { leftEnd = gutter }
             let clearWidth = rightStart - leftEnd
-            if let best, (score, clearWidth) <= (best.score, best.clearWidth) { return }
+            let top = max(leftTop, rightTop), foot = min(leftFoot, rightFoot)
 
-            let leftRows = rows(left), rightRows = rows(right)
+            leftRows.clear()
+            rightRows.clear()
+            var clean = 0
+            for position in band where sheared.side[position] != 0 {
+                let box = sheared.boxes[position]
+                guard top <= box.centerY, box.centerY <= foot else { continue }
+                if sheared.side[position] < 0 { leftRows.add(box, slope: slope) } else { rightRows.add(box, slope: slope) }
+                if sheared.isClean[position] { clean += 1 }
+            }
             guard min(leftRows.count, rightRows.count) >= demand.rows else { return }
-            let leftWidth = percentile(leftRows.map(Self.rowWidth), 0.8), rightWidth = percentile(rightRows.map(Self.rowWidth), 0.8)
-            guard min(leftWidth, rightWidth) >= Parameter.minimumColumnWidth * lineHeight,
-                  min(leftWidth, rightWidth) >= demand.widthRatio * max(leftWidth, rightWidth) else { return }
-            let leftAligned = alignedRows(leftRows, slope: slope), rightAligned = alignedRows(rightRows, slope: slope)
+            let score = Double(clean) * (1 - abs(slope))
+            if let best, (score, clearWidth) <= (best.score, best.clearWidth) { return }
+            guard leftRows.isWide(0.8, atLeast: Parameter.minimumColumnWidth * lineHeight),
+                  rightRows.isWide(0.8, atLeast: Parameter.minimumColumnWidth * lineHeight) else { return }
+            let leftAligned = aligned(&leftRows.starts), rightAligned = aligned(&rightRows.starts)
             guard Double(leftAligned) >= demand.alignedShare * Double(leftRows.count),
                   Double(rightAligned) >= demand.alignedShare * Double(rightRows.count) else { return }
+            let leftWidth = leftRows.width(0.8), rightWidth = rightRows.width(0.8)
+            guard min(leftWidth, rightWidth) >= demand.widthRatio * max(leftWidth, rightWidth) else { return }
 
             let line = GutterLine(x: (rightStart + leftEnd) / 2, slope: slope, middleY: middleY)
             if leftRows.count + rightRows.count < Parameter.strongGutterRows {
@@ -534,20 +684,19 @@ public enum TextLayerReadingOrder {
                       gutters.contains(where: { abs(line.x(at: y) - $0.x - $0.slope * (y - $0.middleY)) <= Parameter.continuationTolerance * lineHeight })
                 else { return }
             }
-            if leftWidth < rightWidth, isLabelColumn(leftRows.map { $0[0] }, beside: right) { return }
+            if leftWidth < rightWidth {
+                let column = band.filter { sheared.side[$0] > 0 }.map { sheared.boxes[$0] }.filter { top <= $0.centerY && $0.centerY <= foot }
+                if isLabelColumn(leftRows.first, beside: column) { return }
+            }
             best = Gutter(
                 score: score, clearWidth: clearWidth, line: line, above: above, below: below,
-                merged: merged.intersection(band.map(\.box.index)), isOfFigures: demand.isOfFigures
+                merged: Set(band.filter { sheared.isMerged[$0] }.map { sheared.boxes[$0].index }), isOfFigures: demand.isOfFigures
             )
         }
 
-        private static func rowWidth(_ row: [Box]) -> Double {
-            (row.map(\.x1).max() ?? 0) - (row.map(\.x0).min() ?? 0)
-        }
-
-        /// The largest number of rows that start within the tolerance of one another, along the slope.
-        private func alignedRows(_ rows: [[Box]], slope: Double) -> Int {
-            let starts = rows.compactMap { row in row.map { $0.x0 - slope * $0.centerY }.min() }.sorted()
+        /// The largest number of rows that start within the tolerance of one another. Sorts `starts`.
+        private func aligned(_ starts: inout [Double]) -> Int {
+            starts.sort()
             var first = 0, most = 0
             for last in starts.indices {
                 while starts[last] - starts[first] > Parameter.alignmentTolerance * lineHeight { first += 1 }
@@ -580,8 +729,9 @@ public enum TextLayerReadingOrder {
             var atLeft: [Box] = [], atRight: [Box] = []
             for box in boxes {
                 let near = body.filter { $0.index != box.index && abs($0.centerY - box.centerY) <= Parameter.noteWindow * pitch }
+                var starts = near.map { $0.x0 - slope * $0.centerY }
                 guard near.count >= Parameter.noteBodyLines,
-                      Double(alignedRows(near.map { [$0] }, slope: slope)) >= Parameter.noteAlignedShare * Double(near.count) else { continue }
+                      Double(aligned(&starts)) >= Parameter.noteAlignedShare * Double(near.count) else { continue }
                 let left = percentile(near.map { $0.x0 - slope * ($0.centerY - box.centerY) }, 0.2)
                 let right = percentile(near.map { $0.x1 - slope * ($0.centerY - box.centerY) }, 0.8)
                 if box.x1 <= left + Parameter.noteEdgeTolerance * lineHeight {
