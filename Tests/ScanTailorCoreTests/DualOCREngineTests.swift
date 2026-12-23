@@ -282,4 +282,25 @@ struct DualOCREngineTests {
         let engine = ScanTailorCLI.makeOCREngine(options: opts)
         #expect(engine != nil)
     }
+
+    @Test("The apple engine is filled by Tesseract by default; --no-ocr-fill, another engine or missing data leaves it out")
+    func testOCRFillFlag() throws {
+        // Two folders of language data: one with English, one empty.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ocr-fill-\(UUID().uuidString)")
+        let data = folder.appendingPathComponent("data").path, empty = folder.appendingPathComponent("empty").path
+        for path in [data, empty] { try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true) }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data().write(to: URL(fileURLWithPath: data + "/eng.traineddata"))
+        func engine(_ flags: [String]) throws -> String? {
+            ScanTailorCLI.makeOCREngine(options: try ScanTailorCLI.parseProcessOptions(["in.pdf", "-o", "out.pdf"] + flags))
+                .map { String(describing: type(of: $0)) }
+        }
+        #expect(try engine(["--tessdata-dir", data]) == "GapFillingOCREngine")
+        #expect(try engine(["--tessdata-dir", data, "--ocr-engine", "apple"]) == "GapFillingOCREngine")
+        #expect(try engine(["--tessdata-dir", empty]) == "AppleVisionOCREngine")
+        #expect(try engine(["--tessdata-dir", data, "--no-ocr-fill"]) == "AppleVisionOCREngine")
+        #expect(try engine(["--tessdata-dir", data, "--no-ocr-fill", "--no-ocr"]) == nil)
+        #expect(try engine(["--tessdata-dir", data, "--ocr-engine", "tesseract"]) == "TesseractOCREngine")
+        #expect(try engine(["--tessdata-dir", data, "--ocr-engine", "dual"]) == "DualOCREngine")
+    }
 }

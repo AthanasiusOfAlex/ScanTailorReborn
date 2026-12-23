@@ -108,6 +108,8 @@ public struct ScanTailorCLI {
         public var enableBorderFallback: Bool = true
         public var enableOCR: Bool = true
         public var ocrEngineType: OCREngineType? = nil
+        /// Whether Tesseract reads the print that Apple Vision leaves out (`--no-ocr-fill` turns it off).
+        public var fillsOCRGaps: Bool = true
         public var ocrLanguages: [String] = ["en-US"]
         public var tessdataDir: String? = nil
         public var binarizationMethod: AdaptiveBinarizer.Method = .wolfJolion
@@ -209,6 +211,7 @@ public struct ScanTailorCLI {
         var enableBorderFallback = true
         var enableOCR = true
         var ocrEngineType: OCREngineType? = nil
+        var fillsOCRGaps = true
         var ocrLanguages: [String] = ["en-US"]
         var tessdataDir: String? = nil
         var binarizeMethod: AdaptiveBinarizer.Method = .wolfJolion
@@ -522,6 +525,9 @@ public struct ScanTailorCLI {
             case "--no-ocr":
                 enableOCR = false
                 i += 1
+            case "--no-ocr-fill":
+                fillsOCRGaps = false
+                i += 1
             case "--portable-backend":
                 usePortable = true
                 i += 1
@@ -589,6 +595,7 @@ public struct ScanTailorCLI {
         opts.enableBorderFallback = enableBorderFallback
         opts.enableOCR = enableOCR
         opts.ocrEngineType = ocrEngineType
+        opts.fillsOCRGaps = fillsOCRGaps
         opts.ocrLanguages = ocrLanguages
         opts.tessdataDir = tessdataDir
         opts.binarizationMethod = binarizeMethod
@@ -641,7 +648,15 @@ public struct ScanTailorCLI {
         let engineType = resolveOCREngineType(options: options)
         switch engineType {
         case .apple:
-            return AppleVisionOCREngine()
+            let vision = AppleVisionOCREngine()
+            guard options.fillsOCRGaps else { return vision }
+            let filler = TesseractOCREngine(tessdataPath: options.tessdataDir)
+            // Without the data the engine is plain Vision, also in the cache key: once it is installed, pages are read again.
+            guard filler.hasData(for: options.ocrLanguages) else { return vision }
+            return GapFillingOCREngine(
+                primary: vision, blockFiller: filler.segmenting(.auto), lineFiller: filler.segmenting(.singleLine),
+                figureFiller: filler.segmenting(.singleChar)
+            )
         case .tesseract:
             return TesseractOCREngine(tessdataPath: options.tessdataDir)
         case .dual:
@@ -704,6 +719,9 @@ public struct ScanTailorCLI {
             ? PortableComputeAccelerator()
             : MetalComputeAccelerator()
         let ocrEngine: (any OCREngine)? = makeOCREngine(options: options)
+        if ocrEngine is AppleVisionOCREngine, options.fillsOCRGaps {
+            print("OCR: no Tesseract data for \(options.ocrLanguages.joined(separator: ", ")), so print that Apple Vision leaves out stays out of the text layer.")
+        }
 
         // Load existing manifest if `--manifest` was specified and exists on disk
         var existingManifest: BookProcessingManifest? = nil
@@ -1409,6 +1427,8 @@ public struct ScanTailorCLI {
       --no-running-headers         Disable running-header detection (and with it, vertical registration)
       --no-ocr                     Disable OCR searchable text layer
       --ocr-engine <engine>        OCR engine: apple (default on macOS), tesseract, dual
+      --no-ocr-fill                Do not have Tesseract read the lines and page numbers that the apple engine leaves
+                                   out (done by default when Tesseract's data for the OCR languages is installed)
       --ocr-languages <langs>      Comma or plus-separated language codes, e.g. "grc+lat", "en-US,de-DE", "frk"
                                    (default: en-US; aliases: --languages, --ocr-lang). Greek (grc, el-polyton),
                                    Latin (lat, la) or Fraktur (deu_frak, frk) selects the dual engine
