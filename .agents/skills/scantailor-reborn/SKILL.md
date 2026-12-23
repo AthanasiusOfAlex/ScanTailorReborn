@@ -87,6 +87,8 @@ N, M and X stand for numbers, a slash for a choice of words. Look at the overlay
 | `box N in wide / tall (typical M)`, `text block N in wide (typical M)` | Over 8 % larger than on most pages: a gutter shadow or scan edge, or a table, a caption, a long line | Print: leave it. Junk: `erase` it, or set the box |
 | `box N in wide, its text block M in: a piece stands X in beyond the text block at the left / right` | Ink level with the text, farther out than side notes stand | The same |
 | `… a mark that recurs on N pages is drawn beside the text (a download stamp?)` | One mark at the same place on several pages | If it is a stamp, `erase` it on each of them |
+| `the hand-made box cuts through N pieces of ink at its top / bottom / left / right edge (W x H in, X in from its left edge): the part outside is not drawn; widen the box if it is print` | The edge of your own box runs through a letter, a serif, the tail of a comma, or a shadow | The place named, on the overlay and at 300 DPI. Print: take the suggested entry (your box widened to hold the cut pieces) or set the edge farther out. A shadow: nothing |
+| `ink left out of the hand-made box and not drawn: N print-sized pieces above, M left (the largest no taller than a line: W x H in, X in from the left and Y in from the top of the page)` | Pieces of the size of print lie wholly outside your box, counted letter by letter. What you left out on purpose (shadow, leaf edges, desk) is counted too | The piece named first, then every side named, on the overlay: a folio, a header or a side note may be among them. All junk: nothing |
 | `box touches the top edge of the scan` | Scan-edge ink in the box, or print that runs off the scan | The first line and what stands above it |
 | `box larger than the book's page (…): the page got a page of its own` | Nothing is cut, but the page is larger than its neighbours | Print: leave it. Junk: take it out |
 | **The page may stand in the wrong place** | | |
@@ -158,7 +160,7 @@ To read a position:
 - Everything inside it is drawn, also ink that the tool had erased there; only your own `erase` takes ink out.
 - Its edge cuts whatever it crosses. Set every edge 0.05 in or more outside the outermost ink: the descenders of the last line, the ascenders and accents of the first and the hyphens at line ends are print. In the retest a box set on the last line's baseline cut the foot of a "p".
 - The page is centred on the whole box, side notes included, no longer on the text block. Bring the text back into line with `offset` if it stands off its neighbours'.
-- The page gets no more messages about ink left out, trimmed or erased, nor about the gutter. If your box cuts a line, nothing warns you.
+- The page gets no more messages about ink trimmed or erased, nor about the gutter. It gets two of its own (table of section 2): one when an edge of your box cuts through ink, one when print-sized ink lies wholly outside it. A full stop or an accent left outside is too small for either: nothing warns you of it.
 - The book's page is measured from the largest text block. In the test two boxes made the page 0.5 in shorter, and two other pages lost their last four lines.
 
 **After each run with a changed file:**
