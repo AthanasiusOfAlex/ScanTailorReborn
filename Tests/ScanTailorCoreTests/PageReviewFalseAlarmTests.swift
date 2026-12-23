@@ -37,13 +37,16 @@ struct PageReviewFalseAlarmTests {
     /// 0.17 x 1.67 in, 0.17 in right of the box and level with it.
     static let column = Rect2I(x: 3700, y: 1000, width: 100, height: 1000)
 
-    @Test("leaf edges: hairlines beside the box, under 0.012 in wide and at least 0.25 in tall, are not listed")
-    func hairlines() {
-        #expect(L.findings(Self.book([Self.pieces(Self.column, 3, 6, 150)])).isEmpty)
-        #expect(L.findings(Self.book([Self.pieces(Self.column.offsetBy(dx: -3500, dy: 0), 3, 7, 400, fill: 0.4)])).isEmpty)
-        #expect(Self.listed(Self.pieces(Self.column, 3, 6, 149)), "a hairline shorter than 0.25 in")
-        #expect(Self.listed(Self.pieces(Self.column, 3, 8, 150)), "a stroke wider than a hairline")
-        #expect(Self.listed(Self.pieces(Self.column, 3, 6, 150, fill: 0.41)), "a cluster too full for hairlines")
+    @Test("leaf edges: hairlines beside the box are listed: a marginal number may be fused with one (review-a 1.3)")
+    func hairlines() throws {
+        // A printed "12" (two figures of 25 x 45 px) fused with one hairline of 6 x 1000 px: the hairline outweighs the
+        // figures in the median piece.
+        let number = Self.pieces(Rect2I(x: 3700, y: 1400, width: 120, height: 1000), 3, 6, 1000, fill: 5900.0 / 120_000)
+        #expect(Self.listed(number))
+        #expect(try #require(L.third(Self.book([number]))).reasons.joined().contains("1 piece right (largest 0.20 x 1.67 in); side notes, numbers"))
+        #expect(Self.listed(Self.pieces(Self.column, 3, 6, 150)))
+        #expect(Self.listed(Self.pieces(Self.column.offsetBy(dx: -3500, dy: 0), 1, 7, 1000, fill: 0.07)), "a lone hairline")
+        #expect(Self.listed(Self.pieces(Self.column, 19, 6, 400)), "one piece short of a stack")
     }
 
     @Test("leaf edges: a stack of 20 or more thin streaks beside the box is not listed; fewer, wider, shorter or fuller ones are")
@@ -65,14 +68,14 @@ struct PageReviewFalseAlarmTests {
     @Test("leaf edges: pieces in the side-note zone of their side are still listed; outside it, or with a zone on the other side only, not")
     func sideNoteZone() {
         let zone = ContentBoxDetector.MarginaliaZone(fromInches: 0.1, toInches: 0.5, pageCount: 4)
-        let hair = Self.pieces(Self.column, 3, 6, 400)
-        #expect(Self.listed(hair, zones: .init(right: zone)))
-        #expect(L.findings(Self.book([hair], zones: .init(left: zone))).isEmpty)
+        let stack = Self.pieces(Self.column, 20, 6, 400)
+        #expect(Self.listed(stack, zones: .init(right: zone)))
+        #expect(L.findings(Self.book([stack], zones: .init(left: zone))).isEmpty)
         // 0.52 in beyond the block.
-        let farther = Self.pieces(Self.column.offsetBy(dx: 210, dy: 0), 3, 6, 400)
+        let farther = Self.pieces(Self.column.offsetBy(dx: 210, dy: 0), 20, 6, 400)
         #expect(L.findings(Self.book([farther], zones: .init(right: zone))).isEmpty)
         // The gap is measured from the text block, not from the box: a block 0.2 in narrower than the box.
-        var narrow = Self.book([hair], zones: .init(right: .init(fromInches: 0.1, toInches: 0.3, pageCount: 4)))
+        var narrow = Self.book([stack], zones: .init(right: .init(fromInches: 0.1, toInches: 0.3, pageCount: 4)))
         #expect(L.third(narrow) != nil)
         narrow.pages[2].layoutPlan.textBlockBox = Rect2I(x: 600, y: 600, width: 2880, height: 4800)
         #expect(L.third(narrow) == nil, "\(L.text(L.third(narrow)))")
@@ -87,7 +90,7 @@ struct PageReviewFalseAlarmTests {
     @Test("leaf edges: they leave the message and the suggested rect of a page listed for another piece")
     func leafEdgesLeaveTheSuggestion() throws {
         let f = try #require(L.third(Self.book([
-            Cluster(box: L.above, reason: .notHeaderOrFooter), Self.pieces(Self.column, 3, 6, 400),
+            Cluster(box: L.above, reason: .notHeaderOrFooter), Self.pieces(Self.column, 20, 6, 400),
         ])))
         #expect(f.reasons == ["ink left out of the box and not drawn: 1 piece above (largest 0.83 x 0.15 in); "
             + "a running header, a folio or a caption may be missing"], "\(L.text(f))")

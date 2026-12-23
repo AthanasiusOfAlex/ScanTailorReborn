@@ -316,13 +316,13 @@ A page is flagged below 0.75 (`lowConfidenceThreshold`). `inspect --pages` names
 
 A rejected cluster is of print size when it is 0.6c to 6c tall and at least 0.4c wide, or taller than 6c and at least 2.5c wide (a block). Reasons that never mark print (`speck`, `blankPage`, `creaseSliver`, `borderLine`, `edgeStack`, `unspecified`) are skipped. A rejected box seen at the same place (within 1 px on all four edges) on at least three other pages is a stamp and is skipped too. A page with a manual box gets no cluster kinds (`outside`, `trim`, `erased`, `gutter`, `crease`; nor `blank`), only `desk`, `overflow`, `flush` and `hang`. A manifest without rejection reasons gets no cluster kinds.
 
-**Leaf edges.** The edges of the pages below, or a hairline of the paper's edge, lie beside the box as clusters of print size. An `outside` cluster is taken for them, and neither listed nor taken into the suggested box, when its piece statistics are recorded (`pieceWidth`, `pieceHeight`, `pieceCount`: the ink-weighted median size of its connected components, and their number) and all of these hold:
+**Leaf edges.** The edges of the pages below lie beside the box as clusters of print size. An `outside` cluster is taken for them, and neither listed nor taken into the suggested box, when its piece statistics are recorded (`pieceWidth`, `pieceHeight`, `pieceCount`: the ink-weighted median size of its connected components, and their number) and all of these hold:
 
 - it lies wholly beside the box (no column in common);
 - where the book has a side-note zone on that side (`marginaliaModel`), its gap from the text block is greater than the zone's far end;
-- it is hairlines (pieces under 0.012 in wide, at least 0.25 in and four times their width tall, ink at most 40 % of the cluster's box), or a stack of streaks (at least 20 pieces, at most 0.03 in wide and at least ten times their width tall, ink at most 20 %).
+- it is a stack of streaks: at least 20 pieces, at most 0.03 in wide and at least ten times their width tall, ink at most 20 % of the cluster's box.
 
-No glyph of type is 0.25 in tall, so a lone marginal "1" or "l" is never taken for a hairline. What remains is a side note fused with a stack of leaf edges in a book without a learned zone on that side: it would be skipped with the stack. No sample has the case.
+A cluster of fewer pieces is listed, also when it is nothing but hairlines of the paper's edge: the median piece is weighted by ink, so a marginal number within 0.11 in of one tall hairline is one cluster with it and has the hairline's median (review-a 1.3). What remains is a side note fused with a stack of 20 or more leaf edges in a book without a learned zone on that side: it would be skipped with the stack. No sample has the case.
 
 The message names the side of each `outside` or `trim` piece: left or right when it lies wholly beside the box and shares rows with it, else the side it sticks out of most.
 

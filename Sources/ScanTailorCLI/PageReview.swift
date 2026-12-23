@@ -522,10 +522,10 @@ extension ScanTailorCLI {
             let overhangs = [("above", box.minY - r.minY), ("below", r.maxY - box.maxY), ("left", box.minX - r.minX), ("right", r.maxX - box.maxX)]
             return overhangs.dropFirst().reduce(overhangs[0]) { $1.1 > $0.1 ? $1 : $0 }.0
         }
-        /// Whether a cluster is the leaf edges of the pages below or a paper-edge hairline, by its connected components
-        /// (their ink-weighted median size): it lies wholly beside the box, outside the book's side-note zone on that
-        /// side, and is either hairlines (narrower than any glyph and taller than one) or a stack of thin streaks. A
-        /// cluster without piece statistics never is.
+        /// Whether a cluster is the leaf edges of the pages below, by its connected components (their number and
+        /// ink-weighted median size): it lies wholly beside the box, outside the book's side-note zone on that side,
+        /// and is a stack of thin streaks. Fewer streaks never count: a marginal number fused with one hairline has the
+        /// hairline's median, and would go unlisted (review-a 1.3). Nor does a cluster without piece statistics.
         func isLeafEdges(_ cluster: ContentBoxDetector.RejectedCluster) -> Bool {
             let r = cluster.box
             guard let pieces = cluster.cluster, let n = pieces.pieceCount, let width = pieces.pieceWidth,
@@ -535,10 +535,7 @@ extension ScanTailorCLI {
             if let zone = atLeft ? manifest.marginaliaModel?.left : manifest.marginaliaModel?.right,
                inches(atLeft ? block.minX - r.maxX : r.minX - block.maxX) <= zone.toInches { return false }
             let fill = Double(pieces.foregroundPixels) / Double(max(1, r.area))
-            // No glyph of type is 0.25 in tall, so a lone marginal "1" or "l" in small type is no hairline.
-            let hairlines = inches(width) < 0.012 && inches(height) >= 0.25 && height >= 4 * width && fill <= 0.4
-            let stack = n >= 20 && inches(width) <= 0.03 && height >= 10 * width && fill <= 0.2
-            return hairlines || stack
+            return n >= 20 && inches(width) <= 0.03 && height >= 10 * width && fill <= 0.2
         }
         var outside: [Rect2I] = [], trimmed: [Rect2I] = [], erased: [Rect2I] = [], gutter: [Rect2I] = []
         for cluster in clusters {
