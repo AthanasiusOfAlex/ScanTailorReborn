@@ -1,0 +1,104 @@
+import Foundation
+import ScanTailorContracts
+import ScanTailorCore
+
+/// Reads a page with one engine, then has another read only the print that the first left out.
+///
+/// Apple Vision leaves out printed lines, at times most of a column, without a sign, and returns no lone folio; which
+/// ones changes with small changes of the picture, and reading the page again with it leaves out others. After the first
+/// read, ``UncoveredPrint`` finds the rows and lone figures of type size that no box covers; each is cut out, without the
+/// ink the first engine has read, and given to a filler set up for its shape. A page that is covered costs one pass over
+/// its ink.
+///
+/// The first engine's observations are always kept as they are. When the fillers fail (no Tesseract data), they are the
+/// result.
+public struct GapFillingOCREngine: OCREngine, Sendable {
+    /// Goes into the cache key: raise it when the choice of regions or of lines changes.
+    public static let ruleVersion = 1
+
+    /// The engine that reads the page.
+    public let primary: any OCREngine
+    /// Reads a block of lines; it may hold a column of notes beside the text.
+    public let blockFiller: any OCREngine
+    /// Reads one line.
+    public let lineFiller: any OCREngine
+    /// Reads a lone figure or letter.
+    public let figureFiller: any OCREngine
+
+    public init(primary: any OCREngine, blockFiller: any OCREngine, lineFiller: any OCREngine, figureFiller: any OCREngine) {
+        self.primary = primary
+        self.blockFiller = blockFiller
+        self.lineFiller = lineFiller
+        self.figureFiller = figureFiller
+    }
+
+    /// The identities of the engines and the version of the rule.
+    public var cacheIdentity: String {
+        "GapFillingOCREngine(rule \(Self.ruleVersion); \(primary.cacheIdentity); block: \(blockFiller.cacheIdentity); line: \(lineFiller.cacheIdentity); figure: \(figureFiller.cacheIdentity))"
+    }
+
+    public func recognizeText(
+        in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]
+    ) async throws(OCRError) -> [RecognizedTextObservation] {
+        let read = try await primary.recognizeText(in: bitmap, dpi: dpi, languages: languages)
+        let print = UncoveredPrint(in: bitmap, dpi: dpi, observations: read)
+        var filled: [RecognizedTextObservation] = []
+        for region in print.regions {
+            let (image, frame) = print.crop(region, from: bitmap)
+            let filler = switch region.kind {
+            case .block: blockFiller
+            case .line: lineFiller
+            case .figure: figureFiller
+            }
+            let lines: [RecognizedTextObservation]
+            do {
+                lines = try await filler.recognizeText(in: image, dpi: dpi, languages: languages)
+            } catch .cancelled {
+                throw .cancelled
+            } catch {
+                continue
+            }
+            for line in lines where Self.isText(line, in: region.kind) {
+                let b = line.boundingBox
+                guard let onPage = Rect2D(
+                    x: (Double(frame.minX) + b.minX * Double(frame.width)) / Double(bitmap.width),
+                    y: (Double(frame.minY) + b.minY * Double(frame.height)) / Double(bitmap.height),
+                    width: b.width * Double(frame.width) / Double(bitmap.width),
+                    height: b.height * Double(frame.height) / Double(bitmap.height)
+                ).intersection(Rect2D(x: 0, y: 0, width: 1, height: 1)) else { continue }
+                if (read + filled).contains(where: { Self.isOver(onPage, $0.boundingBox) }) { continue }
+                filled.append(RecognizedTextObservation(text: line.text, confidence: line.confidence, boundingBox: onPage))
+            }
+        }
+        return filled.isEmpty ? read : Self.sortedTopToBottom(read + filled)
+    }
+
+    /// The least confidence of a filled line. Tesseract's lines of old Latin print under 0.3 have hardly a word right.
+    static let lineConfidence: Float = 0.3
+    /// That of a lone figure and of a line of up to three letters: under 0.6 they are specks, or misread more often than not.
+    static let figureConfidence: Float = 0.6
+
+    /// Whether what the filler read is worth keeping: it holds a letter or a figure, and is of enough confidence.
+    static func isText(_ line: RecognizedTextObservation, in kind: UncoveredPrint.Region.Kind) -> Bool {
+        let characters = line.text.count { $0.isLetter || $0.isNumber }
+        return characters > 0 && line.confidence >= (kind == .figure || characters < 4 ? figureConfidence : lineConfidence)
+    }
+
+    /// Whether more than half of a filled line lies in the box of a line that is there already.
+    ///
+    /// Not ``DualOCREngine/computeOverlapScore(_:_:)``: it gives 0.6 to two lines side by side in two columns.
+    static func isOver(_ line: Rect2D, _ other: Rect2D) -> Bool {
+        guard let shared = line.intersection(other) else { return false }
+        return shared.width * shared.height > 0.5 * line.width * line.height
+    }
+
+    /// From top to bottom, and from left to right among lines that start at one height: the order of the Vision engine.
+    public static func sortedTopToBottom(_ observations: [RecognizedTextObservation]) -> [RecognizedTextObservation] {
+        observations.sorted { lhs, rhs in
+            if abs(lhs.boundingBox.minY - rhs.boundingBox.minY) > 0.008 {
+                return lhs.boundingBox.minY < rhs.boundingBox.minY
+            }
+            return lhs.boundingBox.minX < rhs.boundingBox.minX
+        }
+    }
+}

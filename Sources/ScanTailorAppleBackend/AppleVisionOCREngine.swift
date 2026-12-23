@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ScanTailorContracts
+import ScanTailorPipeline
 import Vision
 
 /// Apple `Vision` framework implementation of `OCREngine` using `VNRecognizeTextRequest`.
@@ -120,14 +121,6 @@ public struct AppleVisionOCREngine: OCREngine, Sendable {
             )
         }
 
-        // Order top-to-bottom, then left-to-right
-        observations.sort { lhs, rhs in
-            if abs(lhs.boundingBox.minY - rhs.boundingBox.minY) > 0.008 {
-                return lhs.boundingBox.minY < rhs.boundingBox.minY
-            }
-            return lhs.boundingBox.minX < rhs.boundingBox.minX
-        }
-
-        return observations
+        return GapFillingOCREngine.sortedTopToBottom(observations)
     }
 }

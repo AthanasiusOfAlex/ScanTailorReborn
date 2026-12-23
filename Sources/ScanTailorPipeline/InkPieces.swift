@@ -73,6 +73,11 @@ struct InkPieces {
 
     /// The pieces that have ink inside the union of `rects` and outside it, in the order of their first row.
     static func divided(by rects: [Rect2I], of bitmap: borrowing BinaryBitmap) -> [Divided] {
+        measured(against: rects, of: bitmap).filter { $0.inside.ink > 0 && $0.outside.ink > 0 }
+    }
+
+    /// Every piece, its ink inside the union of `rects` and outside it told apart, in the order of their first row.
+    static func measured(against rects: [Rect2I], of bitmap: borrowing BinaryBitmap) -> [Divided] {
         let rects = rects.filter { !$0.isEmpty }.sorted { $0.minX < $1.minX }
         return pieces(of: bitmap) { y, start, end in
             var piece = Divided()
@@ -84,7 +89,7 @@ struct InkPieces {
             }
             piece.outside.add(row: y, from: x, to: end)
             return piece
-        }.filter { $0.inside.ink > 0 && $0.outside.ink > 0 }
+        }
     }
 
     /// Every connected piece, in the order of its first row: the sum of what `measure` gives for its runs of black pixels
