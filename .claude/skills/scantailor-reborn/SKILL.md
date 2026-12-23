@@ -41,7 +41,7 @@ Look at a few scans first, then ask what is not already clear. When nobody can b
 - **First scanned page**: a recto (default) or a verso (`--first-page-side verso`). Odd printed page numbers are rectos.
 - **Covers and blank ends**: by default (`--scope substantive`) the PDF holds the book's pages, from the first front-matter page to the last page with text. Covers, library cover sheets (JSTOR, Project MUSE, Google Books, Internet Archive) and blank pages at the ends are left out and listed. `--scope cover-to-cover` keeps every scan. `--cover-handling sheets` drops only the library sheets, `keep` drops none. A cover that is kept is drawn whole.
 - **Blank pages inside the book** are kept, so that rectos stay rectos. Take one out (`"drop": true`) only if the user wants it.
-- **Library stamps, handwriting, ink blots**: ask whether they should go. If nobody can be asked, leave them (a note in the margin may be what the owner wants), treat all of them alike, and say so in the report. To take them out use `erase` (section 3), not a smaller box.
+- **Library stamps, handwriting, ink blots**: ask whether they should go. If nobody can be asked, leave them (a note in the margin may be what the owner wants), treat all of them alike, and say so in the report. To take them out use `erase` (section 3), not a smaller box. A stamp that the automatic box cuts through, or that makes its page taller than the others, is no loss of print: leave it as drawn, or complete it with a hand-made box, and say which in the report.
 
 **Do not change an option you do not understand to cure a layout fault.** `--ocr-engine` is an example: OCR also has a say in what is blank. A low-ink page without a line of glyphs or a picture is blank unless the engine reads a word on it, and library cover sheets are known by their text. Another engine, or `--no-ocr`, can put other pages into the book, and every page number after them shifts.
 
@@ -116,7 +116,7 @@ One line for each page that is not in the PDF: its name, the reason, and how to 
 
 ## 3. Correct with an adjustments file
 
-Write `adjustments.json`, then rerun step 2 with `--apply-manifest adjustments.json`. Repeats are fast because unchanged scans come from the cache. Mistakes in the file stop the run before any work starts: those in `scans` and `pages` all at once, those in `book` one at a time.
+Write `adjustments.json`, then rerun step 2 with `--apply-manifest adjustments.json`. Repeats are fast where unchanged scans come from the cache; a change in `book` (`page-size`, for one) or of a flag can make the tool do every scan again. Mistakes in the file stop the run before any work starts: those in `scans` and `pages` all at once, those in `book` one at a time.
 
 ```json
 {
@@ -143,7 +143,7 @@ Write `adjustments.json`, then rerun step 2 with `--apply-manifest adjustments.j
 - **`pages`, the place**: `offset` `{x, y}` (moves the finished block on its page, after all automatic placement; positive: right or down); `tier` (`fullBody`: a full page of text; `edgeAnchoredPartial`: full width but short, a chapter's beginning or end; `standaloneFloating`: a title page or epigraph, which keeps its place); `outlier` (`true`: laid out as a cover or plate; `false`: held to the book's page); `pageSize` (PDF size of an outlier with a page of its own, in the same proportions).
 - **`pages`, the head**: `runningHeader` (`present`: the top line is a running header; `absent`: the page has none; `automatic`); `verticalRegistration` (`anchor`: line the page up although the tool declined; `boxTop`: do not line it up; `automatic`).
 
-**The frame of `contentBox.rect` and `erase`** is the cleaned page, the picture that the overlay shows: one output page after perspective correction, split, deskewing and flattening (camera pages also scaled to the size of the book's type), at 600 px to the inch. The origin is its top left corner, x runs right, y down. Each half of a split scan has its own frame: x of `s12R` starts at the cut, not at the left edge of the scan. So a position measured on the scan or on the PDF page is not a position in this frame. A change of `splitX`, `skew`, `disableDewarp` or `disableRectification` moves the frame: read the box anew.
+**The frame of `contentBox.rect` and `erase`** is the cleaned page, the picture that the overlay shows: one output page after perspective correction, split, deskewing and flattening (camera pages also scaled to the size of the book's type), at 600 px to the inch. The origin is its top left corner, x runs right, y down. Each half of a split scan has its own frame: x of `s12R` starts at the cut, not at the left edge of the scan. So a position measured on the scan or on the PDF page is not a position in this frame. A change of `splitX`, `skew`, `disableDewarp` or `disableRectification` moves the frame, and so does a change of the book's page size (`page-size`) on photographed pages, which are scaled anew: read every box and every `erase` anew from the new overlays before you render.
 
 To read a position:
 - **Off the overlay**: pixels divided by 600 are inches. The picture is far larger than your viewer shows, so cut a part out and add its offset: `magick d/page-0009-diag.png -crop 1800x1200+0+3600 +repage part.png`.
@@ -152,8 +152,11 @@ To read a position:
 
 **Take the smallest edit that does it.** Junk inside or beside the text: `erase`. An edge that cuts print, or takes in junk: `nudge` that edge. The whole box wrong: `rect`. The cut runs through letters: `splitX`, a percent or two at a time, and look at both halves.
 
+**When the cleaning itself took the print.** If line ends or a corner of the text are missing on the overlay of a photographed page and the box already reaches past them, the paper's outline was drawn through the text: the ink went before the box, and neither a box nor `disableDeskMask` brings it back. Spend no runs on other options. The last resort is to crop a copy of the photos to the open book (never the original; leave a rim of paper round the print), process the copy, and say so in the report. If the desk mask then takes print on the copy, turn it off (`"no-desk-mask": true` in `book`). Every page is then new: look at all of them again.
+
 **What a hand-made box (`rect` or `nudge`) changes besides its edges:**
 - Everything inside it is drawn, also ink that the tool had erased there; only your own `erase` takes ink out.
+- Its edge cuts whatever it crosses. Set every edge 0.05 in or more outside the outermost ink: the descenders of the last line, the ascenders and accents of the first and the hyphens at line ends are print. In the retest a box set on the last line's baseline cut the foot of a "p".
 - The page is centred on the whole box, side notes included, no longer on the text block. Bring the text back into line with `offset` if it stands off its neighbours'.
 - The page gets no more messages about ink left out, trimmed or erased, nor about the gutter. If your box cuts a line, nothing warns you.
 - The book's page is measured from the largest text block. In the test two boxes made the page 0.5 in shorter, and two other pages lost their last four lines.
@@ -226,6 +229,8 @@ Write down for each page the run, the resolution and the verdict (section 8).
 mkdir -p a b && pdftoppm -r 300 -gray book-clean-03.pdf a/p && pdftoppm -r 300 -gray book-clean.pdf b/p   # not -mono: it dithers at random
 for f in a/*; do cmp -s "$f" "b/${f#a/}" || echo "changed: $f"; done      # only if both have the same number of pages
 ```
+
+**The text layer** comes last and takes two commands: `pdftotext -f 9 -l 9 -layout book-clean.pdf -` for two pages, and a search for the last word of a few lines. In this version the hidden text is written wider than the printed lines: words at line ends can be missing from a search, and running headers can come out as spaced letters. No option cures it, another `--ocr-engine` does not either, and the page images are not touched by it. Say in the report what you found, in two lines, and spend no run on it.
 
 The job is done when every page of the last render has a verdict, not when the list is empty.
 
