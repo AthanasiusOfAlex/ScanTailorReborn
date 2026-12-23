@@ -109,3 +109,18 @@ The skill ships in this repository, not a separate one, so that the tool and its
    ```
    The formula builds with `swift build --disable-sandbox -c release`. It depends on `tesseract`, Xcode 16 at build time and macOS Sonoma.
 5. Push the tap.
+6. Update the installed plugin. It does not update itself, so without this step an agent reads the old skill text beside the new tool. First see whether the marketplace is still registered:
+   ```bash
+   claude plugin marketplace list
+   ```
+   - If `scantailor-reborn` is listed:
+     ```bash
+     claude plugin marketplace update scantailor-reborn
+     claude plugin update scantailor-reborn@scantailor-reborn
+     ```
+   - If it is not listed (the update then fails):
+     ```bash
+     claude plugin marketplace add AthanasiusOfAlex/ScanTailorReborn
+     claude plugin install scantailor-reborn@scantailor-reborn
+     ```
+   Then check that the installed copy is the new text: `diff ~/.claude/plugins/cache/scantailor-reborn/scantailor-reborn/X.Y.Z/skills/scantailor-reborn/SKILL.md plugins/scantailor-reborn/skills/scantailor-reborn/SKILL.md` prints nothing. A running session keeps the text it loaded: start a new one.
