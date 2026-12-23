@@ -1,20 +1,20 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-17, session 6 closed: the desk mask no longer empties a page of type (C2), a flat
-copy is not taken for a camera photo (C3), head and foot paragraphs join the body on camera pages (C4), covers are
-left out by default and drawn whole on request (`--scope`, R5, R6, C5), a printed page is not pruned as blank and
-a kept blank page is blank (C6), scan-edge strokes no longer set the box. Every page that changed was looked at by
-page reviewers (seven reviews over two runs: no page worse), and two independent reviews of the diff were fixed.
-**Release v1.1.3** was made on 2026-12-17, on the user's word, after session 6: session 6 is in it (tag `v1.1.3`
-on `545aa94`, `main` pushed; the Homebrew tap delivers 1.1.3, commit `1efd174` there, built from source with
-`brew test` and `brew audit --strict` exit 0; the plugin manifest says 1.1.3). **The installed plugin is left to
-the user** (finding 3.3 has the commands). Release v1.1.2 (sessions 4 and 5) was made the same day, v1.1.1 on
-2026-12-15.
-**Next:** session 7 (fix 7: the skill text, the tool leads of 3.4, a small retest).
+**Last updated:** 2026-12-23, session 7 closed: the skill is rewritten and was tested with operators (3.2), the
+tool leads of 3.4 are built (a manifest beside every render, an honest adjustments report, a message when
+boxes or erasures change the book's page, the `erase` key), five false alarms are cured, a page with next to no
+print is not rotated, and "Releasing" gives both ways of updating the plugin (3.3). The retest (six operator
+runs, five samples): every operator opened every unflagged page at reading resolution beside the scan; four
+runs lost nothing; on torrell.2015 two operators each cut one mark with the edge of their own rectangle, and
+the tool now lists a page when a hand-made box or an `erase` edge cuts ink.
+**Session 7 is on the branch `fix/v110-findings`** (cut from `main` at `19b63ad`), **not pushed, not merged, not
+tagged.** `main` and the last release are v1.1.3 (2026-12-17, tag `v1.1.3` on `545aa94`; v1.1.2 the same day,
+v1.1.1 on 2026-12-15). **A fault of v1.1.3 is fixed on the branch** (`ab95210`): page edits stored in a manifest
+were read back by output page number and could land on the wrong page with `--manifest <existing file>` or
+`--apply-manifest <a complete manifest>`. **The user is to be asked about a release of session 7** before
+session 8; the installed plugin is left to the user (finding 3.3 has the commands).
+**Next:** session 8 (fix 8: the text layer; release checkpoint v1.2.0).
 [RESUME.md](RESUME.md) holds the prompt for it.
-**Branch:** session 6 ran on `fix/v110-findings`, cut from `main` at `1d1fb12`; it was merged into `main`
-(fast-forward) with the release and deleted here (it was never pushed). `main` holds everything. A session cuts
-the branch again from `main`.
 **Cleared on 2026-12-18, on the user's word:** the nine worktrees under `.claude/worktrees/`, the dev runs
 `<lib>/runs/dev-s5c`, `dev-s5d`, `dev-s5e`, `dev-caj`, `dev-caj2`, the ten `dev-s6-*`, and the rings `fix-s6a`,
 `fix-s6b` (about 16 GB). A second clearing the same day, on the user's word: the superseded runs `fix-s1`,
@@ -214,7 +214,7 @@ two hours. Weekly, all models: 9 % to 24 %; Fable: 7 % to 14 %. The arbiter's co
 | 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model); the spine of a crease; JBIG2 | **Done** (2026-12-15); see the session log. Released in v1.1.2 (2026-12-17) |
 | 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | **Done** (2026-12-17, in two parts); see the two session log entries. Closing run `fix-s5d`. Released in v1.1.2 |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | **Done** (2026-12-17); see the session log. Closing run `fix-s6c`. Released in v1.1.3 |
-| 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | Open |
+| 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | **Done** (2026-12-23; on the branch, not released) |
 | 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | Open |
 | 9 | Losses before the content box (B3, B4, B2, 2.6), junk (2.3), scale (R2) | Open |
 | 10 | Camera pages (2.5), memory (2.7), the rest of 2.8 | Open |
@@ -401,6 +401,18 @@ All in `ContentBoxDetector.swift` and the placement code; one writer.
   line; no line at the page edge. The same with `--portable-backend`.
 - **2.2:** write columns one after the other. Assertion: SLE.2 p6 by `pdftotext -raw`.
 - `qpdf --check` clean on all outputs; then score text-layer accuracy, which the stretch made impossible (4.3).
+- **From session 7 (2026-12-23):**
+  - After an `erase` of the library stamp on anscombe.1963 p13 (s14) the text layer no longer holds the
+    signature "E", though the page draws it (`adhoc/s7/impl-erase/REPORT.md`): find out whether OCR reads the
+    page before or after the erasure, and why the letter goes.
+  - What the retest's operators met, as cases for the assertions (their reports:
+    `<lib>/runs/fix/retest-s7/<book>/final-report.md`): miranda.2014.01, 14 to 27 words per page past the right
+    edge of the page, "asignar" (the last word of p2) not found by a search, "permitido" read back as
+    "permitid" on p28, in poppler and in PDFKit, under all three engines; anscombe.1963 p9 and p13, footnotes
+    split into single letters ("th in k"); long.2015 and the probe `end-folio`, running headers as spaced
+    letters, which `pdftotext -raw` reads mostly right; lone folios not in the text layer at all (`end-folio`
+    p5, p8). All six operator runs told the user that search or copying is faulty: the text layer is now the
+    first thing an operator reports.
 - **Exit:** `<lib>/tools/textlayer-fit.py` good on all 26. **Ask the user about a release v1.2.0.**
 
 ### Session 9: losses before the content box, junk, scale
@@ -461,6 +473,19 @@ The least certain part: curl and perspective left in on phone photos may be impr
   (warned for the head only). Registration: a page refused only in the second pass still feeds the body line,
   and books without rule V fall back to 0.1 in (`<lib>/runs/fix/adhoc/s6/impl-heads/REPORT.md`).
   `--no-perspective` drops the flat-copy class (review A, B3).
+- **From session 7 (2026-12-23), the adjustments file and skew (2.8):** edits of the `scans` section stored in a
+  manifest are still matched by position (another `--page-range` moves them; page edits are matched by scan and
+  half since `ab95210`); with `--manifest <existing>` and a `nudge` in the file a second run nudges the stored
+  box again; `contentBox.rect` under `sN` of a split scan goes to both halves (an `erase` there is refused and
+  reported; the box should be too); a camera page keeps the text scale measured with the ink an `erase` took;
+  the report does not say how much ink an `erase` took; a rotation fills the corners with white whatever the
+  paper; a page of 1 to 4 characters on a truly skewed scan stays skewed (`36924f3` gives angle 0 below 5
+  pieces and confidence 0.5). Print wholly inside an `erase` rectangle and a full stop or accent wholly outside a
+  hand-made box give no message. One of 23 runs of torrell.2015 differed by 6 px on a page without an edit, in
+  the cached scan stage (finding 3 of the session 7 log): trace it before the closing rings of session 11.
+  The camera paper mask that takes the line ends of torrell.2015 p12 is cured by cropping the photos to the
+  book (both retest operators did it; the skill names it as the last resort): the mask's outline is the fault
+  to fix. With the desk mask on, the cropped copies lost the bottom lines of p4 and p6.
 
 ### Session 11: closure
 
@@ -497,9 +522,9 @@ stays and is listed), or left (with the reason).
 | C5 | Printed cover reduced to fragments | 3 / 0 | 6 | **Fixed** (session 6, `2c02c04`, `5bff401`, `c9f5eff`, `0243470`, `2dad38d`; run `fix-s6c`, variant `cover-to-cover`): a kept cover is drawn whole, without the content-box cut, on a page of its own; a cover kept by an edit too; the cover half of a spread is cut at the fold. 4 of 5 `drawnWhole` cases pass. **Left (session 9, with B4 and 2.3):** how a cover is drawn: anscombe.1963 s16 (cloth) comes out as weave noise (the red case, 0.19 against 0.35), pilsner.2006 s1 is 3.50 x 5.61 in on an 8.50 x 10.44 in page with edge rules, singer.1994 blotched; covers stand about 1.26 times the page height. The fold cut of a rectified spread (`2dad38d`) is tested on the mapping only: no sample has such a cover |
 | C6 | A printed page pruned as blank | 2 left out | 6 | **Fixed** (session 6, `47b6c02`, `90f70fb`, `6f198c1`, `3c313b2`, `6c14ac1`, `936f059`, `d6f4569`; run `fix-s6c`): a line of 5 glyph-sized clusters, a picture, a pair of small figures (a folio), one small glyph or a horizontal rule is print whatever OCR reads; a page with less is "possibly printed", drawn as found and listed. SLE.2 s16 is kept under both engines (6 of 6 C6 cases); the keenan.1993 advertisement is a page. A kept blank page has no black pixel (singer.1994 s5, donagan.1977 s14, long.2015 s16L), and the loss guard counts print-sized pieces on it. **Left:** a lone "1", a folio in hairline figures 1 to 2 px apart, a page of vertical rules alone are not caught; long.2015 p5 (s3L) is listed for a hair (false alarm); "possibly printed" has no corpus case; OCR and `--no-ocr` can give different page sets for a page with marks only (review B, P6: listed either way) |
 | R5, R6 | Scope: substantive pages by default, cover to cover on request | – | 6 | **Built** (session 6, `068dd2e`, `aa1af72`, `1bde6ae`, `90b9fc1`; run `fix-s6c`): `--scope substantive` (the default) or `cover-to-cover` (equal to `--no-auto-prune --cover-handling keep`); `--cover-handling keep`, `sheets`, `auto` (the default: covers are left out; `strip` is another name). The command line wins over the book section of an adjustments file, and a manifest brings its scope. The cover test finds anscombe.1963 s1, s16, pilsner.2006 s1, singer.1994 s1, s16 and no page of another sample (40 R5 and 28 R6 cases pass); the singer.1994 flaps (s2, s15) and donagan.1977 s16 (a pastedown) are pages. Every page left out is listed on stdout and by `inspect`, in plain words, with its scan. **Left:** a possibly printed end page is left out by default (listed in both lists; review A, B2); a frontispiece with a dark engraving could be dropped as a cover (review B, P8: announced); old losses on pages now kept: donagan.1977 s16 date stamps, singer.1994 s2 "(continued on back flap)" (session 9) |
-| 3.2 | The skill text, problems 1 to 13 | – | 7 | Open |
-| 3.3 | The installed plugin carries the 1.0.1 text | – | 7 and the release | **Fixed** (2026-12-15, release v1.1.1): `claude plugin marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`, moved it from 1.0.1 to 1.1.1. The plugin does not update itself: the two commands belong to every release (session 7 adds them to "Releasing"). **At v1.1.2 (2026-12-17)** the marketplace was no longer registered and the update failed; `claude plugin marketplace add AthanasiusOfAlex/ScanTailorReborn`, then `claude plugin install scantailor-reborn@scantailor-reborn`, installed 1.1.2. "Releasing" should give both paths: check `claude plugin marketplace list` first |
-| 3.4 | Tool leads from the operator runs | – | 7 | Open |
+| 3.2 | The skill text, problems 1 to 13 | – | 7 | **Fixed** (session 7, `34dacb9`, `a3c8b02`, `44ec3eb`, `79586e4`, `9b5ff5b`, `1d6e36c`, `54b06a8`): rewritten (four rules first: look at reading size beside the scan; check every page of the rendered PDF; unflagged pages lose text too; every manual edit acts beyond what it names), every message of "Pages to check" and "Pages left out" explained from the strings of the code, sections 7 and 8 kept; fact-checked against the tool (10 false statements of the draft corrected). **Retest** (six operator runs on five samples, Sonnet 5.6 medium): in every run all unflagged pages were opened at 150 DPI or more beside the scan (the campaign: sheets of 20 to 70 DPI); four runs without a loss, the lone folio of the probe kept; torrell.2015 twice with one mark cut by the edge of the operator's own rectangle (the serif of a "p" by a box, half a comma by an `erase`), and with the baseline's losses on p9, p10, p12 repaired. **Left:** operators write one verdict for all pages instead of one per page; the paragraph on the text layer describes the fault of 2.1 and is rewritten in session 8 |
+| 3.3 | The installed plugin carries the 1.0.1 text | – | 7 and the release | **Fixed** (2026-12-15, release v1.1.1): `claude plugin marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`, moved it from 1.0.1 to 1.1.1. The plugin does not update itself: the two commands belong to every release (session 7 adds them to "Releasing"). **At v1.1.2 (2026-12-17)** the marketplace was no longer registered and the update failed; `claude plugin marketplace add AthanasiusOfAlex/ScanTailorReborn`, then `claude plugin install scantailor-reborn@scantailor-reborn`, installed 1.1.2. "Releasing" should give both paths: check `claude plugin marketplace list` first. **Done in session 7** (`09ec9a8`, step 6 of "Releasing" in `docs/DEVELOPMENT.md`; the README names both too, `d3316a7`) |
+| 3.4 | Tool leads from the operator runs | – | 7 | **Built** (session 7): a render saves `<output-stem>-manifest.json` (`169fb00`, `--no-manifest`); the adjustments report counts each entry once and lists the `book` options (`cccfa44`, `622b6e2`); a message when hand-made boxes or erasures change the book's page (`57f6b15`, `a697cfa`); the `erase` key (`041d181`, `a46643f`); five false alarms cured (`d26c6a7` to `8b4f2be`); a page with next to no print is not rotated (`36924f3`); stored page edits matched by scan and half (`ab95210`, a fault of v1.1.3); from the retest, a page is listed when a hand-made box cuts ink or leaves print-sized ink out (`43aae97`, `475aebc`) and when an `erase` edge cuts ink (`fe1f7c8`). **Left (session 10):** print wholly inside an `erase` rectangle and a mark smaller than print outside a box give no message; stored `scans` edits by position; the double nudge with `--manifest`; `contentBox.rect` under `sN` of a split scan |
 | 2.1 | The text layer is stretched sideways | 21 of 26 outputs | 8 | Open |
 | 2.2 | The text layer on columns, small type, other scripts | 8 findings | 8 | Open |
 | B3 | Marks and dots of i erased under dither | 11 / 4 | 9 | Open |
@@ -1704,13 +1729,15 @@ at 1.1.3; `scripts/test.sh fast` exit 0 on it), `main` fast-forwarded and pushed
 formula points at the tag's tarball (`1efd174`), built from source, `brew test` and `brew audit --strict` exit
 0, pushed. The branch `fix/v110-findings` is deleted. The installed plugin is left to the user.
 
-### Session 7 (2026-12-23): the skill text, the tool leads of 3.4, false alarms (in progress)
+### Session 7 (2026-12-23): the skill text, the tool leads of 3.4, false alarms, the retest
 
-**State saved at 19:13, the confirming ring running, the retest next.** Branch `fix/v110-findings`, cut from `main` at
-`19b63ad`; head `79586e4`; `scripts/test.sh fast` exit 0 on `73c06c4` (618 tests, 550 in the main suite). On the user's word of this day every delegated
-agent runs on Opus 5.6 or Sonnet 5.6. Work folder of the session: `<lib>/runs/fix/adhoc/s7/` (`COMMON.md`,
-`rings.sh`, the lock `RUNLOCK`, one folder per agent with its `REPORT.md`, `bin/v113/` and `bin/s7a/` with the
-binaries of v1.1.3 and of `34dacb9`); the ledger has a line for every return.
+Branch `fix/v110-findings`, cut from `main` at `19b63ad`; nothing pushed, merged or tagged. On the user's word of
+this day every delegated agent ran on Opus 5.6 or Sonnet 5.6. Work folder of the session:
+`<lib>/runs/fix/adhoc/s7/` (`COMMON.md`, `rings.sh`, the lock `RUNLOCK`, one folder per agent with its
+`REPORT.md`, `bin/` with the binaries of v1.1.3, of `34dacb9`, `final` (of `73c06c4`, the retest's) and `final2`
+(of `1d6e36c`, the closing code)); the ledger has a line for every return. The retest is under
+`<lib>/runs/fix/retest-s7/` and `retest-s7b/` (per book: `book.pdf`, `work/` as the operator left it,
+`transcript.jsonl`, `calls.md`, `final-report.md`, `pagediff.json`, `grade.md`, `grade.json`, `evidence/`).
 
 **Merged, one commit per fix:**
 - `09ec9a8`: "Releasing" gives both ways of updating the installed plugin (3.3).
@@ -1741,7 +1768,7 @@ binaries of v1.1.3 and of `34dacb9`); the ledger has a line for every return.
   `-gray`, since `pdftoppm -mono` dithers at random at 300 DPI). Proved by the verifier's runs: the three
   claims about a hand-made box, the frame of `contentBox.rect` and `erase` on a page and on a right half (within
   0.02 in), `keep`, `drop`, a bare note, the report, the page-size message, a `--page-range` render differing
-  from the whole book. A draft until the retest is in.
+  from the whole book.
 - `d3316a7`: README and `--help` say what the code does (overlay colours, Latin and the dual engine, the `en-US`
   default, the ignored keys, a last step that checks the PDF, both commands that update the plugin).
 - `36924f3`, `37cf6a9`: a page with next to no print is not rotated (fewer than 5 pieces at least 0.04 in tall
@@ -1754,12 +1781,13 @@ binaries of v1.1.3 and of `34dacb9`); the ledger has a line for every return.
 and drew the paper's edges as four streaks (fixed, `36924f3`). A lone head folio on the last page is left out
 as possibly printed, as designed.
 
-**Finding of the session, 2 (a fault of the tool, in v1.1.3 too, being fixed):** edits stored in a manifest are
+**Finding of the session, 2 (a fault of the tool, in v1.1.3 too, fixed by `ab95210`):** edits stored in a manifest are
 read back by output page number before the left-out pages are taken away
 (`BookPipelineCoordinator.swift:1569-1576`, `:1779`). With a cover left out at the front, `--manifest <existing
 file>` and `--apply-manifest <complete manifest>` put every stored edit one page early: on anscombe.1963 a full
 page of text (s14) came out blank without a warning and the cover came back (the verifier's runs
-`adhoc/s7/skill-verify/`, m1 to m3). `impl-reviewfix` matches every stored override by scan and side.
+`adhoc/s7/skill-verify/`, m1 to m3; the implementer of the fix narrowed the condition, see below). Stored page
+edits are now matched by scan and half.
 
 **The review of the diff** (`adhoc/s7/review-a/REVIEW.md`, on `a8be8be..34dacb9`): 8 confirmed faults, the merge
 itself sound. The arbiter's rulings, all with `impl-reviewfix` (Opus 5.6 high, worktree reset to `37cf6a9`,
@@ -1789,28 +1817,128 @@ pages cleared from it (`adhoc/s7/flags-s6c-to-s7a.txt`); loss checks entry by en
 five red), `check-placement.py` 51 of 52 (vasquez.1631 p12). No page reviewer was needed: no page's box,
 placement or count changed.
 
-**Running (19:13):** rings 1 to 3 as `fix-s7b` on the closing code (started 19:12, about 25 minutes; log
-`adhoc/s7/rings-fix-s7b.log`, 70 KB: grep it, never print it whole; **no build in the main checkout until it
-ends**). The closing binary is `adhoc/s7/bin/final/scantailor-reborn-cli`.
+**`fix-s7b` (rings 1 to 3 on `79586e4`, the binary `bin/final`, 19:12 to 19:36) is read:** against `fix-s7a` the
+layout changed on 0 pages of all 30 samples and probes, the ink drawn is equal page for page, no line of "Pages
+to check" differs (`adhoc/s7/flags-s7a-to-s7b.txt`); the loss checks and the totals of `check-detection.py` (118
+of 123) and `check-placement.py` (51 of 52) are those of `fix-s7a`. It is the baseline of the retest.
 
-**Next, in this order:** read `fix-s7b` as `fix-s7a` was read (`sh -c` around the sample list for
-`scripts/corpus/flags-diff.py <lib>/runs/fix-s7a <lib>/runs/fix-s7b <samples> --json …`; expected: layout
-changed on 0 pages, ink equal, the check totals equal); then the retest: five operators (Sonnet 5.6 medium, all
-at once: the wrapper `<lib>/runs/fix/retest-s7/bin/scantailor-reborn-cli` lets one `process` run at a time) on
-long.2015, torrell.2015, miranda.2014.01, anscombe.1963 and the probe `end-folio`, each given
-`<lib>/runs/fix/retest-s7/<book>/book.pdf`, the wrapper's path as the tool, the path of the repository's
-`plugins/scantailor-reborn/skills/scantailor-reborn/SKILL.md` and the one request of the campaign ("make a clean
-black-and-white PDF and make sure the pages come out right"; nobody can be asked; a command can wait minutes for
-the machine: give long timeouts); then for each `<lib>/tools/agent-calls.py <the operator's transcript .jsonl>
--o <book>/calls.md`, its final report saved as `<book>/final-report.md`, `agent-pagediff.py
-<lib>/runs/fix-s7b/<book>/default/out.pdf <its output>` to `<book>/pagediff.json` (the probe's baseline is a
-run of the final binary on it), and two graders (Opus 5.6 high) with `adhoc/s7/retest/GRADE-BRIEF.md` (one for
-long.2015 and torrell.2015, one for miranda.2014.01, anscombe.1963 and the probe); the arbiter looks at every
-page graded worse. Exit: operators open unflagged pages at reading resolution, and no operator causes a new
-loss. Then close the session: closure rows 3.2, 3.3, 3.4 and the sessions table, this log entry turned into
-the closed form (what was done, the costs from the ledger: about 30 points up to 19:13 for sixteen agents),
-session 8 gets the open points (OCR no longer reads the signature "E" on anscombe.1963 p13 after an `erase`;
-stored `scans` edits by position; the white fill of a rotation; a page of 1 to 4 characters on a skewed scan;
-the double nudge with `--manifest`), and RESUME.md rewritten for session 8 (fix 8: the text layer; release
-checkpoint v1.2.0). Nothing is pushed, merged or tagged without the user's word; the user is to be told that
-v1.1.3 has the stored-manifest fault and asked about a release.
+**The retest** (five operators, Sonnet 5.6 medium, each given the scan, the tool behind a wrapper that lets one
+`process` run at a time, the path of the skill and the campaign's one request; two graders, Opus 5.6 high, with
+`adhoc/s7/retest/GRADE-BRIEF.md`; every claim below that names a page was seen by the arbiter on the graders'
+crops):
+
+| Run | Runs of the tool | Unflagged pages opened at reading resolution, scan beside | New loss of print | Against the baseline |
+|---|---|---|---|---|
+| miranda.2014.01 (the control) | 4 | 20 of 20 | none | no box changed; 27 pages identical, p19 equal (the operator passed `--no-dewarp`) |
+| anscombe.1963 | 7 | 12 of 12 | none | p1 better (the stamp whole: the automatic box cuts "WISCONSIN" off it), 13 equal on a page of 5.84 x 9.9 in set for the book; stamps and handwriting kept |
+| long.2015 | 7 | 23 of 23 | none | 30 pages identical; p23 (a leaf-edge shadow drawn as a bar on a blank verso) and p26 (a sliver above folio 149) better, by `erase`; the campaign's operator cut folio 208 off with a box here |
+| end-folio (the probe) | 7 | 6 of 6 | none | p8 better: the lone folio "8", left out as "possibly printed" and listed, was looked up on the scan and kept (`"keep": true`); the lone "5" whole and upright |
+| torrell.2015 | 18 | 10 of 10 (all 12 at 300 DPI after the last edit) | **one, very small:** p7 (s4L), the foot serif of the "p" of "séparés" in the last line, cut by the bottom edge of a hand-made box; the word reads | 7 pages better, 4 equal, p7 worse. Repaired: p12 six line ends and "que" (the "e" still shaved), p9 the "e" of "de", p10 the header "C", the fore-edge strip of p2, the place of p11 |
+
+**Exit, first part (operators open unflagged pages at reading resolution): met in all five runs.** In the
+campaign the same samples were judged from sheets of 20 to 70 DPI. **Exit, second part (no operator causes a new
+loss): met in four runs, missed by one serif in the fifth.** The torrell.2015 operator found that no option
+brought back the line ends of p12 (the camera paper mask takes them before the box), cropped copies of the
+photos to the book, turned the desk mask off and set a box by hand on all 12 pages; one of the twelve boxes sat
+on the baseline of the last line. The skill said that nothing warns of that; the tool said nothing.
+
+**What the retest changed:**
+- `43aae97`, `475aebc` (`impl-boxcut`, Opus 5.6 high, two turns; `adhoc/s7/impl-boxcut/REPORT.md`): a page with a
+  hand-made box is listed under "Pages to check" when an edge of the box cuts through ink (`the hand-made box
+  cuts through N pieces of ink at its bottom edge (W x H in, X in from its left edge): the part outside is not
+  drawn; widen the box if it is print`, from 20 px of ink outside and 2 px deep at 600 DPI, with a suggested
+  entry: the box widened) and when print-sized ink lies wholly outside it (`ink left out of the hand-made box
+  and not drawn: N print-sized pieces above, M left (the largest no taller than a line: …)`; "a line" is 1.9 core
+  heights). Manifest field `handMadeBoxInk` (`decodeIfPresent`). On the first operator's files p7 is listed for
+  the "p" and p11 for a comma's tail (21 px); the suggested boxes cure both. The second line fires on 11 of the
+  12 torrell.2015 pages, all shadow, leaf edges and desk there: **the arbiter keeps it** (a false alarm is the
+  lesser error; a folio left out of a box was the campaign's loss on long.2015 s15L, and the line names the "2"
+  of that 208). Not covered: a full stop or an accent wholly outside a box. Pages without a hand-made box:
+  images, page boxes, OCR words and "Pages to check" identical to `bin/final` (anscombe.1963).
+- `9b5ff5b`, `1d6e36c`: the skill, from question 7 of the five grades. Added: the text layer is checked last with
+  two commands, reported in two lines, and no run is spent on it (four of five operators spent calls on the stretched
+  text, three of them trial renders with another engine; finding 2.1); a stamp that the box cuts through or that makes its page taller may stay
+  or be completed; the cache sentence (a change in `book` can redo every scan); `page-size` rescales
+  photographed pages, so boxes and erasures are read anew (it spoiled one render of torrell.2015); what to do
+  when the cleaning itself took the print (crop a copy of the photos, the last resort); every edge of a box 0.05
+  in outside the ink; the two new lines in the table.
+- Not followed in four of five runs, and left as it is: one verdict per page in `review/` (operators wrote one
+  line for all pages); `HANDOFF.md` updated before the render. Section 8 was kept otherwise (work folder,
+  adjustments with notes, saved runs, both files at the end).
+
+**The second run of torrell.2015** (`<lib>/runs/fix/retest-s7b/`, a fresh operator, Sonnet 5.6 medium, on the
+binary `bin/final2` and the skill of `1d6e36c`; 10 runs of the tool against 18): every page opened at 150 DPI
+after the last edit; 6 pages better than the baseline, 6 equal, none worse; the same repairs as the first
+operator's (p12 line ends and "que", p9, p10, p2). It cropped copies of the photos as the skill's new paragraph
+says, set no box by hand, spent no run on the text layer, and erased desk and leaf edges with large `erase`
+rectangles on eight pages. **One new loss, very small:** p12 (s6R), the right half of the comma after
+"Marietti," went with the edge of a rectangle (seen by the arbiter on
+`retest-s7b/torrell.2015/evidence/12-marietti-comma.png`). It read the rectangles off overlays scaled to a
+third, and wrote no decision for the five pages still listed for ink left out (none of it print). So the second
+part of the exit is missed on torrell.2015 in both runs, each time by one mark at the edge of the operator's
+own rectangle, where the tool was silent. No third run was made: the cure is the tool's, below.
+
+- `fe1f7c8` (`impl-boxcut`, a third turn): a page is listed when the edge of an `erase` rectangle cuts through
+  ink (`an erase rectangle cuts through N pieces of ink (W x H in, X in from the left and Y in from the top of
+  the page): the part inside is erased; move the edge if it is print`; measured against the union of the page's
+  rectangles, the floor of a box edge; manifest field `eraseEdgeInk`). On the second operator's files p12 is
+  listed for the comma; p2 (a leaf-edge speck), p6 and p9 (shadows, marked `it is taller than a line of text`)
+  are listed too; long.2015's two erasures get no line. Print wholly inside a rectangle gives no line.
+- `54b06a8`: the skill: every edge of an `erase` rectangle 0.05 in from the type, read off the overlay at full
+  size; the new line in the table.
+
+**Finding of the session, 3 (open, session 10): a run is not always repeatable.** In the implementer's identity
+check one of 23 runs of torrell.2015 differed from the others on p11 by 6 px, a page without an edit; the
+difference sits in the cached scan stage (a rerun on that cache repeats it, a fresh cache does not). Its guess,
+not tested: a silent fall back from Metal to the CPU. `adhoc/s7/impl-boxcut/REPORT.md`, "Task 2"; the runs
+and their caches are kept under `<lib>/runs/dev-s7-boxcut/erase-torrell*/` as the evidence. The table of
+models above calls runs deterministic; until this is traced, one differing page in a ring is run again before
+it is believed.
+
+**`fix-s7c` (rings 1 to 3 on `1d6e36c`, the binary `bin/final2`, 20:47 to 21:10) is read:** against `fix-s7b`
+the layout changed on 0 pages of 30, the ink is equal page for page, no line of "Pages to check" differs
+(`adhoc/s7/flags-s7b-to-s7c.txt`); loss checks ring 2 pass 55, manual 21, fail 6, stale 1, ring 3 pass 29,
+manual 7, fail 6, nothing worse; `check-detection.py` 118 of 123 (red as before: pellegrino.1988 s3L twice,
+anscombe.1963 s16 cover-to-cover, vasquez.1631 twice), `check-placement.py` 51 of 52 (vasquez.1631 p12). No
+page reviewer was needed in this session: no page's box, placement or count changed in any ring; the pages the
+operators changed were graded page by page.
+
+**`fix-s7d` (rings 1 to 3 on `54b06a8`, the binary `bin/final3`, 21:24 to 21:48) is the closing run:** against
+`fix-s7c` the layout changed on 0 pages of 30, no line of "Pages to check" differs
+(`adhoc/s7/flags-s7c-to-s7d.txt`), the loss checks and the totals of `check-detection.py` (118 of 123) and
+`check-placement.py` (51 of 52) are equal, the ink of ring 2 is equal page for page. **In ring 3 simpson.1968
+p4 and p8 differ by 11 and 12 px of ink** (of 4 and 5 million): finding 3 again, this time inside a ring. Two
+more runs of simpson.1968 with the same binary, alone, with fresh caches (`fix-s7d-rerun1`, `-rerun2`), give all
+16 page images identical to `fix-s7c` and to each other; `fix-s7a`, `fix-s7b` and `fix-s7c` agree to the pixel
+too. So the difference is not the change, and one run in about six of this sample is off by a few pixels.
+**Compare simpson.1968 against `fix-s7d-rerun1`, every other sample against `fix-s7d`.** Both cases of the
+finding are photographed pages (torrell.2015 p11, simpson.1968 p4, p8).
+
+**Costs (measured).** First window (resets 20:10): 19 % at the start (17:24), 47 % at 19:13, 53 % at 19:46, its
+last reading; about 36 points for eleven agents, five operators and the first grader. Second window: 2 % at
+20:40, 7 % at 21:48, with the second grader, three turns of `impl-boxcut`, the sixth operator and its grader.
+Per agent (Opus 5.6 high unless said): the skill's draft 335k tokens, 7 min; the diagnosis of the alarms 337k, 14
+min; implementers 117k to 360k and 28 to 47 min (`impl-boxcut` 360k over three turns, 28 min of work); the
+review of the diff 342k, 5 min; the skill's fact-check 176k, 91 calls, 31 min; an operator (Sonnet 5.6 medium)
+144k to 330k and 5 to 18 min, the five together about 3 points; a grader 110k to 278k and 5 to 7 min for one to
+three runs. A ring (rings 1 to 3, variants, checks) takes 24 minutes of the machine and no tokens; four were
+run. Weekly limits at the close: all models 50 %, Fable 59 %.
+
+**Lessons.**
+- The retest found what no review, fact-check or ring had: both losses came from the edge of the operator's own
+  rectangle, a place where the tool was silent by design. A change of the skill is tested with an operator
+  before it is called done, and what an operator can break silently gets a warning before a sentence.
+- Operators follow the rules that stand first and are short (reading size, beside the scan, every page of the
+  PDF): six of six runs. They skip bookkeeping (a verdict per page), and they read coordinates off scaled
+  overlays.
+- The text layer is the first thing every operator reports now that the pages are right: session 8 is next for
+  a reason.
+- The implementers did not edit SKILL.md; they handed over the exact strings, and the arbiter wrote the skill.
+  No merge conflict in the skill all session, where the first wave (which edited it) had three in other
+  documents.
+- A fact-checker that runs every claim of a document against the tool is worth its 31 minutes: ten false
+  statements in a draft written from the code.
+- The arbiter wrote two clock times without reading `date` (corrected) and printed a 70 KB log once: the rules
+  on both stand.
+- `rings.sh` started with `nohup … &` reports its end at once: watch the log's `done` line with a background
+  loop instead.
