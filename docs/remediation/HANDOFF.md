@@ -1706,37 +1706,53 @@ formula points at the tag's tarball (`1efd174`), built from source, `brew test` 
 
 ### Session 7 (2026-12-23): the skill text, the tool leads of 3.4, false alarms (in progress)
 
-**State saved at 17:45, wave 1 running.** Branch `fix/v110-findings`, cut from `main` at `19b63ad`. On the user's
-word of this day every delegated agent runs on Opus 5.6 or Sonnet 5.6. Work folder of the session:
-`<lib>/runs/fix/adhoc/s7/` (`COMMON.md`, `rings.sh`, the lock `RUNLOCK`, one folder per agent with its
-`REPORT.md`); the ledger has a line for every return.
+**State saved at 18:25, wave 2 running.** Branch `fix/v110-findings`, cut from `main` at `19b63ad`; head
+`34dacb9`; `scripts/test.sh fast` exit 0 on `b6e5c6c` (602 tests). On the user's word of this day every delegated
+agent runs on Opus 5.6 or Sonnet 5.6. Work folder of the session: `<lib>/runs/fix/adhoc/s7/` (`COMMON.md`,
+`rings.sh`, the lock `RUNLOCK`, one folder per agent with its `REPORT.md`, `bin/v113/` and `bin/s7a/` with the
+binaries of v1.1.3 and of `34dacb9`); the ledger has a line for every return.
 
-- **Done:** `09ec9a8`, "Releasing" in `docs/DEVELOPMENT.md` gives both ways of updating the installed plugin
-  (3.3). The model table above names the 5.6 versions.
-- **The skill draft** is at `adhoc/s7/skill-draft/SKILL.md` (311 lines, with `NOTES.md`): read whole by the
-  arbiter, not yet in the repository. It waits for the exact strings of the tool leads (five places marked
-  `TOOL-LEAD`) and for the false-alarm cures. Its notes list eleven differences between README, `usageText` and
-  the code (overlay colours, Latin selects the dual engine, the `en-US` default, `--manifest` reads an existing
-  file, any `pages` entry keeps a left-out page): to correct in the README and `usageText` after the merges.
-  Three claims about a hand-made box are from the code only (erased ink inside it is drawn, the page is centred
-  on the whole box, the loss messages stop): to a verifier with the final binary.
-- **Running, each in a worktree, test-first (Opus 5.6 high):** `impl-report` (a render writes
-  `<output-stem>-manifest.json`, write-only, `--no-manifest`; the adjustments report counts each entry once and
-  lists book options; a book-level message when hand-made boxes change the book's page), `impl-erase` (the
-  `erase` key under `pages`), `impl-alarms` (the five cures the arbiter accepted from
-  `adhoc/s7/diag-alarms/REPORT.md`: leaf edges with hairlines at least 0.25 in tall, the side name, outward
-  rounding of suggested rects, `shiftTooLarge` with a mid-page header, a hair on a blank page; not cured, to be
-  explained in the skill: scan corners, the gutter strip, the foot strip, `ambiguousTop`), `impl-skew` (see the
-  finding below).
-- **Finding of the session:** the new probe `<lib>/_probes/end-folio/` (ten scans,
-  `<lib>/tools/make-end-folio-probe.py`) has a page holding only a drop folio "5": v1.1.3 rotates it by 15
-  degrees (skew -14.99, confidence 0.03, listed) and draws the paper's edges as four streaks; with "12" in its
-  place the page is upright and "possibly printed". A lone head folio on the last page is left out as possibly
-  printed, as designed.
-- **Next, in this order:** merge the implementers' commits one by one with `scripts/test.sh fast` after each;
-  correct README and `usageText`; put the edited skill into the plugin copy and run `scripts/sync-skill.sh`; an
-  independent review of the diff and a verifier of the skill's claims; rings 1 to 3 as `fix-s7a` with
-  `adhoc/s7/rings.sh`, page reviewers on changed pages; the retest (operators Sonnet 5.6 medium on long.2015,
-  torrell.2015, miranda.2014.01, anscombe.1963 and the probe `end-folio`, work folders under
-  `<lib>/runs/fix/retest-s7/<book>/`, the tool behind a wrapper that takes the lock; graders Opus 5.6 high with
-  `adhoc/s7/retest/GRADE-BRIEF.md`); close the session here and rewrite RESUME.md for session 8.
+**Merged, one commit per fix:**
+- `09ec9a8`: "Releasing" gives both ways of updating the installed plugin (3.3).
+- `169fb00`: a render saves `<output-stem>-manifest.json` beside the PDF (write-only; `--no-manifest`).
+- `cccfa44`: the adjustments report counts each entry once and lists the `book` options with what overrode them
+  (the cause of "5 applied" for 4 entries: `scans` and `pages` shared one table). `622b6e2`: an entry that
+  holds only a note is no edit (it kept a left-out page silently).
+- `57f6b15`, `a697cfa`: "The book's page is now A x B in; without the hand-made boxes (…) it would be C x D in.
+  Every page is placed anew on it: look at every page again.", from 0.01 in, at the end of the adjustments
+  report and first under "Pages to check" (run and `inspect --pages`). long.2015 with the operator's file of the
+  campaign: 5.41 x 8.10 in, 8.08 without the box of s15L. torrell.2015 no longer shows the case (7.25 in tall
+  with and without the boxes).
+- `041d181`, `a46643f`: the `erase` key under `pages` (rectangles in the frame of `contentBox.rect`, the cleaned
+  page as `page-NNNN-diag.png` shows it; applied after the cached cleaning; orange outline on the overlay). Seen
+  by the arbiter: anscombe.1963 p13 without its library stamp takes the book's page, text and signature whole;
+  hofstadter.1970 p3 needs four rectangles (corner marks hold the box too). Open: OCR no longer reads the
+  signature "E" on anscombe.1963 p13 (session 8).
+- `d26c6a7`, `4b9c6c1`, `542a165`, `ee386ff`, `7c13857`, `8b4f2be`: the false alarms. Diagnosis
+  `adhoc/s7/diag-alarms/REPORT.md` (a Python copy of the review, equal to the tool on 36 of 36 manifests); the
+  arbiter accepted five cures and tightened the leaf-edge rule (hairlines at least 0.25 in tall), so 6 pages
+  leave for it, not 14. On the `fix-s6c` manifests 9 pages leave the list (long.2015 p5, 9, 11, 19,
+  miranda.2014.01 p25, vasquez.1631 p8, p13 and two more), 7 lines change their side name, every suggested rect
+  is rounded outward (176 of 196 cut 1 to 3 px before). Not cured, explained in the skill: scan corners, the
+  gutter strip, the foot strip, `ambiguousTop`.
+- `34dacb9`: the skill, rewritten (312 lines; the draft of `adhoc/s7/skill-draft/` with the arbiter's edits and
+  the exact strings of the leads), mirrors synced. A draft until the verifier and the retest are in.
+
+**Finding of the session:** the new probe `<lib>/_probes/end-folio/` (ten scans,
+`<lib>/tools/make-end-folio-probe.py`) has a page holding only a drop folio "5": v1.1.3 rotates it by 15 degrees
+(skew -14.99, confidence 0.03, listed) and draws the paper's edges as four streaks; with "12" in its place the
+page is upright and "possibly printed". A lone head folio on the last page is left out as possibly printed, as
+designed.
+
+**Running (18:25):** `impl-skew` (Opus 5.6 high, worktree: trace, a rule simulated over the `fix-s6c` manifests,
+test-first), `review-a` (Opus 5.6 high, the diff `a8be8be..34dacb9`), `skill-verify` (Opus 5.6 high: every
+command and claim of the skill against `bin/s7a`, the three claims about a hand-made box by runs), `doc-sync`
+(Sonnet 5.6 medium: eight corrections of README and `usageText` in the main checkout, uncommitted).
+
+**Next, in this order:** commit `doc-sync`'s edits after a build and the fast tests; merge `impl-skew`; fix what
+`review-a` and `skill-verify` find; rings 1 to 3 as `fix-s7a` with `adhoc/s7/rings.sh` (the placement and
+detection checks, the loss checks against `fix-s6c`, `flags-diff.py`), page reviewers on pages whose box,
+placement or page count changed; the retest (operators Sonnet 5.6 medium on long.2015, torrell.2015,
+miranda.2014.01, anscombe.1963 and the probe `end-folio`, work folders under `<lib>/runs/fix/retest-s7/<book>/`,
+the tool behind a wrapper that takes the lock; graders Opus 5.6 high with `adhoc/s7/retest/GRADE-BRIEF.md`);
+close the session here (closure rows 3.2, 3.3, 3.4, the costs) and rewrite RESUME.md for session 8.
