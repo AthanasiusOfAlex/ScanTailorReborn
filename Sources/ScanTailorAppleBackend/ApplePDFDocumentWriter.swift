@@ -7,8 +7,9 @@ import ScanTailorCore
 /// Apple CoreGraphics / CoreText implementation of `PDFDocumentWriter` (`~Copyable`).
 ///
 /// Writes 1-bit monochrome (`BitsPerComponent = 1`, `DeviceGray`) page rasters at 300 DPI
-/// along with an invisible, selectable, searchable OCR text layer (`CGTextDrawingMode.invisible`)
-/// positioned accurately over the page glyphs.
+/// along with an invisible, selectable, searchable OCR text layer (`CGTextDrawingMode.invisible`):
+/// each recognized line is written over its printed line, at the line's height and stretched or squeezed to
+/// the line's width.
 ///
 /// The pages are drawn through Quartz, which compresses the images with Flate. Each page's bitmap is also
 /// encoded as a lossless JBIG2 generic region, and `finalize()` swaps the Quartz image streams for those
@@ -214,10 +215,15 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
 
             guard pdfWidth > 0.5 && pdfHeight > 0.5 else { continue }
 
-            // Deduplicate font objects in the generated PDF: use a single base CTFont (12 pt Helvetica)
-            // and apply vertical (font size) & horizontal (bounding box fitting) scaling via CGAffineTransform textMatrix.
+            // One font object for the whole document: every line is set in the base font (12 pt Helvetica) and
+            // brought to the size and width of its printed line by the transformation matrix of the page, not by
+            // the text matrix. A text matrix scales the glyphs but Quartz writes their advances unscaled, so a
+            // line came out as wide as its text in 12 pt type whatever its box (FINDINGS 2.1).
+            // No ligatures: Quartz writes a ligature glyph ("fi", "fl") as a text object of its own with the
+            // letters as replacement text, and poppler then reads the word in three pieces.
             let attributes: [CFString: Any] = [
-                kCTFontAttributeName: baseOCRFont
+                kCTFontAttributeName: baseOCRFont,
+                kCTLigatureAttributeName: 0
             ]
             guard let attributedString = CFAttributedStringCreate(
                 kCFAllocatorDefault,
@@ -232,28 +238,20 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
             var descent: CGFloat = 0
             var leading: CGFloat = 0
             let naturalWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+            guard naturalWidth > 0.1 else { continue }
 
             let targetHeight = CGFloat(pdfHeight) * 0.85
             let verticalScale = max(0.1, targetHeight / 12.0)
-            let scaledNaturalWidth = naturalWidth * verticalScale
-
-            let horizontalScale: CGFloat
-            if scaledNaturalWidth > 0.1 {
-                horizontalScale = (CGFloat(pdfWidth) / scaledNaturalWidth) * verticalScale
-            } else {
-                horizontalScale = verticalScale
-            }
-
+            let horizontalScale = CGFloat(pdfWidth) / naturalWidth
             let baselineY = CGFloat(pdfY) + max(0, descent * verticalScale)
-            pdfContext.textMatrix = CGAffineTransform(
-                a: horizontalScale,
-                b: 0,
-                c: 0,
-                d: verticalScale,
-                tx: CGFloat(pdfX),
-                ty: baselineY
-            )
+
+            pdfContext.saveGState()
+            pdfContext.translateBy(x: CGFloat(pdfX), y: baselineY)
+            pdfContext.scaleBy(x: horizontalScale, y: verticalScale)
+            pdfContext.textMatrix = .identity
+            pdfContext.textPosition = .zero
             CTLineDraw(line, pdfContext)
+            pdfContext.restoreGState()
         }
 
         pdfContext.restoreGState()
