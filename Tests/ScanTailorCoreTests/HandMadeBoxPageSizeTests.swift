@@ -111,6 +111,24 @@ struct HandMadeBoxPageSizeTests {
         #expect(names((1...23).map { "s\($0)" }).contains("s19, s20 and 3 more)"))
     }
 
+    @Test("The run's closing summary carries the message first under Pages to check, also when no page is listed")
+    func closingSummary() async throws {
+        var manifest = try await Self.run("{ \"pages\": { \"s3\": { \(Self.taller) } } }")
+        let message = "  " + ScanTailorCLI.formatPageSizeChange(try #require(manifest.adjustments?.pageSizeChange))
+        #expect(ScanTailorCLI.reviewFindings(manifest).isEmpty)
+        #expect(ScanTailorCLI.formatReviewSummary(manifest) == "Pages to check: every page\n" + message)
+
+        // With a page listed (its box runs past the canvas).
+        manifest.pages[4].layoutPlan.destinationOrigin.y = manifest.pages[4].layoutPlan.canvasSize.height - 100
+        let lines = try #require(ScanTailorCLI.formatReviewSummary(manifest)).components(separatedBy: "\n")
+        #expect(lines.count == 2 && lines[0].hasPrefix("Pages to check (1): [5]. Reasons") && lines[1] == message, "\(lines)")
+
+        // Without a change nothing is said of it.
+        manifest.adjustments?.pageSizeChange = nil
+        #expect(try #require(ScanTailorCLI.formatReviewSummary(manifest)).components(separatedBy: "\n").count == 1)
+        #expect(try await ScanTailorCLI.formatReviewSummary(Self.run(nil)) == nil)
+    }
+
     @Test("The change survives the manifest and shows in inspect --pages; a report without it still loads")
     func coding() async throws {
         let manifest = try await Self.run("{ \"pages\": { \"s3\": { \(Self.taller) } } }")
