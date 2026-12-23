@@ -141,6 +141,18 @@ public struct TesseractOCREngine: OCREngine, Sendable {
         self.init(configuration: Configuration(tessdataPath: tessdataPath, defaultLanguages: defaultLanguages))
     }
 
+    private init(configuration: Configuration, handlePool: HandlePool) {
+        self.configuration = configuration
+        self.handlePool = handlePool
+    }
+
+    /// This engine with another page segmentation mode; the two share their loaded language models.
+    public func segmenting(_ mode: PageSegmentationMode) -> TesseractOCREngine {
+        var configuration = configuration
+        configuration.pageSegmentationMode = mode
+        return TesseractOCREngine(configuration: configuration, handlePool: handlePool)
+    }
+
     /// The settings (with `variables` in key order) and the Tesseract and Leptonica versions.
     public var cacheIdentity: String {
         let c = configuration
@@ -430,17 +442,13 @@ public struct TesseractOCREngine: OCREngine, Sendable {
 
     // MARK: - Core Recognition Pipeline
 
-    private func recognizePix(
-        _ pix: borrowing LeptonicaPix,
-        imageWidth: Int,
-        imageHeight: Int,
-        dpi: Int,
-        languages: [String]
-    ) throws(OCRError) -> [RecognizedTextObservation] {
-        if Task.isCancelled {
-            throw .cancelled
-        }
+    /// Whether the language data that recognizing `languages` takes is installed.
+    public func hasData(for languages: [String]) -> Bool {
+        (try? resolveData(for: languages)) != nil
+    }
 
+    /// The `tessdata` directory and the language string that recognizing `languages` takes; throws when a file is missing.
+    private func resolveData(for languages: [String]) throws(OCRError) -> (path: String, languages: String) {
         let requestedLanguageString = Self.buildLanguageString(
             from: languages,
             fallback: configuration.defaultLanguages
@@ -482,7 +490,21 @@ public struct TesseractOCREngine: OCREngine, Sendable {
                 )
             }
         }
-        let languageString = resolvedLangs.joined(separator: "+")
+        return (tessdataPath, resolvedLangs.joined(separator: "+"))
+    }
+
+    private func recognizePix(
+        _ pix: borrowing LeptonicaPix,
+        imageWidth: Int,
+        imageHeight: Int,
+        dpi: Int,
+        languages: [String]
+    ) throws(OCRError) -> [RecognizedTextObservation] {
+        if Task.isCancelled {
+            throw .cancelled
+        }
+
+        let (tessdataPath, languageString) = try resolveData(for: languages)
 
         let handleKey = HandleKey(
             datapath: tessdataPath,

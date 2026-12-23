@@ -476,4 +476,27 @@ struct TesseractOCREngineTests {
         let matches = pdfDoc.findString("SCANTAYLOR", withOptions: [.caseInsensitive])
         #expect(!matches.isEmpty)
     }
+
+    // MARK: - Second read of what another engine leaves out
+
+    private struct FirstLineOnly: OCREngine {
+        func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] {
+            [RecognizedTextObservation(text: "The first line was read", confidence: 1, boundingBox: Rect2D(x: 0.02, y: 0.03, width: 0.6, height: 0.14))]
+        }
+    }
+
+    @Test("Tesseract reads the lines and the lone figure that the first engine leaves out", .enabled(if: TesseractOCREngine().hasData(for: ["en-US"])))
+    func fillsGaps() async throws {
+        let page = try Self.renderSyntheticTextPage(
+            lines: ["The first line was read", "but the second was left out", "", "", "7"], width: 2400, height: 1100, dpi: 600, fontSize: 100
+        ).binary
+        let tesseract = TesseractOCREngine()
+        let engine = GapFillingOCREngine(
+            primary: FirstLineOnly(), blockFiller: tesseract.segmenting(.auto), lineFiller: tesseract.segmenting(.singleLine),
+            figureFiller: tesseract.segmenting(.singleChar)
+        )
+        let result = try await engine.recognizeText(in: page, dpi: 600, languages: ["en-US"])
+        #expect(result.map(\.text) == ["The first line was read", "but the second was left out", "7"])
+        #expect(engine.cacheIdentity.contains("TesseractOCREngine"))
+    }
 }
