@@ -48,6 +48,10 @@ struct UncoveredPrint {
     /// The boxes of the result, with their slack, in pixels.
     private let covers: [Rect2I]
     private let dpi: Double
+    /// The glyph-sized pieces that were left out.
+    private let glyphs: [InkPieces.Divided]
+    /// The ink of a piece of type that was read; 0 without enough of them: nothing is measured by it then.
+    private let typeInk: Double
 
     init(in bitmap: borrowing BinaryBitmap, dpi: Int, observations: [RecognizedTextObservation]) {
         let d = Double(max(72, dpi))
@@ -69,12 +73,10 @@ struct UncoveredPrint {
             }
             if Self.isLeftOut(piece) { glyphs.append(piece) } else { covered.append(piece.inside.ink + piece.outside.ink) }
         }
-        /// The ink of a piece of type that was read; without enough of them nothing is measured by it.
         let typeInk = covered.count >= Self.typeSample ? Double(covered.sorted()[covered.count / 2]) : 0
-        let rows = Self.rows(of: glyphs, between: bars, dpi: d).filter { row in
-            let inks = row.pieces.map { $0.inside.ink + $0.outside.ink }.sorted()
-            return Double(inks[inks.count / 2]) >= Self.rowInk * typeInk
-        }
+        let rows = Self.rows(of: glyphs, between: bars, dpi: d).filter { Self.isType($0.pieces, typeInk: typeInk) }
+        self.glyphs = glyphs
+        self.typeInk = typeInk
         var regions: [Region] = []
         for rows in Self.blocks(of: rows) {
             let long = rows.filter { $0.pieces.count >= Self.linePieces }
@@ -110,7 +112,21 @@ struct UncoveredPrint {
         return (image, frame)
     }
 
+    /// Whether a box (in pixels of the page) holds left-out pieces of the page's type. A block is read whole, and with it
+    /// what shows through between its lines; Tesseract also reads words where there is only the edge of a rule.
+    func holdsType(_ box: Rect2D) -> Bool {
+        Self.isType(glyphs.filter { piece in
+            let x = Double(piece.box.minX + piece.box.maxX) / 2, y = Double(piece.box.minY + piece.box.maxY) / 2
+            return x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY
+        }, typeInk: typeInk)
+    }
+
     // MARK: - Pieces
+
+    private static func isType(_ pieces: [InkPieces.Divided], typeInk: Double) -> Bool {
+        let inks = pieces.map { $0.inside.ink + $0.outside.ink }.sorted()
+        return !inks.isEmpty && Double(inks[inks.count / 2]) >= rowInk * typeInk
+    }
 
     private static func isLeftOut(_ piece: InkPieces.Divided) -> Bool {
         Double(piece.inside.ink) < coveredPart * Double(piece.inside.ink + piece.outside.ink)

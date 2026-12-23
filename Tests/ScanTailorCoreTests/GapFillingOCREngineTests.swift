@@ -176,6 +176,26 @@ struct GapFillingOCREngineTests {
         #expect(rig.asked == 0)
     }
 
+    @Test("Of a block, a line read from print that shows through, or from no print at all, is not kept")
+    func showThroughInBlock() async throws {
+        var page = BinaryBitmap(width: Self.width, height: Self.height)
+        let lines = (0..<3).map { Self.read(Self.line(at: 300, 400 + $0 * 100, in: &page), "line \($0)") }
+        let first = Self.line(at: 300, 1500, in: &page), last = Self.line(at: 300, 1596, in: &page)
+        for i in 0..<50 { Self.fill(Rect2I(x: 300 + i * 30, y: 1560, width: 8, height: 26), in: &page) }   // between them
+        let rig = Rig(block: Filler("block") { b in
+            // The ink is 146 px high: the lines at 0, 60 and 96, and a line at the right end, beyond the print.
+            func at(_ y: Double, _ h: Double, x: Double = 0, w: Double = 1) -> Rect2D {
+                Rect2D(x: b.minX + x * b.width, y: b.minY + y / 146 * b.height, width: w * b.width, height: h / 146 * b.height)
+            }
+            return [("first", at(0, 50)), ("mirrored", at(58, 30)), ("last", at(96, 50)), ("nothing", at(0, 50, x: 1.002, w: 0.01))]
+                .map { RecognizedTextObservation(text: $0.0, confidence: 0.9, boundingBox: $0.1) }
+        })
+        let result = try await rig.engine(Primary(lines: lines)).recognizeText(in: page, dpi: 600, languages: ["en-US"])
+        #expect(rig.block.crops.count == 1 && rig.asked == 1)
+        #expect(result.map(\.text) == ["line 0", "line 1", "line 2", "first", "last"])
+        #expect(result.suffix(2).map(\.boundingBox).elementsEqual([first, last]) { Self.matches($0, $1) })
+    }
+
     @Test("Two columns with a rule between them, closer than words can be, are read apart")
     func ruleBetweenColumns() async throws {
         var page = BinaryBitmap(width: Self.width, height: Self.height)

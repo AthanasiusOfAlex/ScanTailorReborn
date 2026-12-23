@@ -60,11 +60,13 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
             }
             for line in lines where Self.isText(line, in: region.kind) {
                 let b = line.boundingBox
-                guard let onPage = Rect2D(
-                    x: (Double(frame.minX) + b.minX * Double(frame.width)) / Double(bitmap.width),
-                    y: (Double(frame.minY) + b.minY * Double(frame.height)) / Double(bitmap.height),
-                    width: b.width * Double(frame.width) / Double(bitmap.width),
-                    height: b.height * Double(frame.height) / Double(bitmap.height)
+                let pixels = Rect2D(
+                    x: Double(frame.minX) + b.minX * Double(frame.width), y: Double(frame.minY) + b.minY * Double(frame.height),
+                    width: b.width * Double(frame.width), height: b.height * Double(frame.height)
+                )
+                let w = Double(bitmap.width), h = Double(bitmap.height)
+                guard print.holdsType(pixels), let onPage = Rect2D(
+                    x: pixels.minX / w, y: pixels.minY / h, width: pixels.width / w, height: pixels.height / h
                 ).intersection(Rect2D(x: 0, y: 0, width: 1, height: 1)) else { continue }
                 if (read + filled).contains(where: { Self.isOver(onPage, $0.boundingBox) }) { continue }
                 filled.append(RecognizedTextObservation(text: line.text, confidence: line.confidence, boundingBox: onPage))
