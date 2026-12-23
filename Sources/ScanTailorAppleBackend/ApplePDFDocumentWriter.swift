@@ -223,21 +223,7 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
             // brought to the size and width of its printed line by the transformation matrix of the page, not by
             // the text matrix. A text matrix scales the glyphs but Quartz writes their advances unscaled, so a
             // line came out as wide as its text in 12 pt type whatever its box (FINDINGS 2.1).
-            // No ligatures: Quartz writes a ligature glyph ("fi", "fl") as a text object of its own with the
-            // letters as replacement text, and poppler then reads the word in three pieces.
-            let attributes: [CFString: Any] = [
-                kCTFontAttributeName: baseOCRFont,
-                kCTLigatureAttributeName: 0
-            ]
-            guard let attributedString = CFAttributedStringCreate(
-                kCFAllocatorDefault,
-                trimmed as CFString,
-                attributes as CFDictionary
-            ) else {
-                continue
-            }
-
-            let line = CTLineCreateWithAttributedString(attributedString)
+            guard let line = invisibleLine(trimmed) else { continue }
             var ascent: CGFloat = 0
             var descent: CGFloat = 0
             var leading: CGFloat = 0
@@ -264,6 +250,44 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
         }
 
         pdfContext.restoreGState()
+    }
+
+    /// The text as a line in the base font that leaves no ink, or `nil` if nothing is left of it.
+    ///
+    /// Core Text falls back to Apple Color Emoji for a character no other font has (a star, a check mark), and a
+    /// glyph of a colour font is a picture: Quartz paints it even in the invisible mode. Such characters become spaces;
+    /// the rest of the line stays and still fills the box. The font is asked, not a list of characters: which of them
+    /// fall to the colour font depends on the fonts of the system.
+    private func invisibleLine(_ text: String) -> CTLine? {
+        // Without the variation selector that asks for the colour form, a sign such as © or ❤ keeps its plain glyph.
+        let text = NSMutableString(string: text.replacingOccurrences(of: "\u{FE0F}", with: ""))
+        while text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
+            guard let line = baseFontLine(text as String) else { return nil }
+            let painted = (CTLineGetGlyphRuns(line) as? [CTRun] ?? []).filter(Self.isInColour).map(CTRunGetStringRange)
+            if painted.isEmpty { return line }
+            // From the end, so that the ranges before stay valid. Every turn leaves fewer characters that are no spaces.
+            for range in painted.sorted(by: { $0.location > $1.location }) {
+                text.replaceCharacters(in: NSRange(location: range.location, length: range.length), with: " ")
+            }
+        }
+        return nil
+    }
+
+    private static func isInColour(_ run: CTRun) -> Bool {
+        let attributes = CTRunGetAttributes(run) as NSDictionary
+        guard let font = attributes[kCTFontAttributeName] else { return false }
+        return CTFontGetSymbolicTraits(font as! CTFont).contains(.traitColorGlyphs)
+    }
+
+    private func baseFontLine(_ text: String) -> CTLine? {
+        // No ligatures: Quartz writes a ligature glyph ("fi", "fl") as a text object of its own with the
+        // letters as replacement text, and poppler then reads the word in three pieces.
+        let attributes: [CFString: Any] = [
+            kCTFontAttributeName: baseOCRFont,
+            kCTLigatureAttributeName: 0
+        ]
+        return CFAttributedStringCreate(kCFAllocatorDefault, text as CFString, attributes as CFDictionary)
+            .map(CTLineCreateWithAttributedString)
     }
 }
 

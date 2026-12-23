@@ -183,6 +183,44 @@ struct TextLayerFitTests {
         #expect(text.contains("classificatory definition of a reflex, affirmed and baffling"))
     }
 
+    /// Found by review: Core Text draws a character that no other font has with Apple Color Emoji, as a picture, and a
+    /// picture is painted whatever the text mode.
+    @Test("The hidden text leaves no ink on the page, colour emoji included", arguments: [
+        "good \u{2B50} word", "good \u{26AB} word", "good \u{2705}\u{2757} word", "good \u{2764}\u{FE0F} word", "good \u{A9}\u{FE0F} word",
+        "good 1\u{FE0F}\u{20E3} word", "good \u{1F1EE}\u{1F1F9} word", "good \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} word",
+        "good \u{1F44D}\u{1F3FD} word", "good \u{260E}\u{25CF}\u{2764} word", "\u{2B50} good word \u{2B50}",
+    ])
+    func hiddenTextLeavesNoInk(text: String) throws {
+        let page = try writePage([
+            RecognizedTextObservation(text: text, confidence: 0.9, boundingBox: normalized(36, 100, 330, 12)),
+            RecognizedTextObservation(text: "\u{2B50}\u{2B50}", confidence: 0.9, boundingBox: normalized(36, 300, 60, 30)),
+        ])
+        #expect(try inkedPixels(of: page) == 0)
+        // The words of the line are still there and still fill its box.
+        let first = try readBack("good", on: page), last = try readBack("word", on: page)
+        if text.hasPrefix("good") { #expect(abs(first.minX - 36) <= 6, "the line starts at \(first.minX), its box at 36") }
+        if text.hasSuffix("word") { #expect(abs(last.maxX - 366) <= 6, "the line ends at \(last.maxX), its box at 366") }
+    }
+
+    /// Pixels of the page, drawn at 144 dpi on white, that are not white.
+    private func inkedPixels(of page: PDFPage) throws -> Int {
+        let width = Int(Self.pageWidth) * 2, height = Int(Self.pageHeight) * 2
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let isDrawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ), let page = page.pageRef else { return false }
+            context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            context.scaleBy(x: 2, y: 2)
+            context.drawPDFPage(page)
+            return true
+        }
+        try #require(isDrawn)
+        return stride(from: 0, to: pixels.count, by: 4).count { pixels[$0] < 255 || pixels[$0 + 1] < 255 || pixels[$0 + 2] < 255 }
+    }
+
     @Test("A slanted line, whose box is far taller than its type, is not set in type as tall as the box")
     func slantedLineKeepsItsTypeSize() throws {
         // On a camera page a line that climbs across the page has a box two or three times as tall as its type.
