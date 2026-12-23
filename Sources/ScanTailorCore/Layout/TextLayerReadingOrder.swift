@@ -89,8 +89,9 @@ public enum TextLayerReadingOrder {
         /// A box across the gutter takes the boxes on its row along, unless it is taller than this: an ornament or a
         /// picture stands beside many lines, and they belong to the columns.
         static let tallestCrossingLine = 3.0
-        /// Parts within parts. The deepest stored page reaches 2.
-        static let deepestPart = 64
+        /// Parts within parts. Each takes four rows and a heading at least, so 16 fill a page of 80 lines; the deepest
+        /// stored page reaches 2.
+        static let deepestPart = 16
         /// A page with more boxes keeps the engine's order: the search takes about 21 times the square of their number.
         /// The fullest of the 738 stored pages holds 242.
         static let mostBoxes = 1000
