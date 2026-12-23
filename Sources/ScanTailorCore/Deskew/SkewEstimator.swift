@@ -57,7 +57,26 @@ public struct SkewEstimate: Sendable, Equatable, Codable {
 ///    binomial smoothing to eliminate $0^\circ$ integer-grid aliasing.
 /// 4. **Coarse-to-Fine Search**: Evaluates coarse ($0.5^\circ$), medium ($0.05^\circ$), and fine ($0.005^\circ$)
 ///    angular grids, finishing with 3-point parabolic peak interpolation for sub-$0.01^\circ$ precision.
+///
+/// A page with next to no print has no skew to measure: see ``minimumTypePieces``.
 public enum SkewEstimator {
+
+    /// A grayscale page with fewer pieces of type size than this gives no skew unless its peak is clear
+    /// (``sparsePageMinimumConfidence``): the energy of one figure is nearly the same at every angle, so its highest
+    /// point is chance, often the limit of the search (probe end-folio scan 6: a lone "5", -14.99 degrees at a
+    /// confidence of 0.03).
+    ///
+    /// Calibrated on 23 of the 26 samples and the probes (657 slices): the slices refused have 0 to 3 such pieces
+    /// and, the probe's folio apart, hold only dust and streaks; the next slice with a weak peak has 9, the next with
+    /// print 58. In synthetic type of 11 and 20 pt, words of five letters and more are straightened by the estimate;
+    /// one to three figures are as often turned the wrong way.
+    static let minimumTypePieces = 5
+    /// A piece of type size is at least this tall, in inches: the x-height of small type. Dust is shorter. No upper
+    /// limit, because the resolution of a camera photo is not known yet when its skew is measured.
+    static let typePieceMinimumInches = 0.04
+    /// A page of few pieces keeps its angle from this confidence on: a long rule, or a line of type whose letters
+    /// run together, has a clear peak.
+    static let sparsePageMinimumConfidence = 0.5
 
     /// Configuration parameters governing multi-scale skew estimation.
     public struct Configuration: Sendable, Equatable, Codable {
@@ -93,7 +112,8 @@ public enum SkewEstimator {
         }
     }
 
-    /// Estimates the rotational skew of a binary document bitmap.
+    /// Estimates the rotational skew of a binary document bitmap. A bitmap has no resolution, so the rule for pages
+    /// with next to no print (``minimumTypePieces``) is not applied.
     /// - Parameters:
     ///   - bitmap: Source 1-bit monochrome bitmap (`1` = black foreground ink).
     ///   - configuration: Estimation configuration parameters.
@@ -102,6 +122,16 @@ public enum SkewEstimator {
         in bitmap: borrowing BinaryBitmap,
         configuration: Configuration = Configuration()
     ) -> SkewEstimate {
+        measureSkew(in: bitmap, configuration: configuration).estimate
+    }
+
+    /// The estimate, and the number of retained components at least `typePieceMinimumHeight` px tall at the working
+    /// resolution.
+    private static func measureSkew(
+        in bitmap: borrowing BinaryBitmap,
+        configuration: Configuration,
+        typePieceMinimumHeight: Double = 0
+    ) -> (estimate: SkewEstimate, typePieces: Int) {
         // Step 1: Downsample to bounded working dimension
         var working = copy bitmap
         while max(working.width, working.height) > configuration.maxWorkingDimension,
@@ -111,20 +141,21 @@ public enum SkewEstimator {
         }
 
         // Step 2: Filter out non-text components (speckles, tall vertical gutter lines, huge graphic blocks)
-        let (filtered, retainedComponents) = filterTextComponents(
+        let (filtered, retainedComponents, typePieces) = filterTextComponents(
             in: working,
-            configuration: configuration
+            configuration: configuration,
+            typePieceMinimumHeight: typePieceMinimumHeight
         )
 
         // Step 3: Extract centered foreground points
         let points = extractCenteredForegroundPoints(from: filtered)
         guard points.count >= 8 else {
-            return SkewEstimate(
+            return (SkewEstimate(
                 angleDegrees: 0.0,
                 confidence: 0.0,
                 retainedComponentCount: retainedComponents,
                 retainedPixelCount: points.count
-            )
+            ), typePieces)
         }
 
         // Step 4: Hierarchical coarse -> medium -> fine projection energy search
@@ -179,18 +210,19 @@ public enum SkewEstimator {
         // A ratio of 1.75x yields 0.50, and 1.0 yields 0.0.
         let confidence = min(1.0, max(0.0, (ratio - 1.0) / 1.5))
 
-        return SkewEstimate(
+        return (SkewEstimate(
             angleDegrees: fineBestAngle,
             confidence: confidence,
             retainedComponentCount: retainedComponents,
             retainedPixelCount: points.count
-        )
+        ), typePieces)
     }
 
     /// Estimates the rotational skew of a continuous-tone grayscale document buffer.
     ///
     /// Performs fast area-averaging pyramid reduction followed by local-contrast integral binarization
-    /// so uneven illumination and dark spine shadows do not bias the projection profile.
+    /// so uneven illumination and dark spine shadows do not bias the projection profile. A page with too little print
+    /// to measure (``minimumTypePieces``) gets an angle of 0 and keeps the measured confidence.
     /// - Parameters:
     ///   - buffer: Source 8-bit grayscale buffer.
     ///   - configuration: Estimation configuration parameters.
@@ -207,7 +239,20 @@ public enum SkewEstimator {
         }
 
         let binarized = binarizeForLayoutAnalysis(workingGray)
-        return estimateSkew(in: binarized, configuration: configuration)
+        let (estimate, typePieces) = measureSkew(
+            in: binarized,
+            configuration: configuration,
+            typePieceMinimumHeight: typePieceMinimumInches * Double(workingGray.dpi)
+        )
+        guard typePieces >= minimumTypePieces || estimate.confidence >= sparsePageMinimumConfidence else {
+            return SkewEstimate(
+                angleDegrees: 0.0,
+                confidence: estimate.confidence,
+                retainedComponentCount: estimate.retainedComponentCount,
+                retainedPixelCount: estimate.retainedPixelCount
+            )
+        }
+        return estimate
     }
 
     /// Counter-rotates a `GrayscaleBuffer` by `-angleDegrees` around its center to rectify document skew.
@@ -353,14 +398,16 @@ public enum SkewEstimator {
 
     private static func filterTextComponents(
         in bitmap: borrowing BinaryBitmap,
-        configuration: Configuration
-    ) -> (bitmap: BinaryBitmap, retainedCount: Int) {
+        configuration: Configuration,
+        typePieceMinimumHeight: Double
+    ) -> (bitmap: BinaryBitmap, retainedCount: Int, typePieces: Int) {
         let maxHeight = max(24, Int(Double(bitmap.height) * configuration.maxComponentHeightFraction))
         let verticalLineMinHeight = max(20, bitmap.height / 18)
         let minPixels = configuration.minComponentPixels
         let minAspect = configuration.minTextComponentAspectRatio
 
         var retainedCount = 0
+        var typePieces = 0
         let filtered = ConnectedComponentAnalyzer.filterComponents(in: bitmap, connectivity: .eight) { comp in
             guard comp.pixelCount >= minPixels else { return false }
             let box = comp.boundingBox
@@ -370,13 +417,14 @@ public enum SkewEstimator {
                 return false
             }
             retainedCount += 1
+            if Double(box.height) >= typePieceMinimumHeight { typePieces += 1 }
             return true
         }
 
         if retainedCount == 0 && !bitmap.isEmpty {
-            return (copy bitmap, 1)
+            return (copy bitmap, 1, 0)
         }
-        return (filtered, retainedCount)
+        return (filtered, retainedCount, typePieces)
     }
 
     private static func extractCenteredForegroundPoints(
