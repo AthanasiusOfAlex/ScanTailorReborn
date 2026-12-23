@@ -336,7 +336,11 @@ Rulings R5 and R6 of the v1.1.0 stress test (the PDF's pages match the book's pa
 - Cached scans from earlier versions are not reused.
 - Skill: the scope and what is left out by default, the list "Pages left out" and how to keep a page from it, the "possibly printed" and "registration moved the page" lines, kept blank pages drawn blank.
 
-## 12. Unreleased
+## 12. v1.1.4
+
+Findings 3.2 to 3.4 of the v1.1.0 stress test (the skill text, the installed plugin, the tool leads from the operator runs), false alarms in "Pages to check", and what a retest of the new skill with six operator runs found. The plan is in [docs/remediation/HANDOFF.md](docs/remediation/HANDOFF.md) (session 7). An automatic run draws every page of the 26 samples as v1.1.3 did; what changes is what the tool reports, what an adjustments file can do, and a page that holds next to no print.
+
+- **The skill is rewritten** (plugin version 1.1.4; update the installed plugin, see "Releasing" in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)). It opens with four rules: judge text at reading size beside the scan; check every page of the rendered PDF; unflagged pages lose text too; every manual edit acts beyond what it names. Every message of "Pages to check" and "Pages left out" is explained as the tool prints it; the keys of the adjustments file, the frame of `contentBox.rect` and `erase`, and what a hand-made box changes are spelled out. Every statement was checked against the tool. In the retest all operators opened every unflagged page at 150 DPI or more beside its scan (in the first test: contact sheets of 20 to 70 DPI).
 
 - **New: a run that writes a PDF saves its manifest beside it**, as `<output>-manifest.json`, when neither `--manifest` nor `--diagnostics-dir` is given. Before, a plain render wrote none, so the final run's "Pages to check" stood only in its output and `inspect` had nothing to read. The file is overwritten by each run and never read: only an explicit `--manifest <path>` is read when it exists. It does not replace the file given to `--apply-manifest`. `--no-manifest` turns it off (no effect on the two options named).
 - **Fixed: the adjustments report counted an entry twice** when the `scans` and `pages` sections named the same scan (anscombe.1963: "5 applied" for four entries, a `drop` under `pages` and a note under `scans` for s16). The two sections are now counted apart, each entry once, and an entry that holds only a note is not counted. A single part of an entry that had no effect still adds an `IGNORED` line of its own.
