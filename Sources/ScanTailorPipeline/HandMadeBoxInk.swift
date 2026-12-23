@@ -15,6 +15,9 @@ public enum PrintSize {
     public static let minWidth = 0.4
     /// Something taller is a block of print from this width.
     public static let blockMinWidth = 2.5
+    /// A piece of type (a letter, a figure, letters run together) is at most this tall: 99 % of the print-sized pieces
+    /// drawn on torrell.2015, anscombe.1963 and long.2015, where capitals and ascenders reach 1.8.
+    public static let lineHeight = 1.9
 
     /// The body's core height for a page side, in pixels: that side's, else the median of the sides; a value outside
     /// 0.03 to 0.12 in (or none) gives 0.06 in.
@@ -144,11 +147,15 @@ public struct HandMadeBoxInk: Sendable, Equatable, Codable {
     public var outside: Sides?
     /// The box widened to hold the cut pieces, those taller than print left aside (`nil` when nothing is to be widened).
     public var widenedBox: Rect2I?
+    /// Of the pieces in ``outside``, the largest no taller than a line of text (``PrintSize/lineHeight``): the one to look
+    /// at first, as the largest of all is most often a shadow (`nil` when none is that low).
+    public var largestOutsideOfLineHeight: Rect2I?
 
-    public init(cut: Sides? = nil, outside: Sides? = nil, widenedBox: Rect2I? = nil) {
+    public init(cut: Sides? = nil, outside: Sides? = nil, widenedBox: Rect2I? = nil, largestOutsideOfLineHeight: Rect2I? = nil) {
         self.cut = cut
         self.outside = outside
         self.widenedBox = widenedBox
+        self.largestOutsideOfLineHeight = largestOutsideOfLineHeight
     }
 }
 
@@ -174,12 +181,14 @@ extension HandMadeBoxInk {
         let streaks = rejected.filter { [.creaseSliver, .borderLine, .edgeStack].contains($0.reason) }.map(\.box)
         var cut = Sides(), outside = Sides()
         var widened = box
+        var low: Rect2I?
         for piece in InkPieces.reachingOutside(box, of: bitmap) {
             let r = piece.box
             guard piece.inside > 0 else {
                 let isStreak = r.height >= 3 * r.width && streaks.contains { $0.intersection(r) == r }
                 if !isStreak, PrintSize.contains(r, core: core) || PrintSize.isLoneStroke(r, core: core, dpi: Double(dpi)) {
                     outside.add(r, at: Side(of: r, from: box))
+                    if Double(r.height) <= PrintSize.lineHeight * core, r.area > low?.area ?? 0 { low = r }
                 }
                 continue
             }
@@ -195,7 +204,8 @@ extension HandMadeBoxInk {
         }
         let isCut = !cut.all.isEmpty
         return HandMadeBoxInk(
-            cut: isCut ? cut : nil, outside: outside.all.isEmpty ? nil : outside, widenedBox: isCut && widened != box ? widened : nil
+            cut: isCut ? cut : nil, outside: outside.all.isEmpty ? nil : outside, widenedBox: isCut && widened != box ? widened : nil,
+            largestOutsideOfLineHeight: low
         )
     }
 }

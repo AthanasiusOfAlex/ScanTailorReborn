@@ -572,15 +572,20 @@ extension ScanTailorCLI {
                 + "\(sides.count > 1 ? " at its \(largest.side.rawValue) edge" : ""), \(along)): the part outside is not drawn; "
                 + "widen the box if \(total > 1 ? "they are" : "it is") print")
         }
-        if let left = record.handMadeBoxInk?.outside, let largest = left.largest {
+        if let left = record.handMadeBoxInk?.outside, let largest = left.largest?.box {
             loss.kinds.append("outside")
             let sides = left.all
             let counts = sides.enumerated().map { i, item in
                 "\(i == 0 ? count(item.pieces.count, "print-sized piece") : "\(item.pieces.count)") \(item.side.place)"
             }
+            // The largest piece of all is most often a shadow: name the largest that can be type, so that the reader looks there.
+            let low = record.handMadeBoxInk?.largestOutsideOfLineHeight
+            let named = low ?? largest
+            let several = sides.map(\.pieces.count).reduce(0, +) > 1
+            let which = !several ? "" : low == nil ? "largest " : "the largest no taller than a line: "
+            let note = low != nil ? "" : several ? "; none is as low as a line of text" : "; it is taller than a line of text"
             loss.reasons.append("ink left out of the hand-made box and not drawn: \(counts.joined(separator: ", ")) "
-                + "(\(sides.map(\.pieces.count).reduce(0, +) > 1 ? "largest " : "")\(size(largest.box)), \(f(inches(largest.box.minX))) in from the left and "
-                + "\(f(inches(largest.box.minY))) in from the top of the page)")
+                + "(\(which)\(size(named)), \(f(inches(named.minX))) in from the left and \(f(inches(named.minY))) in from the top of the page\(note))")
         }
 
         let sideOrder = ["above", "below", "left", "right"]

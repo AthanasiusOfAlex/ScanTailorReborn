@@ -80,9 +80,25 @@ struct HandMadeBoxCutTests {
         let note = Rect2I(x: 850, y: 600, width: 40, height: 40), foot = Rect2I(x: 300, y: 1050, width: 40, height: 40)
         let ink = Self.measure(folio + [note, foot, Rect2I(x: 100, y: 600, width: 12, height: 12), Rect2I(x: 600, y: 1100, width: 60, height: 8)])
         #expect(ink == HandMadeBoxInk(outside: .init(
-            top: .init(count: 2, largest: folio[1]), bottom: .init(count: 1, largest: foot), right: .init(count: 1, largest: note))), "\(ink)")
+            top: .init(count: 2, largest: folio[1]), bottom: .init(count: 1, largest: foot), right: .init(count: 1, largest: note)),
+            largestOutsideOfLineHeight: folio[1]), "\(ink)")
         // A lone "1", narrower than print-sized, counts as it does beside an automatic box.
         #expect(Self.measure([Rect2I(x: 100, y: 600, width: 10, height: 50)]).outside?.left?.count == 1)
+    }
+
+    @Test("of the pieces left out, the largest no taller than a line of text is recorded beside the largest of all")
+    func lineHeight() {
+        // A folio of two figures beside a page-long shadow and a flat blot taller than a line (1.9 x 36 = 68.4 px).
+        let shadow = Rect2I(x: 0, y: 100, width: 90, height: 1000), blot = Rect2I(x: 300, y: 20, width: 400, height: 69)
+        let folio = [Rect2I(x: 110, y: 210, width: 34, height: 51), Rect2I(x: 150, y: 210, width: 30, height: 51)]
+        let ink = Self.measure([shadow, blot] + folio)
+        #expect(ink.outside?.left == .init(count: 3, largest: shadow) && ink.outside?.top == .init(count: 1, largest: blot), "\(ink)")
+        #expect(ink.largestOutsideOfLineHeight == folio[0], "\(ink)")
+        // One row lower, the blot is as low as a line.
+        let low = Rect2I(x: 300, y: 20, width: 400, height: 68)
+        #expect(Self.measure([shadow, low] + folio).largestOutsideOfLineHeight == low)
+        let none = Self.measure([shadow, blot])
+        #expect(none.outside?.all.count == 2 && none.largestOutsideOfLineHeight == nil, "\(none)")
     }
 
     @Test("a long streak in a cluster taken for a crease, a border line or leaf edges is not left-out print; a glyph there is")
@@ -142,17 +158,39 @@ struct HandMadeBoxCutTests {
             outside: .init(
                 top: .init(count: 3, largest: Rect2I(x: 1500, y: 450, width: 186, height: 72)),
                 right: .init(count: 1, largest: Rect2I(x: 3700, y: 900, width: 30, height: 50))),
-            widenedBox: Rect2I(minX: 600, minY: 600, maxX: 3600, maxY: 5414))
+            widenedBox: Rect2I(minX: 600, minY: 600, maxX: 3600, maxY: 5414),
+            largestOutsideOfLineHeight: Rect2I(x: 1500, y: 450, width: 186, height: 72))
         let f = try #require(PageReviewLossTests.third(Self.book(ink)))
         #expect(f.lossKinds == ["cut", "outside"])
         #expect(f.reasons == [
             "the hand-made box cuts through 1 piece of ink at its bottom edge (0.09 x 0.14 in, 2.31 in from its left edge): "
                 + "the part outside is not drawn; widen the box if it is print",
             "ink left out of the hand-made box and not drawn: 3 print-sized pieces above, 1 right "
-                + "(largest 0.31 x 0.12 in, 2.50 in from the left and 0.75 in from the top of the page)",
+                + "(the largest no taller than a line: 0.31 x 0.12 in, 2.50 in from the left and 0.75 in from the top of the page)",
         ], "\(PageReviewLossTests.text(f))")
         #expect(f.suggestion == "\"s3\": { \"contentBox\": { \"rect\": [\"1.00in\", \"1.00in\", \"6.00in\", \"9.03in\"] } }  "
             + "(the hand-made box widened to hold the pieces it cuts; check it against the page)", "\(PageReviewLossTests.text(f))")
+    }
+
+    static func outsideLine(_ outside: HandMadeBoxInk.Sides, low: Rect2I?) throws -> String {
+        let f = try #require(PageReviewLossTests.third(book(HandMadeBoxInk(outside: outside, largestOutsideOfLineHeight: low))))
+        #expect(f.lossKinds == ["outside"] && f.reasons.count == 1)
+        return f.reasons[0]
+    }
+
+    @Test("the line on ink left out names the largest piece no taller than a line, else the largest of all, and says which")
+    func outsideNamesPrint() throws {
+        let shadow = Rect2I(x: 60, y: 90, width: 426, height: 948), figure = Rect2I(x: 300, y: 4500, width: 30, height: 54)
+        let start = "ink left out of the hand-made box and not drawn: "
+        #expect(try Self.outsideLine(.init(left: .init(count: 4, largest: shadow)), low: figure) == start
+            + "4 print-sized pieces left (the largest no taller than a line: 0.05 x 0.09 in, 0.50 in from the left and 7.50 in from the top of the page)")
+        #expect(try Self.outsideLine(.init(top: .init(count: 1, largest: figure), left: .init(count: 2, largest: shadow)), low: nil) == start
+            + "1 print-sized piece above, 2 left (largest 0.71 x 1.58 in, 0.10 in from the left and 0.15 in from the top of the page; none is as low as a line of text)")
+        // With one piece there is no choice to explain.
+        #expect(try Self.outsideLine(.init(left: .init(count: 1, largest: figure)), low: figure) == start
+            + "1 print-sized piece left (0.05 x 0.09 in, 0.50 in from the left and 7.50 in from the top of the page)")
+        #expect(try Self.outsideLine(.init(left: .init(count: 1, largest: shadow)), low: nil) == start
+            + "1 print-sized piece left (0.71 x 1.58 in, 0.10 in from the left and 0.15 in from the top of the page; it is taller than a line of text)")
     }
 
     @Test("cuts at several edges name the edge of the largest piece")
@@ -179,7 +217,7 @@ struct HandMadeBoxCutTests {
     @Test("the manifest keeps the measure; one without it decodes, and a page without a hand-made box writes no key")
     func roundTrip() throws {
         let ink = Self.measure(Self.p(x: 500, y: 941) + [Rect2I(x: 480, y: 100, width: 30, height: 50)])
-        #expect(ink.cut != nil && ink.outside != nil && ink.widenedBox != nil)
+        #expect(ink.cut != nil && ink.outside != nil && ink.widenedBox != nil && ink.largestOutsideOfLineHeight != nil)
         let manifest = Self.book(ink)
         let data = try JSONEncoder().encode(manifest)
         #expect(try JSONDecoder().decode(BookProcessingManifest.self, from: data).pages == manifest.pages)
