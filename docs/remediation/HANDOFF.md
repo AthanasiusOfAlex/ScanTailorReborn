@@ -1706,8 +1706,8 @@ formula points at the tag's tarball (`1efd174`), built from source, `brew test` 
 
 ### Session 7 (2026-12-23): the skill text, the tool leads of 3.4, false alarms (in progress)
 
-**State saved at 18:49, the rings and the review fixes running.** Branch `fix/v110-findings`, cut from `main` at
-`19b63ad`; head `a3c8b02`; `scripts/test.sh fast` exit 0 on `37cf6a9` (605 tests, 537 in the main suite). On the user's word of this day every delegated
+**State saved at 19:13, the confirming ring running, the retest next.** Branch `fix/v110-findings`, cut from `main` at
+`19b63ad`; head `79586e4`; `scripts/test.sh fast` exit 0 on `73c06c4` (618 tests, 550 in the main suite). On the user's word of this day every delegated
 agent runs on Opus 5.6 or Sonnet 5.6. Work folder of the session: `<lib>/runs/fix/adhoc/s7/` (`COMMON.md`,
 `rings.sh`, the lock `RUNLOCK`, one folder per agent with its `REPORT.md`, `bin/v113/` and `bin/s7a/` with the
 binaries of v1.1.3 and of `34dacb9`); the ledger has a line for every return.
@@ -1772,22 +1772,45 @@ scale measured with the erased ink (documented); no measure of what an `erase` t
 `nudge` in the file a second run nudges the stored box again (older; the skill forbids passing an earlier
 manifest).
 
-**Running (18:49):** rings 1 to 3 as `fix-s7a` on `37cf6a9` (started 18:23; log
-`adhoc/s7/rings-fix-s7a.log`, never print it whole: it is 70 KB; **no build in the main checkout until it
-ends**), and `impl-reviewfix`.
+**`impl-reviewfix` is merged** (nine commits up to `73c06c4`, no conflict; `adhoc/s7/impl-reviewfix/REPORT.md`):
+stored page edits are matched by source scan and half (`ab95210`; its correction of the verifier: a left-out
+cover alone shifts nothing, the fault needs a stored edit on output page 1, a drop, or a change of scope, split or
+range; on anscombe.1963 the cover stays out and s14 keeps its text with `--manifest` and `--apply-manifest`);
+`erase` under `sN` of a split scan is applied to neither half and reported; the hairline branch is gone (no page
+of `fix-s6c` comes back onto the list); the page-size message with stored boxes and with erasures;
+`shiftTooLarge` and the one-inch floor; the documents. Not changed: stored `scans` edits are still matched by
+position (another `--page-range` moves them); `contentBox.rect` under `sN` of a split scan goes to both halves
+(the skill says to name the half). Skill sentences in: `44ec3eb`, `79586e4`.
 
-**Next, in this order:** read `fix-s7a` (ring results; `check-detection.txt`, `check-placement.txt` in the run
-folder; the loss checks against `<lib>/runs/fix-s6c/check-losses.ring-{2,3}.json`; `flags-diff.py` from
-`fix-s6c`; `manifest-diff.py` for the pages whose layout changed: expected only the seven blank pages of the
-skew rule) and send page reviewers (Opus 5.6 medium) to any page whose box, placement or page count changed;
-merge `impl-reviewfix` commit by commit with the fast tests; a second ring `fix-s7b` only to show the layout
-equal to `fix-s7a`; put the skill sentences of `impl-reviewfix` in; copy the closing binary to
-`adhoc/s7/bin/final/` (the retest's wrapper `<lib>/runs/fix/retest-s7/bin/scantailor-reborn-cli` runs it behind
-the lock); the retest: five operators (Sonnet 5.6 medium) on long.2015, torrell.2015, miranda.2014.01,
-anscombe.1963 and the probe `end-folio`, each given `<lib>/runs/fix/retest-s7/<book>/book.pdf`, the wrapper's
-path, the path of the repository's `SKILL.md` and the one request of the campaign ("make a clean black-and-white
-PDF and make sure the pages come out right"; nobody to ask; commands may take minutes), then
-`<lib>/tools/agent-calls.py <transcript> -o <book>/calls.md`, `agent-pagediff.py` against the closing run, and
-two graders (Opus 5.6 high) with `adhoc/s7/retest/GRADE-BRIEF.md`; exit: operators open unflagged pages at
-reading resolution and no operator causes a new loss; then close the session here (closure rows 3.2, 3.3, 3.4,
-the sessions table, the costs from the ledger) and rewrite RESUME.md for session 8.
+**`fix-s7a` (rings 1 to 3 on `37cf6a9`, 18:23 to 18:48) is read:** against `fix-s6c` the layout changed on 0
+pages of all 30 samples and probes, the ink drawn is equal page for page, no new line in "Pages to check", 9
+pages cleared from it (`adhoc/s7/flags-s6c-to-s7a.txt`); loss checks entry by entry as `fix-s6c` (ring 2 pass
+55, manual 21, fail 6, stale 1; ring 3 pass 29, manual 7, fail 6); `check-detection.py` 118 of 123 (the same
+five red), `check-placement.py` 51 of 52 (vasquez.1631 p12). No page reviewer was needed: no page's box,
+placement or count changed.
+
+**Running (19:13):** rings 1 to 3 as `fix-s7b` on the closing code (started 19:12, about 25 minutes; log
+`adhoc/s7/rings-fix-s7b.log`, 70 KB: grep it, never print it whole; **no build in the main checkout until it
+ends**). The closing binary is `adhoc/s7/bin/final/scantailor-reborn-cli`.
+
+**Next, in this order:** read `fix-s7b` as `fix-s7a` was read (`sh -c` around the sample list for
+`scripts/corpus/flags-diff.py <lib>/runs/fix-s7a <lib>/runs/fix-s7b <samples> --json …`; expected: layout
+changed on 0 pages, ink equal, the check totals equal); then the retest: five operators (Sonnet 5.6 medium, all
+at once: the wrapper `<lib>/runs/fix/retest-s7/bin/scantailor-reborn-cli` lets one `process` run at a time) on
+long.2015, torrell.2015, miranda.2014.01, anscombe.1963 and the probe `end-folio`, each given
+`<lib>/runs/fix/retest-s7/<book>/book.pdf`, the wrapper's path as the tool, the path of the repository's
+`plugins/scantailor-reborn/skills/scantailor-reborn/SKILL.md` and the one request of the campaign ("make a clean
+black-and-white PDF and make sure the pages come out right"; nobody can be asked; a command can wait minutes for
+the machine: give long timeouts); then for each `<lib>/tools/agent-calls.py <the operator's transcript .jsonl>
+-o <book>/calls.md`, its final report saved as `<book>/final-report.md`, `agent-pagediff.py
+<lib>/runs/fix-s7b/<book>/default/out.pdf <its output>` to `<book>/pagediff.json` (the probe's baseline is a
+run of the final binary on it), and two graders (Opus 5.6 high) with `adhoc/s7/retest/GRADE-BRIEF.md` (one for
+long.2015 and torrell.2015, one for miranda.2014.01, anscombe.1963 and the probe); the arbiter looks at every
+page graded worse. Exit: operators open unflagged pages at reading resolution, and no operator causes a new
+loss. Then close the session: closure rows 3.2, 3.3, 3.4 and the sessions table, this log entry turned into
+the closed form (what was done, the costs from the ledger: about 30 points up to 19:13 for sixteen agents),
+session 8 gets the open points (OCR no longer reads the signature "E" on anscombe.1963 p13 after an `erase`;
+stored `scans` edits by position; the white fill of a rotation; a page of 1 to 4 characters on a skewed scan;
+the double nudge with `--manifest`), and RESUME.md rewritten for session 8 (fix 8: the text layer; release
+checkpoint v1.2.0). Nothing is pushed, merged or tagged without the user's word; the user is to be told that
+v1.1.3 has the stored-manifest fault and asked about a release.
