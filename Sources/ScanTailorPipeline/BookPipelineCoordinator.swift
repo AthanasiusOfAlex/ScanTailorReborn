@@ -228,6 +228,8 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// The ink that the hand-made content box of this page cuts or leaves out (`nil` on a page without one and in older
     /// manifests).
     public var handMadeBoxInk: HandMadeBoxInk?
+    /// The ink that the edges of this page's `erase` rectangles cut (`nil` on a page without them and in older manifests).
+    public var eraseEdgeInk: EraseEdgeInk?
 
     public init(
         outputPageIndex: Int,
@@ -253,10 +255,12 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         dimension: PageDimensionRecord? = nil,
         textBlockScale: Size2D? = nil,
         blankEvidence: BlankEvidence? = nil,
-        handMadeBoxInk: HandMadeBoxInk? = nil
+        handMadeBoxInk: HandMadeBoxInk? = nil,
+        eraseEdgeInk: EraseEdgeInk? = nil
     ) {
         self.blankEvidence = blankEvidence
         self.handMadeBoxInk = handMadeBoxInk
+        self.eraseEdgeInk = eraseEdgeInk
         self.dimension = dimension
         self.textBlockScale = textBlockScale
         self.borderFallback = borderFallback
@@ -1954,6 +1958,8 @@ public struct BookPipelineCoordinator: Sendable {
         // What was found on the pages before, with the detector's own box and as an unedited page would have it (blanked
         // when blank): for the book's page as it would be without the erasures.
         var detectionsBeforeErasure: [Int: (found: ContentBoxDetector.DetectionResult, automatic: ContentBoxDetector.DetectionResult)] = [:]
+        // The pieces of ink that the edges of the rectangles cut, in the frame of the rectangles.
+        var piecesCutByErasure: [Int: [Rect2I]] = [:]
         let erasedPages = numbered.indices.filter { numbered[$0].manualOverride?.eraseRects?.isEmpty == false }
         if !erasedPages.isEmpty {
             var tasks: [(rects: [Rect2I], slice: SliceOutcome, geometry: SourcePageGeometryRecord)] = []
@@ -1974,13 +1980,19 @@ public struct BookPipelineCoordinator: Sendable {
                 }
                 tasks.append((rects, slice, scanResults[page.sourceIndex].header.geometry))
             }
-            let erased = await BoundedParallel.map(count: tasks.count, jobs: jobCount) { [tasks] (i: Int) async -> (slice: SliceOutcome, clock: StageClock) in
+            let erased = await BoundedParallel.map(count: tasks.count, jobs: jobCount) { [tasks] (i: Int) async -> (slice: SliceOutcome, cutPieces: [Rect2I], clock: StageClock) in
                 await self.erasing(tasks[i].rects, from: tasks[i].slice, geometry: tasks[i].geometry, context: context)
             }
             for (i, k) in erasedPages.enumerated() {
                 detectionsBeforeErasure[k] = (automaticDetection(of: numbered[k], edited: true), automaticDetection(of: numbered[k], edited: false))
                 scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex] = erased[i].slice
                 scanResults[numbered[k].sourceIndex].clock.merge(erased[i].clock)
+                let size = Size2I(width: erased[i].slice.cleaned.width, height: erased[i].slice.cleaned.height)
+                piecesCutByErasure[k] = erased[i].cutPieces.map { box in
+                    textBlockScales[k].map {
+                        TextBlockScaleNormalizer.scaled(box, by: $0, within: TextBlockScaleNormalizer.scaledSize(size, by: $0))
+                    } ?? box
+                }
                 automaticDetections[k] = automaticDetection(of: numbered[k], edited: numbered[k].manualOverride?.setsContentBox ?? false)
             }
         }
@@ -2571,7 +2583,11 @@ public struct BookPipelineCoordinator: Sendable {
                     dimension: dimensionRecord,
                     textBlockScale: p1.textBlockScale,
                     blankEvidence: p1.blankEvidence,
-                    handMadeBoxInk: handMadeBoxInk[idx] ?? nil
+                    handMadeBoxInk: handMadeBoxInk[idx] ?? nil,
+                    eraseEdgeInk: piecesCutByErasure[idx].map { boxes in
+                        EraseEdgeInk(cutting: boxes, core: PrintSize.coreHeight(
+                            of: runningHeaderModel, side: p1.bookSide, dpi: configuration.processingDPI))
+                    }
                 )
             )
             if let renderedBitmap { outputBitmaps.append(renderedBitmap) }

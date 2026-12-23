@@ -660,9 +660,10 @@ extension BookPipelineCoordinator {
     /// changing a rectangle processes no scan again; the skew and the dewarp stay those measured with the ink.
     func erasing(
         _ rects: [Rect2I], from slice: SliceOutcome, geometry: SourcePageGeometryRecord, context: Pass1Context
-    ) async -> (slice: SliceOutcome, clock: StageClock) {
+    ) async -> (slice: SliceOutcome, cutPieces: [Rect2I], clock: StageClock) {
         var clock = StageClock()
         var slice = slice
+        let cutPieces = EraseEdgeInk.pieces(cutBy: rects, of: slice.cleaned, dpi: configuration.processingDPI)
         for rect in rects { slice.cleaned.clear(rect) }
         // Text lines traced through a stamp go with it.
         slice.tracedLines.removeAll { line in
@@ -673,7 +674,7 @@ extension BookPipelineCoordinator {
         if slice.drawnWhole {
             // A cover drawn whole keeps the whole page as its box.
             slice.inkDensity = Double(slice.cleaned.countBlackPixels()) / Double(max(1, slice.cleaned.width * slice.cleaned.height))
-            return (slice, clock)
+            return (slice, cutPieces, clock)
         }
         let measured = await measureCleanedPage(slice.cleaned, side: slice.side, geometry: geometry, context: context, clock: &clock)
         slice.detection = measured.detection
@@ -681,7 +682,7 @@ extension BookPipelineCoordinator {
         slice.isBlank = measured.isBlank
         slice.blankEvidence = measured.blankEvidence
         slice.ocrFailed = measured.ocrFailed
-        return (slice, clock)
+        return (slice, cutPieces, clock)
     }
 
     /// Whether the paper outline of a camera photo of a spread leaves out one of its pages: on a landscape scan, the

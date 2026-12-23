@@ -13,8 +13,8 @@ extension ScanTailorCLI {
         public var reasons: [String]
         /// An adjustments-file entry for `pages` that fixes the box; edit the numbers after looking at the page.
         public var suggestion: String?
-        /// What the page may have lost, in this order: `desk`, `blank`, `cut`, `outside`, `trim`, `erased`,
-        /// `gutter`, `crease`, `overflow`, `flush`, `hang` (empty when the loss guard found nothing).
+        /// What the page may have lost, in this order: `desk`, `blank`, `cut`, `outside` of a hand-made box, `eraseCut`,
+        /// `outside`, `trim`, `erased`, `gutter`, `crease`, `overflow`, `flush`, `hang` (empty when the loss guard found nothing).
         public var lossKinds: [String] = []
 
         enum CodingKeys: String, CodingKey { case page, scan, reasons, suggestion, lossKinds }
@@ -75,6 +75,7 @@ extension ScanTailorCLI {
     /// - `cut`: a hand-made content box cuts through connected pieces of ink (``HandMadeBoxInk``); on such a page
     ///   `outside` counts the connected pieces of print size wholly outside the box;
     /// - `outside`: a print-sized cluster left out of the box, and so not drawn (leaf edges beside the box do not count);
+    /// - `eraseCut`: an edge of the page's `erase` rectangles cuts through connected pieces of ink (``EraseEdgeInk``);
     /// - `trim`: the same, cut off when the box was trimmed to the book's text width;
     /// - `erased`: a print-sized cluster erased inside the box and not under a retained cluster (a lone glyph
     ///   is drawn, also under the rectangle of an erased cluster, and never counts);
@@ -458,6 +459,21 @@ extension ScanTailorCLI {
             loss.kinds.append("blank")
             loss.reasons.append("no line of print was found on the page, but \(what): possibly printed, so it is drawn as found")
         }
+        /// One of `n` pieces of ink, with its size and its place on the page. The largest of all is most often a shadow:
+        /// the largest that can be type is named when there is one (`low`), so that the reader looks there.
+        func named(_ largest: Rect2I, orLow low: Rect2I?, of n: Int) -> String {
+            let r = low ?? largest
+            let which = n == 1 ? "" : low == nil ? "largest " : "the largest no taller than a line: "
+            let note = low != nil ? "" : n == 1 ? "; it is taller than a line of text" : "; none is as low as a line of text"
+            return "\(which)\(size(r)), \(f(inches(r.minX))) in from the left and \(f(inches(r.minY))) in from the top of the page\(note)"
+        }
+        func addEraseCut() {
+            guard let cut = record.eraseEdgeInk, let largest = cut.largest else { return }
+            loss.kinds.append("eraseCut")
+            loss.reasons.append("an erase rectangle cuts through \(count(cut.count, "piece")) of ink "
+                + "(\(named(largest, orLow: cut.largestOfLineHeight, of: cut.count))): the part inside is erased; "
+                + "move the edge if \(cut.count == 1 ? "it is" : "they are") print")
+        }
         guard let box = plan.sourceContentBox, box.width > 0, box.height > 0 else {
             // On a page the blank check found to hold nothing but specks and streaks, a streak (at least three times
             // longer than wide, and thin) is one too, also in the edge band the check does not look at (singer.1994
@@ -497,6 +513,7 @@ extension ScanTailorCLI {
                 loss.reasons.append("the page is drawn blank, but \(count(ink.count, "print-sized piece")) of ink "
                     + "\(ink.count == 1 ? "was" : "were") found on it (largest \(size(largest(ink)))); print may be missing")
             }
+            addEraseCut()
             return loss
         }
         let manual = record.manualOverride?.overrideContentBox != nil
@@ -578,15 +595,10 @@ extension ScanTailorCLI {
             let counts = sides.enumerated().map { i, item in
                 "\(i == 0 ? count(item.pieces.count, "print-sized piece") : "\(item.pieces.count)") \(item.side.place)"
             }
-            // The largest piece of all is most often a shadow: name the largest that can be type, so that the reader looks there.
-            let low = record.handMadeBoxInk?.largestOutsideOfLineHeight
-            let named = low ?? largest
-            let several = sides.map(\.pieces.count).reduce(0, +) > 1
-            let which = !several ? "" : low == nil ? "largest " : "the largest no taller than a line: "
-            let note = low != nil ? "" : several ? "; none is as low as a line of text" : "; it is taller than a line of text"
             loss.reasons.append("ink left out of the hand-made box and not drawn: \(counts.joined(separator: ", ")) "
-                + "(\(which)\(size(named)), \(f(inches(named.minX))) in from the left and \(f(inches(named.minY))) in from the top of the page\(note))")
+                + "(\(named(largest, orLow: record.handMadeBoxInk?.largestOutsideOfLineHeight, of: sides.map(\.pieces.count).reduce(0, +))))")
         }
+        addEraseCut()
 
         let sideOrder = ["above", "below", "left", "right"]
         if !outside.isEmpty {
