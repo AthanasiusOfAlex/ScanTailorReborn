@@ -231,7 +231,16 @@ extension ScanTailorCLI {
                registration.method == .boxTop || registration.method == .preserved {
                 // Floating, bottom-anchored, title-like and outlier pages are placed on purpose.
                 let problems: Set<String> = ["registration:ambiguousTop", "registration:lowConfidence", "registration:shiftTooLarge", "registration:sinkage"]
-                let flags = registration.flags.filter { problems.contains($0) }
+                // A "running header" more than a quarter down the box is none (a line of the text was taken for it): the
+                // move it asked for was rightly refused, and the page stands where a page without an anchor would.
+                let headerIsMidPage: Bool = {
+                    guard let anchor = record.topAnchor, anchor.kind == .runningHeader, let baseline = anchor.headerBaselineY,
+                          let box = plan.sourceContentBox else { return false }
+                    return Double(baseline - box.minY) > 0.25 * Double(box.height)
+                }()
+                let flags = registration.flags.filter {
+                    problems.contains($0) && !(headerIsMidPage && $0 == "registration:shiftTooLarge")
+                }
                 if !flags.isEmpty { reasons.append("registration: " + flags.map { $0.replacingOccurrences(of: "registration:", with: "") }.joined(separator: ", ")) }
             } else if bookHasHeaders, let registration = record.registration, registration.flags.contains("registration:clamped") {
                 reasons.append("header could not be moved into line (clamped)")

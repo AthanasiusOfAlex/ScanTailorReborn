@@ -134,4 +134,28 @@ struct PageReviewFalseAlarmTests {
         let g = try #require(L.third(Self.book([Cluster(box: Rect2I(x: 3700, y: 2000, width: 101, height: 40), reason: .outerEdge)])))
         #expect(g.suggestion?.contains("[\"1.00in\", \"1.00in\", \"6.34in\", \"9.00in\"]") == true, "\(L.text(g))")
     }
+
+    // MARK: shiftTooLarge
+
+    static func registered(_ anchor: PageTopAnchor?, flags: [String] = ["registration:shiftTooLarge"]) -> [String] {
+        var manifest = L.book {
+            $0[2].registration = PageVerticalRegistration(method: .boxTop, flags: flags)
+            $0[2].topAnchor = anchor
+        }
+        manifest.verticalRegistration = VerticalRegistrationSummary(mode: .automatic, headerPageCount: 3)
+        return L.third(manifest)?.reasons ?? []
+    }
+
+    @Test("shiftTooLarge: not listed when the running header it was measured from stands more than a quarter down the box")
+    func shiftFromAMidPageHeader() {
+        func header(_ y: Int) -> PageTopAnchor { PageTopAnchor(kind: .runningHeader, anchorY: y, headerBaselineY: y, confidence: 0.6) }
+        // The box is 4800 px tall and starts at 600: a quarter down is 1800.
+        #expect(Self.registered(header(1801)).isEmpty)
+        #expect(Self.registered(header(1800)) == ["registration: shiftTooLarge"])
+        #expect(Self.registered(header(660)) == ["registration: shiftTooLarge"], "a header at the head")
+        #expect(Self.registered(PageTopAnchor(kind: .bodyBaseline, anchorY: 3000, firstBodyBaselineY: 3000, confidence: 0.6))
+            == ["registration: shiftTooLarge"], "a body line")
+        #expect(Self.registered(nil) == ["registration: shiftTooLarge"])
+        #expect(Self.registered(header(3000), flags: ["registration:ambiguousTop", "registration:shiftTooLarge"]) == ["registration: ambiguousTop"])
+    }
 }
