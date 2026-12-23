@@ -76,7 +76,7 @@ Scholarly book with Greek and Latin:
 scantailor-reborn-cli process book.pdf -o book-clean.pdf --ocr-languages "grc+lat+eng"
 ```
 
-(Naming a classical language picks `--ocr-engine dual` automatically.)
+(Naming Greek (`grc`, `el-polyton`), Latin (`lat`, `la`) or Fraktur (`deu_frak`, `frk`) picks `--ocr-engine dual` automatically.)
 
 ---
 
@@ -153,7 +153,7 @@ scantailor-reborn-cli --help
 | :--- | :--- |
 | `--no-ocr` | No text layer. |
 | `--ocr-engine <engine>` | `apple` (default), `tesseract` or `dual`. |
-| `--ocr-languages <langs>` | `"grc+lat"`, `"en-US,de-DE"`, `"frk"`. Aliases `--languages`, `--ocr-lang`. |
+| `--ocr-languages <langs>` | `"grc+lat"`, `"en-US,de-DE"`, `"frk"`. Default `en-US`. Aliases `--languages`, `--ocr-lang`. |
 | `--ocr-dpi <dpi>` | Resolution of the page given to OCR: `600` (default) or `300` (faster). |
 | `--tessdata-dir <path>` | Folder of `.traineddata` files. |
 
@@ -219,11 +219,12 @@ scantailor-reborn-cli process book.pdf --stop-after layout --diagnostics-dir d/ 
 # 4. Satisfied? Write the PDF (OCR is reused for unchanged pages).
 scantailor-reborn-cli process book.pdf -o book-clean.pdf --apply-manifest adjustments.json
 
-# 5. Check the finished book: that run saved its manifest beside the PDF.
+# 5. Check every page of the PDF against its scan at reading size (the whole page at 150 DPI
+#    or more), flagged or not. That run saved its manifest beside the PDF:
 scantailor-reborn-cli inspect book-clean-manifest.json --pages
 ```
 
-Pages with low confidence and pages listed in "Pages to check" get PNG overlays (`page-NNNN-diag.png`) in the diagnostics folder: green is the main text box, blue retained headers and side clusters, red the clusters that did not set the box, magenta traced text lines. A red cluster outside the box is not on the page. Inside the box a speck (a full stop, a quotation mark) and a cluster no larger than a glyph or two are drawn; a larger red cluster is not; the manifest gives the reason of each (`layoutPlan.rejectedClusters`).
+Pages with low confidence and pages listed in "Pages to check" get PNG overlays (`page-NNNN-diag.png`) in the diagnostics folder: green is the main text box, cyan retained headers and side clusters, red the clusters that did not set the box, blue traced text lines, and orange the outlines of `erase` rectangles. A red cluster outside the box is not on the page. Inside the box a speck (a full stop, a quotation mark) and a cluster no larger than a glyph or two are drawn; a larger red cluster is not; the manifest gives the reason of each (`layoutPlan.rejectedClusters`).
 
 A page's confidence is the lowest of three terms: the split, the skew and the detection of the text block (the share of the clustered ink that the box retains). It is low below 0.75. `inspect --pages` marks such a page `LOW-CONF(split)`, `LOW-CONF(skew)` or `LOW-CONF(detection)`, after the weakest term. A weak skew peak at an applied angle under 0.05 degrees does not count. The manifest stores the terms per page (`confidenceTerms`).
 
@@ -243,7 +244,7 @@ The end-of-run summary and `inspect --pages` end with "Pages to check": pages wh
 | `header could not be moved into line (clamped)` | The aligned position would run off the page, so the block stopped at the edge. | Check that the header is where the book puts it. |
 | `the desk mask removed N %` | Print may have been masked with the desk. | Look at the overlay; try `disableDeskMask` for the scan, or set `contentBox.rect`. |
 | `the page is drawn blank, but N print-sized pieces of ink were found` | The page has no text block, yet print-sized ink was found on it. Streaks do not count, nor does a piece lower than 0.045 in (a hair, a speck) at least 0.1 in from the page's edges. | Look at the scan; set `contentBox.rect` if it holds print. |
-| `no line of print was found on the page, but N glyph-sized pieces stand in a row` (or `N marks larger than a speck and not a streak`, `N pairs of figures of type size side by side, as in a page number`, `N small pieces shaped like a glyph`, `N horizontal rules`)`: possibly printed, so it is drawn as found` | A low-ink page without a line of print or an OCR word, but with more than specks and streaks: a short row of glyphs (a word?), a mark (a lone number, a figure in outline, a blot), two small figures side by side (a folio such as "20" or "11"), one small glyph, or a horizontal rule. It is drawn as found, not blank. | Look at the scan; if it is dust, set `contentBox.rect` to an empty corner or leave it. |
+| `no line of print was found on the page, but N glyph-sized pieces stand in a row` (or `N marks larger than a speck and not a streak`, `N pairs of figures of type size side by side, as in a page number`, `N small pieces shaped like a glyph`, `N horizontal rules`)`: possibly printed, so it is drawn as found` | A low-ink page without a line of print or an OCR word, but with more than specks and streaks: a short row of glyphs (a word?), a mark (a lone number, a figure in outline, a blot), two small figures side by side (a folio such as "20" or "11"), one small glyph, or a horizontal rule. It is drawn as found, not blank. | Look at the scan; if it is dust, `erase` it or leave it. |
 | `left out (sN): left out as a blank page, but N glyph-sized pieces stand in a row` (or one of the others above) `on it: possibly printed` | A blank page at the start or end was left out, but a short row of glyphs, a mark, a small folio, a small glyph or a rule stands on it. | Look at the scan; `"sN": { "keep": true }` puts the page back. |
 | `ink left out of the box and not drawn` | Print-sized clusters lie outside the box (a header, a folio, a caption, side notes, line ends). The message counts them by side: a piece beside the box, level with any part of it, is `left` or `right`, even when it runs on past the head or foot. Leaf edges beside the box (tall hairlines, or a stack of 20 or more thin streaks, farther out than the book's side notes) are not counted. | Use the suggested entry with the widened box, after checking it. |
 | `the box was trimmed to the book's text width` | The box was cut to the book's text width. Only pieces that do not look like text are cut (a paper rim, a rule, line art), but print joined to such a piece goes with it (a folio, a line end). | Same. |
@@ -260,7 +261,7 @@ A rejected mark that stands at the same place (within 1 px) on at least four pag
 
 ### Adjustments file
 
-Strict JSON. Keys starting with `_` and the key `note` are ignored, so you can annotate freely; an entry that holds only a note is no edit and keeps no page in the book.
+Strict JSON. Keys starting with `_` and the keys `note`, `comment` and `notes` are ignored, so you can annotate freely; an entry that holds only a note is no edit and keeps no page in the book.
 
 ```json
 {
@@ -337,7 +338,14 @@ The repository includes an agent skill that teaches an agent to drive the loop a
 /plugin install scantailor-reborn@scantailor-reborn
 ```
 
-Update later with `/plugin marketplace update scantailor-reborn`.
+The plugin does not update itself. To update it, run both commands:
+
+```
+/plugin marketplace update scantailor-reborn
+/plugin update scantailor-reborn@scantailor-reborn
+```
+
+If `/plugin marketplace list` no longer shows the marketplace, add it and install the plugin again with the two commands above.
 
 **Claude Code or Antigravity, working inside a clone of this repository**: nothing to install. Claude Code reads `.claude/skills/scantailor-reborn` and Antigravity reads `.agents/skills/scantailor-reborn` when you open the clone.
 

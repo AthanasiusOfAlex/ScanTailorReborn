@@ -1408,7 +1408,8 @@ public struct ScanTailorCLI {
       --no-ocr                     Disable OCR searchable text layer
       --ocr-engine <engine>        OCR engine: apple (default on macOS), tesseract, dual
       --ocr-languages <langs>      Comma or plus-separated language codes, e.g. "grc+lat", "en-US,de-DE", "frk"
-                                   (aliases: --languages, --ocr-lang)
+                                   (default: en-US; aliases: --languages, --ocr-lang). Greek (grc, el-polyton),
+                                   Latin (lat, la) or Fraktur (deu_frak, frk) selects the dual engine
       --tessdata-dir <path>        Custom tessdata directory containing .traineddata files
       --portable-backend           Use pure-Swift portable compute accelerator instead of Metal GPU
       -j, --jobs <n>               Scans and pages processed at the same time (default: 4). Results do not depend on
@@ -1427,10 +1428,11 @@ public struct ScanTailorCLI {
                                                                                        green: text block, orange: outlier)
       3. Write adjustments.json, then repeat step 1 with --apply-manifest adjustments.json
          (repeats are fast: unchanged scans come from the cache)
-      4. When satisfied, run without --stop-after to write the PDF (OCR is reused for unchanged pages). That run
-         saves its manifest beside the PDF: inspect book-clean-manifest.json --pages checks the finished book.
+      4. When satisfied, run without --stop-after to write the PDF (OCR is reused for unchanged pages).
+      5. Check every page of the PDF against its scan at reading size (the whole page at 150 DPI or more), flagged
+         or not. Step 4 saved its manifest beside the PDF: inspect book-clean-manifest.json --pages
 
-    ADJUSTMENTS FILE (--apply-manifest; strict JSON; keys starting with "_" and "note" are ignored):
+    ADJUSTMENTS FILE (--apply-manifest; strict JSON; keys starting with "_", "note", "comment" and "notes" are ignored):
       {
         "version": 1,
         "book":  { "page-size": "octavo", "margins": "0.75in", "outlier-pages": "1,s45L" },
