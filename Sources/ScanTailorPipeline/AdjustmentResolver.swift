@@ -21,6 +21,8 @@ struct AdjustmentResolver: Sendable {
     /// Why the `erase` of an entry was not used on a page that the entry names.
     private var unusedErase: [PageReference: String] = [:]
     private var pageNotes: [AdjustmentReport.Ignored] = []
+    /// Whether edits stored in an earlier manifest were not used (``note(stored:)``).
+    private(set) var hasStoredNotes = false
 
     init(adjustments: PageAdjustments, scanNumbers: [Int], processingDPI: Int) {
         self.adjustments = adjustments
@@ -78,6 +80,12 @@ struct AdjustmentResolver: Sendable {
     /// Notes that part of an entry could not be applied to a page it matched.
     mutating func note(page outputIndex: Int, ignored field: String, reason: String) {
         pageNotes.append(AdjustmentReport.Ignored(reference: "page \(outputIndex + 1) \(field)", reason: reason))
+    }
+
+    /// Notes edits stored in an earlier manifest that could not be applied.
+    mutating func note(stored ignored: [AdjustmentReport.Ignored]) {
+        pageNotes += ignored
+        if !ignored.isEmpty { hasStoredNotes = true }
     }
 
     /// Notes that part of a scan's entry could not be applied (a cover drawn whole, review B6).

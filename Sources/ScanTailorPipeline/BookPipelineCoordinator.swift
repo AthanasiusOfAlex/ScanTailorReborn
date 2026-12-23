@@ -1566,15 +1566,8 @@ public struct BookPipelineCoordinator: Sendable {
         let harmonizer = MarginHarmonizer(configuration: effectiveHarmonizerConfig)
         let fontScaleAnalyzer = FontScaleAnalyzer(configuration: configuration.fontScaleConfiguration)
 
-        // Build lookup table of manual overrides by outputPageIndex if an existing manifest was supplied.
-        var overridesByOutputIndex: [Int: PageManualOverride] = [:]
-        if let existing = existingManifest {
-            for rec in existing.pages {
-                if let ov = rec.manualOverride {
-                    overridesByOutputIndex[rec.outputPageIndex] = ov
-                }
-            }
-        }
+        // The manual overrides of an existing manifest, by output page number.
+        let storedOverrides = StoredOverrides(existingManifest)
 
         // --- PASS 1: Perspective Rectification, Desk Masking, Page Split, Deskew, 3D Cubic-Sheet Dewarp, 600 DPI Binarization & Content Box Detection ---
         // Scans run in parallel (at most `jobs` at a time), each loaded only when its job starts, and reuse cached
@@ -1776,7 +1769,7 @@ public struct BookPipelineCoordinator: Sendable {
                     outputIndex: outIdx,
                     scanIndex: srcIdx,
                     side: slice.side,
-                    base: overridesByOutputIndex[outIdx]
+                    base: storedOverrides.override(at: outIdx, for: PageReference(scan: scanNumbers[srcIdx], side: slice.side))
                 )
                 if manualOverride?.drop == true {
                     prunedPages.append(
@@ -1855,6 +1848,11 @@ public struct BookPipelineCoordinator: Sendable {
                 ))
             }
         }
+
+        let pageNames = numbered.map { page in
+            PageReference(scan: scanNumbers[page.sourceIndex], side: scanResults[page.sourceIndex].slices[page.sliceIndex].side)
+        }
+        resolver.note(stored: storedOverrides.unusedErasures(in: pageNames))
 
         // A cover kept by an edit where covers are dropped (`"keep": true`, any page edit) is drawn whole too
         // (review A4): its scan is processed again as a cover, with the slices the numbering counted.
@@ -2215,7 +2213,7 @@ public struct BookPipelineCoordinator: Sendable {
                 for (k, automatic) in detectionsWithoutBox {
                     overrides[k] = resolver.override(
                         withoutBoxesOf: excluded, outputIndex: numbered[k].outputIndex, scanIndex: numbered[k].sourceIndex,
-                        side: pass1Pages[k].splitSide, base: overridesByOutputIndex[numbered[k].outputIndex])
+                        side: pass1Pages[k].splitSide, base: storedOverrides.override(at: numbered[k].outputIndex, for: pageNames[k]))
                     if overrides[k]?.setsContentBox != true { detections[k] = automatic }
                 }
                 let learnable = Self.marginaliaModelPages(overrides).filter { !pass1Pages[$0].drawnWhole }
@@ -2603,7 +2601,8 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
 
-        var adjustmentReport: AdjustmentReport? = resolver.isActive || !configuration.adjustments.bookOptions.isEmpty
+        // Stored rectangles that were not used are reported also when there is no adjustments file.
+        var adjustmentReport: AdjustmentReport? = resolver.isActive || resolver.hasStoredNotes || !configuration.adjustments.bookOptions.isEmpty
             ? resolver.report(
                 outputPageCount: pass1Pages.count,
                 producedScans: Set(pass1Pages.map { scanNumbers[$0.sourcePageIndex] }),
