@@ -130,7 +130,7 @@ Write `adjustments.json`, then rerun step 2 with `--apply-manifest adjustments.j
 }
 ```
 
-**Names**: `"45"` = output page 45 of the run you are looking at; `"s12"` = scan 12 of the source PDF (counted from the start of the PDF, even with `--page-range`); `"s12L"`/`"s12R"` = halves of a split scan. **Prefer scan names**: they survive changes in splitting and pruning. More specific names win. Lengths need a unit: `in`, `mm`, `cm`, `pt`, `px` (px of the 600 DPI raster). Keys starting with `_` and `note` are ignored: use them to explain each edit.
+**Names**: `"45"` = output page 45 of the run you are looking at; `"s12"` = scan 12 of the source PDF (counted from the start of the PDF, even with `--page-range`); `"s12L"`/`"s12R"` = halves of a split scan. **Prefer scan names**: they survive changes in splitting and pruning. On a split scan `"s12"` means both halves, each in its own frame: for a box name the half. More specific names win. Lengths need a unit: `in`, `mm`, `cm`, `pt`, `px` (px of the 600 DPI raster). Keys starting with `_` and `note` are ignored: use them to explain each edit.
 
 - **`book`**: any ordinary option, flag name without `--` (`true` for a flag that takes no value), except input, output, `--apply-manifest` and `--stop-after`. The command line wins.
 - **`scans`**: `split` (`single`: one page, not cut; `spread`: two pages; `auto`); `splitX`, where a spread is cut, as `"52%"` of the scan's width or a length from its left edge, after perspective correction (a straight vertical cut); `disableRectification` (no perspective correction); `disableDeskMask` (no desk mask; on a photo what lies outside the paper's outline is still blanked); `disableDescreen` (keep the dithered shading of a 1-bit scan, for a picture).
