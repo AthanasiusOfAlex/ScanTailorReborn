@@ -16,6 +16,8 @@ struct AdjustmentResolver: Sendable {
     /// Applied fields of the `pages` entries. The `scans` entries have their own: both sections can name `s16`.
     private var appliedFields: [PageReference: Set<String>] = [:]
     private var appliedScanFields: [PageReference: Set<String>] = [:]
+    /// The entries whose `erase` is in force on a page.
+    private var usedErase: Set<PageReference> = []
     /// Why the `erase` of an entry was not used on a page that the entry names.
     private var unusedErase: [PageReference: String] = [:]
     private var pageNotes: [AdjustmentReport.Ignored] = []
@@ -50,13 +52,27 @@ struct AdjustmentResolver: Sendable {
             unusedErase[.scan(scan, .whole)] = "scan \(scan) was split into two pages, each with a frame of its own: "
                 + "name the half, s\(scan)L or s\(scan)R"
         }
-        var merged: PageAdjustment? = nil
-        for (key, adj) in entries(outputIndex: outputIndex, scanIndex: scanIndex, side: side) {
-            appliedFields[key, default: []].formUnion(adj.fieldNames)
-            merged = merged.map { $0.merged(with: adj) } ?? adj
+        let entries = entries(outputIndex: outputIndex, scanIndex: scanIndex, side: side)
+        guard let first = entries.first else { return base }
+        let merged = entries.dropFirst().reduce(first.entry) { $0.merged(with: $1.entry) }
+        let result = makeOverride(from: merged).overlaid(on: base)
+        // The rectangles of one entry replace those of a less specific one. The next page takes the number of a dropped
+        // one, so an entry for that number is not judged by the dropped page.
+        let eraseKey = entries.last { $0.entry.erase != nil }?.key
+        for (key, var adj) in entries {
+            if adj.erase != nil {
+                if case .outputPage = key, result.drop == true {
+                    adj.erase = nil
+                } else if key == eraseKey {
+                    usedErase.insert(key)
+                } else if let eraseKey {
+                    unusedErase[key] = "replaced by the entry for \(eraseKey)"
+                    adj.erase = nil
+                }
+            }
+            if !adj.fieldNames.isEmpty { appliedFields[key, default: []].formUnion(adj.fieldNames) }
         }
-        guard let merged else { return base }
-        return makeOverride(from: merged).overlaid(on: base)
+        return result
     }
 
     /// Notes that part of an entry could not be applied to a page it matched.
@@ -104,7 +120,7 @@ struct AdjustmentResolver: Sendable {
             if let fields = appliedFields[key] {
                 report.applied.append(.init(reference: key.description, fields: fields.sorted()))
             }
-            if let reason = unusedErase[key] {
+            if let reason = unusedErase[key], !usedErase.contains(key) {
                 report.ignored.append(.init(reference: "\(key.description) erase", reason: reason))
             } else if appliedFields[key] == nil {
                 report.ignored.append(.init(reference: key.description, reason: reason(for: key)))

@@ -295,12 +295,32 @@ struct EraseAdjustmentTests {
         { "pages": { "3": { "erase": [["588px","1298px","952px","1442px"]] }, "s3": { "erase": [["1048px","588px","1152px","752px"]] } } }
         """)
         #expect(Self.ink(output.cleaned(3), in: Self.below) > 0 && Self.ink(output.cleaned(3), in: Self.beside) == 0)
+        #expect(output.manifest.adjustments?.applied == [.init(reference: "s3", fields: ["erase (1 rectangle)"])])
+        #expect(output.manifest.adjustments?.ignored == [.init(reference: "3 erase", reason: "replaced by the entry for s3")])
         let data = try JSONEncoder().encode(output.manifest)
         let decoded = try JSONDecoder().decode(BookProcessingManifest.self, from: data)
         #expect(decoded == output.manifest)
         #expect(ScanTailorCLI.pageRows(decoded)[2].overrides == ["erase"])
         let again = try await Self.run(existing: decoded)
         #expect(again.cleaned(3) == output.cleaned(3) && again.box(3) == output.box(3))
+    }
+
+    @Test("An erase replaced by a more specific entry is reported as not used; the entry's other fields, and one used on another page, as applied (review-a 1.7)")
+    func replacedErase() async throws {
+        func report(_ pages: String) async throws -> AdjustmentReport {
+            try #require(try await Self.run("{ \"pages\": { \(pages) } }").manifest.adjustments)
+        }
+        let erase = #""erase": [["588px","1298px","952px","1442px"]]"#
+        let mixed = try await report("\"3\": { \"offset\": { \"y\": \"1px\" }, \(erase) }, \"s3\": { \(Self.entry) }")
+        #expect(mixed.applied == [.init(reference: "3", fields: ["offset"]), .init(reference: "s3", fields: ["erase (3 rectangles)"])])
+        #expect(mixed.ignored == [.init(reference: "3 erase", reason: "replaced by the entry for s3")])
+        // Scan 2 is dropped, so page 2 is scan 3: the entry for page 2 is used there.
+        let moved = try await report("\"2\": { \(erase) }, \"s2\": { \"drop\": true, \"erase\": [[\"1in\",\"1in\",\"2in\",\"2in\"]] }")
+        #expect(moved.applied.first == .init(reference: "2", fields: ["erase (1 rectangle)"]) && moved.ignored.isEmpty, "\(moved)")
+        // Scan 2 is dropped, and scan 3 has rectangles of its own: the entry for page 2 is used nowhere.
+        let nowhere = try await report("\"2\": { \(erase) }, \"s2\": { \"drop\": true }, \"s3\": { \(Self.entry) }")
+        #expect(nowhere.applied.map(\.reference) == ["s2", "s3"], "\(nowhere)")
+        #expect(nowhere.ignored == [.init(reference: "2 erase", reason: "replaced by the entry for s3")])
     }
 
     // MARK: - The pieces
