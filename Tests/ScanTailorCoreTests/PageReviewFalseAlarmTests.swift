@@ -110,4 +110,28 @@ struct PageReviewFalseAlarmTests {
         #expect(try reason(Rect2I(x: 400, y: 300, width: 200, height: 300)).contains("1 piece above (largest"))
         #expect(try reason(Rect2I(x: 500, y: 5000, width: 200, height: 900)).contains("1 piece below (largest"))
     }
+
+    // MARK: The suggested rect
+
+    @Test("suggested rect: rounded outward, so that it cuts nothing of the box (pellegrino.1988 p4)")
+    func outwardRounding() throws {
+        func rect(_ box: Rect2I) throws -> String {
+            let m = L.book { $0[2] = L.page(2, origin: Point2I(x: -100, y: 600), box: box) }
+            let s = try #require(L.third(m)?.suggestion)
+            let start = try #require(s.firstIndex(of: "[")), end = try #require(s.firstIndex(of: "]"))
+            return String(s[start...end])
+        }
+        // 3.095, 0.455, 6.632, 1.795 in.
+        #expect(try rect(Rect2I(minX: 1857, minY: 273, maxX: 3979, maxY: 1077)) == "[\"3.09in\", \"0.45in\", \"6.64in\", \"1.80in\"]")
+        // An edge on a hundredth of an inch stays there (0.57 and 1.14 in have no exact binary value).
+        #expect(try rect(Rect2I(minX: 342, minY: 684, maxX: 3480, maxY: 4926)) == "[\"0.57in\", \"1.14in\", \"5.80in\", \"8.21in\"]")
+    }
+
+    @Test("suggested rect: the widened box is rounded outward too")
+    func outwardRoundingOfTheWidenedBox() throws {
+        let f = try #require(L.third(Self.book([Cluster(box: Rect2I(x: 301, y: 2000, width: 100, height: 40), reason: .outerEdge)])))
+        #expect(f.suggestion?.contains("[\"0.50in\", \"1.00in\", \"6.00in\", \"9.00in\"]") == true, "\(L.text(f))")
+        let g = try #require(L.third(Self.book([Cluster(box: Rect2I(x: 3700, y: 2000, width: 101, height: 40), reason: .outerEdge)])))
+        #expect(g.suggestion?.contains("[\"1.00in\", \"1.00in\", \"6.34in\", \"9.00in\"]") == true, "\(L.text(g))")
+    }
 }

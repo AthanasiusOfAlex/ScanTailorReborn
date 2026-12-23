@@ -107,8 +107,11 @@ extension ScanTailorCLI {
         }
         func inches(_ px: Int) -> Double { Double(px) / dpi }
         func f(_ v: Double) -> String { String(format: "%.2f", v) }
+        // Rounded outward to 0.01 in, so that the entry read back cuts nothing of the box.
         func rectText(_ box: Rect2I) -> String {
-            "\"\(f(inches(box.minX)))in\", \"\(f(inches(box.minY)))in\", \"\(f(inches(box.maxX)))in\", \"\(f(inches(box.maxY)))in\""
+            func near(_ px: Int) -> String { f((Double(px * 100) / dpi).rounded(.down) / 100) }
+            func far(_ px: Int) -> String { f((Double(px * 100) / dpi).rounded(.up) / 100) }
+            return "\"\(near(box.minX))in\", \"\(near(box.minY))in\", \"\(far(box.maxX))in\", \"\(far(box.maxY))in\""
         }
 
         let ordinary = manifest.pages.filter {
