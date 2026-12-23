@@ -2499,7 +2499,7 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
 
-        let adjustmentReport: AdjustmentReport? = resolver.isActive
+        let adjustmentReport: AdjustmentReport? = resolver.isActive || !configuration.adjustments.bookOptions.isEmpty
             ? resolver.report(
                 outputPageCount: pass1Pages.count,
                 producedScans: Set(pass1Pages.map { scanNumbers[$0.sourcePageIndex] }),

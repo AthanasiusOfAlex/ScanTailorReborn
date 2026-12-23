@@ -1020,7 +1020,46 @@ public struct ScanTailorCLI {
             if !options.explicitCoverHandling { updated.coverHandling = options.coverHandling }
         }
         updated.adjustments = adjustments
+        updated.adjustments.bookOptions = markOverridden(adjustments.bookOptions, by: arguments)
         return updated
+    }
+
+    /// Flags that set the same option, as ``parseProcessOptions(_:)`` reads them; an option not listed has one name.
+    private static let optionSpellings: [[String]] = [
+        ["--margins", "--margin"], ["--page-size", "--trim-size"], ["--gutter-trim-width", "--gutter-trim"],
+        ["--content-box-size", "--content-size", "--text-box-size"], ["--input-dpi", "--source-dpi"],
+        ["--page-range", "--pages"], ["--exclude-pages", "--exclude-page", "--exclude"],
+        ["--first-page-side", "--first-side"], ["--ocr-engine", "--engine"],
+        ["--ocr-languages", "--ocr-lang", "--languages", "--lang"], ["--tessdata-dir", "--tessdata"],
+        ["--no-perspective", "--no-quad"], ["--jobs", "-j"], ["--no-auto-prune", "--no-blank-pruning"],
+    ]
+
+    /// Marks the options of an adjustments file's `book` section that a flag in `arguments` won over.
+    ///
+    /// A flag wins over the option of the same name. `--scope` also wins over the file's cover mode and pruning
+    /// when the command line names neither (``loadAdjustments(into:arguments:)``), and `--cache-dir` and `--no-cache`
+    /// win over each other. A switch that both turn on is not overridden.
+    static func markOverridden(_ options: [AdjustmentReport.BookOption], by arguments: [String]) -> [AdjustmentReport.BookOption] {
+        /// The last of `flags` on the command line, with its value.
+        func given(_ flags: [String], hasValue: Bool) -> String? {
+            guard let i = arguments.lastIndex(where: flags.contains) else { return nil }
+            return hasValue && i + 1 < arguments.count ? "\(arguments[i]) \(arguments[i + 1])" : arguments[i]
+        }
+        return options.map { option in
+            let flag = "--" + option.name
+            let spellings = optionSpellings.first { $0.contains(flag) } ?? [flag]
+            var marked = option
+            if let own = given(spellings, hasValue: option.value != "true" && option.value != "false") {
+                if option.value != "true" { marked.overriddenBy = own }
+            } else if spellings.contains("--no-auto-prune") || flag == "--cover-handling" {
+                marked.overriddenBy = given(["--scope"], hasValue: true)
+            } else if flag == "--no-cache", option.value == "true" {
+                marked.overriddenBy = given(["--cache-dir"], hasValue: true)
+            } else if flag == "--cache-dir" {
+                marked.overriddenBy = given(["--no-cache"], hasValue: false)
+            }
+            return marked
+        }
     }
 
     /// Parses `--outlier-pages`: `none`, or comma-separated 1-based output pages, ranges (`89-91`) and scan
@@ -1052,6 +1091,12 @@ public struct ScanTailorCLI {
     /// A short, readable account of what an adjustments file did.
     public static func formatAdjustmentReport(_ report: AdjustmentReport) -> String {
         var lines = ["Adjustments\(report.source.map { " (\($0))" } ?? ""): \(report.applied.count) applied, \(report.ignored.count) ignored"]
+        if !report.bookOptions.isEmpty {
+            lines[0] += "; \(report.bookOptions.count) book option\(report.bookOptions.count == 1 ? "" : "s")"
+            lines.append("  book     " + report.bookOptions.map { option in
+                "\(option.name): \(option.value)" + (option.overriddenBy.map { " (overridden by \($0) on the command line)" } ?? "")
+            }.joined(separator: ", "))
+        }
         for entry in report.applied.prefix(40) {
             lines.append("  applied  \(entry.reference): \(entry.fields.joined(separator: ", "))")
         }
@@ -1391,6 +1436,7 @@ public struct ScanTailorCLI {
              borderFallback (automatic|forced|disabled), binarizeDPI (600|1200: threshold this page at 1200 DPI).
       Lengths need a unit: in, mm, cm, pt, px (px = pixels of the 600 DPI processing raster).
       Mistakes are reported all at once, with suggestions, before any scan is processed. The run prints which
-      entries were applied and which were ignored (and why); the manifest records the same.
+      entries were applied and which were ignored (and why), and the book options with any that a flag on the
+      command line overrode; the manifest records the same.
     """
 }

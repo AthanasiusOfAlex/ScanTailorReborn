@@ -280,7 +280,7 @@ Strict JSON. Keys starting with `_` and the key `note` are ignored, so you can a
 - **`scans`**: `split` (`single`, `spread`, `auto`), `splitX` (`"52%"` or a length), `disableRectification`, `disableDeskMask`, `disableDescreen` (keep a 1-bit scan's dithered shading, for example when it is a picture).
 - **`pages`**: `skew` (degrees), `disableDewarp`, `contentBox.rect` `[left, top, right, bottom]`, `contentBox.nudge` `{top, left, bottom, right}` (positive moves an edge right or down), `offset` `{x, y}`, `tier` (`fullBody`, `edgeAnchoredPartial`, `standaloneFloating`), `outlier` (true or false), `pageSize` (an outlier's own size, same aspect), `keep`, `drop`, `runningHeader` (`automatic`, `present`, `absent`), `verticalRegistration` (`automatic`, `anchor`, `boxTop`), `borderFallback` (`automatic`, `forced`, `disabled`), `binarizeDPI` (`600` or `1200`: threshold this page at 1200 DPI).
 - **Lengths** need a unit: `in`, `mm`, `cm`, `pt`, `px` (pixels of the 600 DPI processing raster).
-- Mistakes are reported all at once, with suggestions, before any scan is processed. The run prints which entries were applied and which were ignored (and why), and the manifest records the same.
+- Mistakes are reported all at once, with suggestions, before any scan is processed. The run prints which entries were applied and which were ignored (and why), each entry once, and the options of the `book` section, with the flag that won where the command line overrode one (`scope: substantive (overridden by --scope cover-to-cover on the command line)`). The manifest records the same.
 
 ---
 

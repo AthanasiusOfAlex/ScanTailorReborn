@@ -291,24 +291,44 @@ public struct AdjustmentReport: Sendable, Equatable, Codable {
         }
     }
 
+    /// An option of the file's `book` section.
+    public struct BookOption: Sendable, Equatable, Codable {
+        /// The option as the file names it, without dashes (`page-size`).
+        public var name: String
+        /// Its value as text (`octavo`, `true`).
+        public var value: String
+        /// The command-line flag, with its value, that won over the option (`nil` when the option was used).
+        public var overriddenBy: String?
+        public init(name: String, value: String, overriddenBy: String? = nil) {
+            self.name = name
+            self.value = value
+            self.overriddenBy = overriddenBy
+        }
+    }
+
     /// Path of the adjustments file, when one was used.
     public var source: String?
+    /// Entries of the `scans` and `pages` sections that took effect, each once.
     public var applied: [Applied]
     public var ignored: [Ignored]
+    /// The options of the `book` section, by name (empty for manifests written before they were recorded).
+    public var bookOptions: [BookOption]
 
-    public init(source: String? = nil, applied: [Applied] = [], ignored: [Ignored] = []) {
+    public init(source: String? = nil, applied: [Applied] = [], ignored: [Ignored] = [], bookOptions: [BookOption] = []) {
         self.source = source
         self.applied = applied
         self.ignored = ignored
+        self.bookOptions = bookOptions
     }
 
-    private enum CodingKeys: String, CodingKey { case source, applied, ignored }
+    private enum CodingKeys: String, CodingKey { case source, applied, ignored, bookOptions }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.source = try c.decodeIfPresent(String.self, forKey: .source)
         self.applied = try c.decodeIfPresent([Applied].self, forKey: .applied) ?? []
         self.ignored = try c.decodeIfPresent([Ignored].self, forKey: .ignored) ?? []
+        self.bookOptions = try c.decodeIfPresent([BookOption].self, forKey: .bookOptions) ?? []
     }
 }
 
@@ -318,6 +338,8 @@ public struct PageAdjustments: Sendable, Equatable {
     public var source: String?
     /// Command-line arguments equivalent to the file's `book` section, in a fixed order.
     public var bookArguments: [String]
+    /// The options of the `book` section, for the report.
+    public var bookOptions: [AdjustmentReport.BookOption] = []
     /// Per-scan edits, keyed by scan reference (`s12`).
     public var scans: [PageReference: ScanAdjustment]
     /// Per-page edits, keyed by output page (`45`) or scan reference (`s12`, `s12L`).
@@ -386,7 +408,7 @@ extension PageAdjustments {
 
         if let book = root["book"] {
             if let dict = book as? [String: Any] {
-                result.bookArguments = bookArguments(from: dict, problems: &problems)
+                result.bookArguments = bookArguments(from: dict, options: &result.bookOptions, problems: &problems)
             } else {
                 problems.append("book: must be an object of command-line options, for example {\"margins\": \"0.75in\"}")
             }
@@ -530,7 +552,9 @@ extension PageAdjustments {
 
     // MARK: Sections
 
-    private static func bookArguments(from dict: [String: Any], problems: inout [String]) -> [String] {
+    private static func bookArguments(
+        from dict: [String: Any], options: inout [AdjustmentReport.BookOption], problems: inout [String]
+    ) -> [String] {
         var args: [String] = []
         for key in dict.keys.sorted() where !isNote(key) {
             let name = key.hasPrefix("--") ? String(key.dropFirst(2)) : key
@@ -542,18 +566,23 @@ extension PageAdjustments {
             let value = dict[key]!
             if let b = boolean(value) {
                 if b { args.append(flag) }
+                options.append(.init(name: name, value: String(b)))
             } else if let d = numeric(value) {
                 args.append(contentsOf: [flag, d == d.rounded() ? String(Int(d)) : String(d)])
+                options.append(.init(name: name, value: args.last!))
             } else if let s = value as? String {
                 args.append(contentsOf: [flag, s])
+                options.append(.init(name: name, value: s))
             } else if let array = value as? [Any] {
                 let parts = array.compactMap { item -> String? in
                     if let s = item as? String { return s }
                     if let d = numeric(item), d == d.rounded() { return String(Int(d)) }
                     return nil
                 }
-                if parts.count == array.count && !parts.isEmpty { args.append(contentsOf: [flag, parts.joined(separator: ",")]) }
-                else { problems.append("book.\(key): a list may only hold strings and whole numbers") }
+                if parts.count == array.count && !parts.isEmpty {
+                    args.append(contentsOf: [flag, parts.joined(separator: ",")])
+                    options.append(.init(name: name, value: args.last!))
+                } else { problems.append("book.\(key): a list may only hold strings and whole numbers") }
             } else {
                 problems.append("book.\(key): must be a string, number, true/false, or a list")
             }

@@ -13,7 +13,9 @@ struct AdjustmentResolver: Sendable {
     let scanNumbers: [Int]
     let processingDPI: Int
 
+    /// Applied fields of the `pages` entries. The `scans` entries have their own: both sections can name `s16`.
     private var appliedFields: [PageReference: Set<String>] = [:]
+    private var appliedScanFields: [PageReference: Set<String>] = [:]
     private var pageNotes: [AdjustmentReport.Ignored] = []
 
     init(adjustments: PageAdjustments, scanNumbers: [Int], processingDPI: Int) {
@@ -29,7 +31,7 @@ struct AdjustmentResolver: Sendable {
         guard index < scanNumbers.count else { return nil }
         let key = PageReference.scan(scanNumbers[index], .whole)
         guard let adj = adjustments.scans[key] else { return nil }
-        appliedFields[key, default: []].formUnion(adj.fieldNames)
+        appliedScanFields[key, default: []].formUnion(adj.fieldNames)
         return adj
     }
 
@@ -75,7 +77,7 @@ struct AdjustmentResolver: Sendable {
     ///   - producedScans: Scan numbers that produced at least one page.
     ///   - splitScans: Scan numbers that were cut into two pages.
     func report(outputPageCount: Int, producedScans: Set<Int>, splitScans: Set<Int>) -> AdjustmentReport {
-        var report = AdjustmentReport(source: adjustments.source)
+        var report = AdjustmentReport(source: adjustments.source, bookOptions: adjustments.bookOptions)
         let processed = Set(scanNumbers)
 
         func reason(for key: PageReference) -> String {
@@ -90,15 +92,16 @@ struct AdjustmentResolver: Sendable {
             }
         }
 
-        let scanKeys = adjustments.scans.keys.sorted()
+        // Entries that hold only a note set nothing and are left out.
+        let scanKeys = adjustments.scans.filter { !$0.value.fieldNames.isEmpty }.keys.sorted()
         for key in scanKeys {
-            if let fields = appliedFields[key] {
+            if let fields = appliedScanFields[key] {
                 report.applied.append(.init(reference: key.description, fields: fields.sorted()))
             } else {
                 report.ignored.append(.init(reference: key.description, reason: reason(for: key)))
             }
         }
-        for key in adjustments.pages.keys.sorted() {
+        for key in adjustments.pages.filter({ !$0.value.fieldNames.isEmpty }).keys.sorted() {
             if let fields = appliedFields[key] {
                 report.applied.append(.init(reference: key.description, fields: fields.sorted()))
             } else {
