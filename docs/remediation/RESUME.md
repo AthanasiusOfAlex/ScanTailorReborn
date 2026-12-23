@@ -39,8 +39,9 @@ twelve sessions. **Sessions 0 to 7 are done.** The plan, the rulings, the rules 
   <lib>/runs/<new> <samples>` inside `sh -c` (zsh does not split `$S`). Grep the rings log, never print it
   whole (70 KB).
 - **The disk:** 82 GB were free at the close. `fix-s7a`, `fix-s7b`, `fix-s7c`, the `dev-s7-*` runs (but not
-  `dev-s7-boxcut`, which holds the evidence of the run that was not repeatable), the worktrees under
-  `.claude/worktrees/` and `<lib>/runs/fix/retest-s7*/*/work/` (about 1 GB) can go on the user's word; keep
+  `dev-s7-boxcut`, which holds the evidence of the run that was not repeatable) and
+  `<lib>/runs/fix/retest-s7*/*/work/` (about 1 GB) can go on the user's word (the six worktrees of session 7
+  were removed on 2026-12-23; their branches stay); keep
   `fix-s7d`, `fix-s7d-rerun1`, `fix-s6c`, `fix-s5d` with its cache, `dev-audit`, `<lib>/runs/v110` and everything under
   `<lib>/runs/fix/` but the operators' work folders.
 

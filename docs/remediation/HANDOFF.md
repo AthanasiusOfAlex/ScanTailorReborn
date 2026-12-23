@@ -21,6 +21,10 @@ Earlier releases: v1.1.3 and v1.1.2 on 2026-12-17, v1.1.1 on 2026-12-15.
 `main`.
 **Next:** session 8 (fix 8: the text layer; release checkpoint v1.2.0).
 [RESUME.md](RESUME.md) holds the prompt for it.
+**Cleared on 2026-12-23, on the user's word:** the six worktrees of session 7 under `.claude/worktrees/` (about
+3.8 GB; none held an uncommitted or untracked file). Their six branches `worktree-agent-…` stay, with the three
+older ones: twelve of their commits are on `main` only in another form (cherry-picked with a conflict
+resolved). The runs of session 7 are untouched.
 **Cleared on 2026-12-18, on the user's word:** the nine worktrees under `.claude/worktrees/`, the dev runs
 `<lib>/runs/dev-s5c`, `dev-s5d`, `dev-s5e`, `dev-caj`, `dev-caj2`, the ten `dev-s6-*`, and the rings `fix-s6a`,
 `fix-s6b` (about 16 GB). A second clearing the same day, on the user's word: the superseded runs `fix-s1`,
