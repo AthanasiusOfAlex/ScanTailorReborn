@@ -2002,13 +2002,14 @@ public struct BookPipelineCoordinator: Sendable {
         }
         var finalDetections = numbered.indices.map { inFinalCoordinates(automaticDetections[$0], page: $0) }
         // For the page size without the hand-made boxes: the detections before the zones, and those of the pages whose
-        // box the adjustments file sets, as if it did not.
+        // box is set by hand (in the adjustments file, or stored in an earlier manifest), as if it were not.
         let detectionsBeforeZones = finalDetections
         var boxEntries: Set<PageReference> = []
         var detectionsWithoutBox: [Int: ContentBoxDetector.DetectionResult] = [:]
         for (k, page) in numbered.enumerated() {
             let entries = resolver.contentBoxEntries(
-                outputIndex: page.outputIndex, scanIndex: page.sourceIndex, side: scanResults[page.sourceIndex].slices[page.sliceIndex].side)
+                outputIndex: page.outputIndex, scanIndex: page.sourceIndex, side: scanResults[page.sourceIndex].slices[page.sliceIndex].side,
+                base: storedOverrides.override(at: page.outputIndex, for: pageNames[k]))
             guard !entries.isEmpty else { continue }
             boxEntries.formUnion(entries)
             detectionsWithoutBox[k] = inFinalCoordinates(automaticDetection(of: page, edited: false), page: k)
@@ -2201,7 +2202,7 @@ public struct BookPipelineCoordinator: Sendable {
         var dimensionResult = planned.dimensions
         let bookLayout = planned.layout
 
-        // Did the boxes of the adjustments file change the book's page? Lay the book out again with the automatic boxes
+        // Did the boxes made by hand change the book's page? Lay the book out again with the automatic boxes
         // in their place; geometry only, nothing is detected or cleaned again. A fixed page size cannot change.
         var pageSizeChange: AdjustmentReport.PageSizeChange? = nil
         if effectivePageSize == nil, !boxEntries.isEmpty {
@@ -2601,8 +2602,9 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
 
-        // Stored rectangles that were not used are reported also when there is no adjustments file.
-        var adjustmentReport: AdjustmentReport? = resolver.isActive || resolver.hasStoredNotes || !configuration.adjustments.bookOptions.isEmpty
+        // What the edits stored in an earlier manifest did is reported also when there is no adjustments file.
+        let reportsStoredEdits = resolver.hasStoredNotes || pageSizeChange != nil
+        var adjustmentReport: AdjustmentReport? = resolver.isActive || reportsStoredEdits || !configuration.adjustments.bookOptions.isEmpty
             ? resolver.report(
                 outputPageCount: pass1Pages.count,
                 producedScans: Set(pass1Pages.map { scanNumbers[$0.sourcePageIndex] }),

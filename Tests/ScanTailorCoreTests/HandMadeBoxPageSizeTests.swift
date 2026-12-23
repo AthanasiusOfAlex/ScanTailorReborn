@@ -79,12 +79,43 @@ struct HandMadeBoxPageSizeTests {
         #expect(block.adjustments?.applied.count == 1 && block.adjustments?.pageSizeChange == nil)
     }
 
-    @Test("A box stored in an earlier manifest is not the adjustments file's doing")
+    /// The content box of a page of `manifest` made taller by `extra` px, as the file writes it.
+    private static func rect(_ manifest: BookProcessingManifest, page: Int, tallerBy extra: Int) throws -> String {
+        let box = try #require(manifest.pages[page - 1].layoutPlan.sourceContentBox)
+        return "\"contentBox\": { \"rect\": [\"\(box.minX * 2)px\", \"\(box.minY * 2)px\", \"\(box.maxX * 2)px\", \"\((box.maxY + extra) * 2)px\"] }"
+    }
+
+    @Test("A second run with the same --manifest and the same file reports the change again (review-a 1.4)")
+    func secondRun() async throws {
+        let automatic = try await Self.run(nil)
+        let json = try "{ \"pages\": { \"s3\": { \(Self.rect(automatic, page: 3, tallerBy: 6)) }, \"5\": { \(Self.shorter) } } }"
+        let first = try await Self.run(json)
+        let change = try #require(first.adjustments?.pageSizeChange)
+        #expect(change.entries == ["s3"])
+        let second = try await Self.run(json, existing: first)
+        #expect(Self.inches(second) == Self.inches(first))
+        #expect(second.adjustments?.pageSizeChange == change)
+    }
+
+    @Test("A stored box that changes the page is reported under its scan's name, with another file or with none (review-a 1.4)")
     func storedBoxes() async throws {
-        let stored = try await Self.run("{ \"pages\": { \"s3\": { \(Self.taller) } } }")
+        let automatic = try await Self.run(nil)
+        let stored = try await Self.run("{ \"pages\": { \"3\": { \(Self.taller) } } }")
+        #expect(stored.adjustments?.pageSizeChange?.entries == ["3"])
         let again = try await Self.run("{ \"pages\": { \"s5\": { \(Self.shorter) } } }", existing: stored)
         #expect(Self.inches(again) == Self.inches(stored))
-        #expect(again.adjustments?.pageSizeChange == nil)
+        let change = try #require(again.adjustments?.pageSizeChange)
+        #expect(change.entries == ["s3"] && change.withoutBoxesInches == Self.inches(automatic))
+
+        let alone = try await Self.run(nil, existing: stored)
+        let report = try #require(alone.adjustments)
+        #expect(report.pageSizeChange == change && report.applied.isEmpty && report.ignored.isEmpty)
+        #expect(ScanTailorCLI.formatReviewSummary(alone)?.contains("without the hand-made box (s3) it would be") == true)
+
+        // A stored box without effect on the page, and no box at all: nothing to report.
+        let shorter = try await Self.run("{ \"pages\": { \"s3\": { \(Self.shorter) } } }")
+        #expect(try await Self.run(nil, existing: shorter).adjustments == nil)
+        #expect(try await Self.run(nil, existing: automatic).adjustments == nil)
     }
 
     @Test("The run and inspect print the message, inspect as the first line under Pages to check")

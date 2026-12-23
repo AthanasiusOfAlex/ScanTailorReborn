@@ -311,13 +311,14 @@ public struct AdjustmentReport: Sendable, Equatable, Codable {
         }
     }
 
-    /// The book's page (the canvas its pages share) changed because of content boxes set or nudged in the file.
+    /// The book's page (the canvas its pages share) changed because of content boxes set or nudged by hand, in the file
+    /// or in the earlier manifest the run read.
     public struct PageSizeChange: Sendable, Equatable, Codable {
         /// The book's page in inches, as the run laid it out.
         public var pageInches: Size2D
         /// The page the same run would have with the automatic boxes in place of the entries' boxes.
         public var withoutBoxesInches: Size2D
-        /// The entries (`s1L`, `45`) whose boxes make the difference.
+        /// The entries (`s1L`, `45`) whose boxes make the difference; a stored box has the name of its page's scan.
         public var entries: [String]
         public init(pageInches: Size2D, withoutBoxesInches: Size2D, entries: [String]) {
             self.pageInches = pageInches
@@ -333,7 +334,7 @@ public struct AdjustmentReport: Sendable, Equatable, Codable {
     public var ignored: [Ignored]
     /// The options of the `book` section, by name (empty for manifests written before they were recorded).
     public var bookOptions: [BookOption]
-    /// How the file's content boxes changed the book's page (`nil` when they did not, and for manifests written
+    /// How the hand-made content boxes changed the book's page (`nil` when they did not, and for manifests written
     /// before it was recorded).
     public var pageSizeChange: PageSizeChange?
 
