@@ -93,4 +93,21 @@ struct PageReviewFalseAlarmTests {
             + "a running header, a folio or a caption may be missing"], "\(L.text(f))")
         #expect(f.suggestion?.contains("[\"1.00in\", \"0.75in\", \"6.00in\", \"9.00in\"]") == true, "\(L.text(f))")
     }
+
+    // MARK: The side name
+
+    @Test("side: a piece beside the box that shares rows with it is left or right, however far it runs past the head or foot")
+    func sideOfAPieceBesideTheBox() throws {
+        func reason(_ r: Rect2I) throws -> String {
+            try #require(L.third(Self.book([Cluster(box: r, reason: .isolatedColumn)]))).reasons.joined()
+        }
+        // 0.33 in left of the box, 0.83 in past its foot.
+        #expect(try reason(Rect2I(x: 400, y: 1000, width: 200, height: 4900)).contains("1 piece left (largest 0.33 x 8.17 in); side notes, numbers or line ends"))
+        // Right of the box, 0.67 in above its head.
+        #expect(try reason(Rect2I(x: 3600, y: 200, width: 100, height: 1000)).contains("1 piece right (largest"))
+        // Sharing no row with the box, or not wholly beside it: the side it sticks out of most, as before.
+        #expect(try reason(Rect2I(x: 400, y: 5400, width: 200, height: 400)).contains("1 piece below (largest"))
+        #expect(try reason(Rect2I(x: 400, y: 300, width: 200, height: 300)).contains("1 piece above (largest"))
+        #expect(try reason(Rect2I(x: 500, y: 5000, width: 200, height: 900)).contains("1 piece below (largest"))
+    }
 }

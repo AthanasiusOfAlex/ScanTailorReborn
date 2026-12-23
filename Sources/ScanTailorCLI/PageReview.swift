@@ -491,8 +491,13 @@ extension ScanTailorCLI {
         let clusters = manual ? [] : (plan.rejectedClusters ?? [])
         let centreX2 = box.minX + box.maxX
         func isLeft(_ r: Rect2I) -> Bool { r.minX + r.maxX < centreX2 }
-        /// The side of the box a piece sticks out of most (ties: above, below, left, right).
+        /// The side of the box a piece lies on: left or right when it lies wholly beside the box and shares rows with it,
+        /// else the side it sticks out of most (ties: above, below, left, right).
         func side(_ r: Rect2I) -> String {
+            if r.maxY > box.minY && r.minY < box.maxY {
+                if r.maxX <= box.minX { return "left" }
+                if r.minX >= box.maxX { return "right" }
+            }
             let overhangs = [("above", box.minY - r.minY), ("below", r.maxY - box.maxY), ("left", box.minX - r.minX), ("right", r.maxX - box.maxX)]
             return overhangs.dropFirst().reduce(overhangs[0]) { $1.1 > $0.1 ? $1 : $0 }.0
         }
