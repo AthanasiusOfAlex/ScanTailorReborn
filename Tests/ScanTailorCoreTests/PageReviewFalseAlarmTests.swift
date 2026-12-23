@@ -162,6 +162,24 @@ struct PageReviewFalseAlarmTests {
         #expect(Self.registered(header(3000), flags: ["registration:ambiguousTop", "registration:shiftTooLarge"]) == ["registration: ambiguousTop"])
     }
 
+    @Test("shiftTooLarge: a true header on a short page is still listed (review-a 1.6)")
+    func shiftOnAShortPage() {
+        // Three lines and a mark above the head: a box 1400 px (2.33 in) tall from y = 600, the header 480 px (0.80 in) down.
+        func reasons(headerDown: Int) -> [String] {
+            var manifest = L.book {
+                $0[2] = L.page(2, box: Rect2I(x: 600, y: 600, width: 3000, height: 1400))
+                $0[2].registration = PageVerticalRegistration(method: .boxTop, flags: ["registration:shiftTooLarge"])
+                let y = 600 + headerDown
+                $0[2].topAnchor = PageTopAnchor(kind: .runningHeader, anchorY: y, headerBaselineY: y, confidence: 0.9)
+            }
+            manifest.verticalRegistration = VerticalRegistrationSummary(mode: .automatic, headerPageCount: 3)
+            return (L.third(manifest)?.reasons ?? []).filter { $0.hasPrefix("registration") }
+        }
+        #expect(reasons(headerDown: 480) == ["registration: shiftTooLarge"])
+        #expect(reasons(headerDown: 600) == ["registration: shiftTooLarge"], "exactly 1.0 in down")
+        #expect(reasons(headerDown: 601).isEmpty, "more than 1.0 in and more than a quarter down")
+    }
+
     // MARK: A hair on a blank page
 
     static func blank(_ box: Rect2I, reason: ContentBoxDetector.RejectionReason = .blankPage, evidence: BlankEvidence? = specks) -> [String] {
