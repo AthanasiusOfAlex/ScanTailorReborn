@@ -23,7 +23,7 @@ Lost print is the worst fault; a little junk left on a page is the lesser one. E
 Run `command -v scantailor-reborn-cli`. If it prints nothing, **stop** and tell the user it is not installed. Do not guess at other tools. Offer:
 
 ```
-brew tap AthanasiusOfAlex/scantailor-reborn && brew install scantailor-reborn
+brew tap AthanasiusOfAlex/scantailor-reborn && brew trust AthanasiusOfAlex/scantailor-reborn && brew install scantailor-reborn
 ```
 
 or, from source (macOS 14+, Swift 6, `brew install tesseract`):
@@ -35,7 +35,7 @@ or, from source (macOS 14+, Swift 6, `brew install tesseract`):
 
 Look at a few scans first, then ask what is not already clear. When nobody can be asked, take the default given here, go on, and mark the guess in the handoff (section 8) and in the final report.
 
-- **Languages of the text**: `--ocr-languages`, e.g. `grc+lat+eng`, `frk`. Without it the text is read as English. If nobody can say, name the languages you see on the pages. Greek, Latin or Fraktur selects the dual OCR engine automatically.
+- **Languages of the text**: `--ocr-languages`, e.g. `grc+lat+eng`, `frk`. Without it the text is read as English. If nobody can say, name the languages you see on the pages. Ancient Greek (`grc`), Latin or Fraktur selects the dual OCR engine automatically.
 - **Flatbed scans or camera photos**: for flatbed scans add `--no-dewarp --no-perspective`; for photos, or when in doubt, leave the defaults.
 - **Output size**: `--page-size 6x9in` or `--content-box-size`, if the user knows it. Default: estimated from the type size.
 - **First scanned page**: a recto (default) or a verso (`--first-page-side verso`). Odd printed page numbers are rectos.
@@ -52,17 +52,17 @@ scantailor-reborn-cli process book.pdf --stop-after layout --diagnostics-dir d/ 
 scantailor-reborn-cli inspect d/book-layout-manifest.json --pages
 ```
 
-The manifest is named `<input-stem>-layout-manifest.json`. `inspect --pages` prints one line per output page (scan, side, tier, page size, text size, margins, skew, confidence, notes), then "Pages left out" and "Pages to check" with the reasons; without `--pages` the reasons are not shown. `inspect --json` is the page table for programs. The names: `s5` is scan 5 of the source PDF, `s5L` and `s5R` its left and right halves.
+The manifest is named `<input-stem>-layout-manifest.json`. `inspect --pages` prints one line per output page (scan, side, tier, page size, text size, margins, skew, confidence, notes), then "Pages left out" and "Pages to check" with the reasons. The run itself ends with the page numbers of "Pages to check" only: the reasons are here. Without `--pages` you get the summary of the book, the adjustments report and "Pages left out", but not "Pages to check". `inspect --json` is the page table for programs. The names: `s5` is scan 5 of the source PDF, `s5L` and `s5R` its left and right halves.
 
 **Read all that the run prints.** Do not filter it with `grep`: in the test that hid a warning about three pages. Read the adjustments report, the lines on the whole book (scale, page size), "Pages left out" and "Pages to check".
 
-The images: contact sheets `d/layout-sheet-NN.png` (red: canonical frame, green: text block, orange: outlier) for the placement; `d/page-NNNN-diag.png`, the overlay of a page at 600 DPI, for low-confidence pages and pages to check (`--all-diagnostics`: every page). On an overlay green is the box, cyan the ink that made it, red the ink that did not, blue the traced lines, orange the outline of your `erase` rectangles. Red outside the box is not drawn. Red inside the box is drawn if it is a speck or no larger than a glyph or two, and erased if it is larger.
+The images: contact sheets `d/layout-sheet-NN.png` (red: canonical frame, green: text block, orange: outlier) for the placement; `d/page-NNNN-diag.png`, the overlay of a page at 600 DPI, for low-confidence pages and pages to check (`--all-diagnostics`: every page). On an overlay green is the box, cyan the ink that made it, red the ink that did not, blue the traced lines, orange the outline of your `erase` rectangles. Red outside the box is not drawn. Red inside the box is drawn if it is a speck, a lone glyph or ink of the gutter strip, and as a rule erased if it is larger; inside a hand-made box all of it is drawn.
 
 At this stage look at: every page in "Pages to check"; pages marked as outliers or whose size or margins differ from their neighbours'; contents pages, indexes and pages with side notes or marginal numbers (is every column inside the green box?). The full check comes after the render (section 6).
 
 **`LOW-CONF(term)`** says that a measurement was not sharp: `split`, `skew` or `detection`, mostly the skew. It says nothing about what is on the page. In a book of camera photos, early print or two columns most pages can carry it. Then it no longer sorts the pages: do not put it down to "camera photos" and go on, and do not look only at "Pages to check". Every page is looked at all the same.
 
-If the manifest says `physicalScaleAmbiguous: true` (page would come out far larger than a book), **ask the user** for the page size instead of choosing one: octavo, trade paperback, A5, A4, or custom `<w>x<h>`; then pass `--page-size`.
+If the manifest says `physicalScaleAmbiguous: true` (page would come out far larger than a book), **ask the user** for the page size instead of choosing one: `octavo`, `trade-paperback`, `A5`, `A4`, or custom `<w>x<h>`; then pass `--page-size`.
 
 ### "Pages to check": what each message means
 
@@ -116,7 +116,7 @@ One line for each page that is not in the PDF: its name, the reason, and how to 
 
 ## 3. Correct with an adjustments file
 
-Write `adjustments.json`, then rerun step 2 with `--apply-manifest adjustments.json`. Repeats are fast because unchanged scans come from the cache. Mistakes in the file are all reported before any work starts.
+Write `adjustments.json`, then rerun step 2 with `--apply-manifest adjustments.json`. Repeats are fast because unchanged scans come from the cache. Mistakes in the file stop the run before any work starts: those in `scans` and `pages` all at once, those in `book` one at a time.
 
 ```json
 {
@@ -133,7 +133,7 @@ Write `adjustments.json`, then rerun step 2 with `--apply-manifest adjustments.j
 **Names**: `"45"` = output page 45 of the run you are looking at; `"s12"` = scan 12 of the source PDF (counted from the start of the PDF, even with `--page-range`); `"s12L"`/`"s12R"` = halves of a split scan. **Prefer scan names**: they survive changes in splitting and pruning. More specific names win. Lengths need a unit: `in`, `mm`, `cm`, `pt`, `px` (px of the 600 DPI raster). Keys starting with `_` and `note` are ignored: use them to explain each edit.
 
 - **`book`**: any ordinary option, flag name without `--` (`true` for a flag that takes no value), except input, output, `--apply-manifest` and `--stop-after`. The command line wins.
-- **`scans`**: `split` (`single`: one page, not cut; `spread`: two pages; `auto`); `splitX`, where a spread is cut, as `"52%"` of the scan's width or a length from its left edge, after perspective correction (a straight vertical cut); `disableRectification` (no perspective correction); `disableDeskMask` (blank nothing as desk); `disableDescreen` (keep the dithered shading of a 1-bit scan, for a picture).
+- **`scans`**: `split` (`single`: one page, not cut; `spread`: two pages; `auto`); `splitX`, where a spread is cut, as `"52%"` of the scan's width or a length from its left edge, after perspective correction (a straight vertical cut); `disableRectification` (no perspective correction); `disableDeskMask` (no desk mask; on a photo what lies outside the paper's outline is still blanked); `disableDescreen` (keep the dithered shading of a 1-bit scan, for a picture).
 - **`pages`, what is drawn**:
   - `contentBox.rect` `[left, top, right, bottom]`: the part of the page that is drawn, in place of the detected box.
   - `contentBox.nudge` `{top, left, bottom, right}`: moves only the edges you name, from where they were detected (positive: right or down).
@@ -159,7 +159,7 @@ To read a position:
 - The book's page is measured from the largest text block. In the test two boxes made the page 0.5 in shorter, and two other pages lost their last four lines.
 
 **After each run with a changed file:**
-1. Read the adjustments report. Its first line counts the entries of `scans` and `pages`, each once (`Adjustments (adjustments.json): 4 applied, 0 ignored; 2 book options`): compare it with the number you wrote. Each entry is `applied` or `IGNORED` with the reason. A `book` line lists the file's options and names the flag that won where the command line overrode one. An entry that holds only a note changes nothing and is not listed.
+1. Read the adjustments report. Its first line counts the entries of `scans` and `pages` that were applied and those that were ignored (`Adjustments (adjustments.json): 4 applied, 0 ignored; 2 book options`): compare the first number with the entries you wrote. Each entry is `applied` or `IGNORED` with the reason; a single field that had no effect (`IGNORED  page 2 erase: no ink in rectangle 1`) adds one to the ignored, under the number of the output page. A `book` line lists the file's options and names the flag that won where the command line overrode one. An entry that holds only a note changes nothing and is not listed.
 2. If it ends with `The book's page is now …`, every page counts as not looked at.
 3. `diff` the tables of `inspect --pages` before and after (section 8). Look again at every page whose line changed and at every page you edited, also when its line is the same; after a `splitX`, at both halves.
 4. After the render, check every page (section 6).
@@ -170,7 +170,7 @@ To read a position:
 
 **These rules explain why a page stands where it stands. They never explain why print is missing.** A missing line, header or folio is a fault on every page. In the test three full pages that had lost 12 to 17 lines each were passed as "partial pages": whether a page is short in the book, only the scan says.
 
-- Canvas = largest clean text block + 0.25 in top/bottom + 0.5 in left/right; in a book with side notes each side margin is at least the notes' zone + 0.25 in, the same on both sides. A page whose text block has the full width is centred on the text block, and side notes, marginal numbers and stamps hang into the margins (a page with notes on one side is not off centre). A narrower block (title page, contents page) is placed with its whole box; an indented quotation does not narrow a page. A box pushed in to fit keeps 0.05 in from the head and foot (less where your margin there is smaller).
+- Canvas = largest clean text block + 0.25 in top/bottom + 0.5 in left/right; in a book with side notes each side margin is at least the notes' zone + 0.25 in, the same on both sides. A page whose text block has the full width is centred on the text block, and side notes, marginal numbers and stamps hang into the margins (a page with notes on one side is not off centre). A narrower block (title page, contents page) is placed with its whole box; an indented quotation does not narrow a page. A box pushed in to fit keeps 0.05 to 0.1 in from the head and foot (less where your margin there is smaller).
 - Pages with a running header near the head hang from the top. Any other page that is not a full page keeps the drop it has on the scan: chapter openings keep their sinkage, title and front-matter pages their height; a block that starts at the head hangs from the top, one that ends at the foot stands on the foot line of the full pages. Change a page's `tier` only when it really is classified wrongly.
 - Covers, plates and foldouts are outliers: they get the book's page when their content fits it, otherwise their content plus the margins, never under two thirds of the book's page in either direction. A manual `pageSize` or `offset` gives an outlier a page of the scan's size.
 - A blank page that is kept is drawn blank, without the dust on its scan. `--scope cover-to-cover` is the same as `--no-auto-prune --cover-handling keep`; on the command line it wins over the file's `book` section, and a complete manifest given to `--apply-manifest` brings its own scope and cover handling.
@@ -180,9 +180,9 @@ To read a position:
 The defaults suit most books: contours are smoothed (`--smoothing both`), pages are thresholded and read by OCR at 600 DPI, and the PDF is written at 300 DPI. Smoothing never changes the weight of the strokes. Change a setting only when a look at the pages calls for it:
 
 - **Ragged or broken letters on a few hard pages** (small type, a poor photocopy): set `"binarizeDPI": 1200` on those pages in `pages`. It costs 1 to 2 s more per page. `--binarize-dpi 1200` does it for the whole book.
-- **Fine detail lost in the 300 DPI PDF** (small footnotes, music, Greek accents): `--output-dpi 600`. Files grow nearly threefold.
+- **Fine detail lost in the 300 DPI PDF** (small footnotes, music, Greek accents): `--output-dpi 600`. Files grow by half or more.
 - **Smoothing has damaged something** (fine engraving, deliberately rough type): `--smoothing morph` or `--smoothing off`; `savgol` alone keeps the stronger of the two steps.
-- **1-bit scans with shaded gutters or edges** are descreened automatically: `inspect --pages` marks their pages `descreened`, and the summary counts the scans. If a dithered picture came out washed away, set `"disableDescreen": true` on that scan in `scans` (`--no-descreen` for the whole book).
+- **1-bit scans with shaded gutters or edges** are descreened automatically: `inspect --pages` marks their pages `descreened`, and `inspect` without `--pages` counts the scans. If a dithered picture came out washed away, set `"disableDescreen": true` on that scan in `scans` (`--no-descreen` for the whole book).
 - **OCR is too slow** on a long book: `--ocr-dpi 300`.
 
 Check the effect by rendering a few pages (`--page-range`) and looking at them at 300 DPI before running the whole book. A partial render is good for this only; it proves nothing about the layout (rule 2).
@@ -223,7 +223,7 @@ Write down for each page the run, the resolution and the verdict (section 8).
 **Mend and check again.** A fault goes back to section 3: entry, layout run, `diff`, render, check. Keep the old PDF aside (`book-clean-NN.pdf`) before you render again. A page whose picture is the same to the pixel in both PDFs keeps its verdict; every other page is looked at again:
 
 ```
-mkdir -p a b && pdftoppm -r 300 -mono book-clean-03.pdf a/p && pdftoppm -r 300 -mono book-clean.pdf b/p
+mkdir -p a b && pdftoppm -r 300 -gray book-clean-03.pdf a/p && pdftoppm -r 300 -gray book-clean.pdf b/p   # not -mono: it dithers at random
 for f in a/*; do cmp -s "$f" "b/${f#a/}" || echo "changed: $f"; done      # only if both have the same number of pages
 ```
 
