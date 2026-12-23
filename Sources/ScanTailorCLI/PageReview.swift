@@ -80,7 +80,7 @@ extension ScanTailorCLI {
     /// The loss guard lists pages that may have lost print, in ``PageReviewFinding/lossKinds``:
     /// - `desk`: the desk mask removed at least 55 % of the scan;
     /// - `blank`: the page is drawn blank (it has no box), but a print-sized cluster was found on it;
-    /// - `outside`: a print-sized cluster left out of the box, and so not drawn;
+    /// - `outside`: a print-sized cluster left out of the box, and so not drawn (leaf edges beside the box do not count);
     /// - `trim`: the same, cut off when the box was trimmed to the book's text width;
     /// - `erased`: a print-sized cluster erased inside the box and not under a retained cluster (a lone glyph
     ///   is drawn, also under the rectangle of an erased cluster, and never counts);
@@ -496,6 +496,24 @@ extension ScanTailorCLI {
             let overhangs = [("above", box.minY - r.minY), ("below", r.maxY - box.maxY), ("left", box.minX - r.minX), ("right", r.maxX - box.maxX)]
             return overhangs.dropFirst().reduce(overhangs[0]) { $1.1 > $0.1 ? $1 : $0 }.0
         }
+        /// Whether a cluster is the leaf edges of the pages below or a paper-edge hairline, by its connected components
+        /// (their ink-weighted median size): it lies wholly beside the box, outside the book's side-note zone on that
+        /// side, and is either hairlines (narrower than any glyph and taller than one) or a stack of thin streaks. A
+        /// cluster without piece statistics never is.
+        func isLeafEdges(_ cluster: ContentBoxDetector.RejectedCluster) -> Bool {
+            let r = cluster.box
+            guard let pieces = cluster.cluster, let n = pieces.pieceCount, let width = pieces.pieceWidth,
+                  let height = pieces.pieceHeight, r.maxX <= box.minX || r.minX >= box.maxX else { return false }
+            let atLeft = r.maxX <= box.minX
+            let block = plan.textBlockBox ?? box
+            if let zone = atLeft ? manifest.marginaliaModel?.left : manifest.marginaliaModel?.right,
+               inches(atLeft ? block.minX - r.maxX : r.minX - block.maxX) <= zone.toInches { return false }
+            let fill = Double(pieces.foregroundPixels) / Double(max(1, r.area))
+            // No glyph of type is 0.25 in tall, so a lone marginal "1" or "l" in small type is no hairline.
+            let hairlines = inches(width) < 0.012 && inches(height) >= 0.25 && height >= 4 * width && fill <= 0.4
+            let stack = n >= 20 && inches(width) <= 0.03 && height >= 10 * width && fill <= 0.2
+            return hairlines || stack
+        }
         var outside: [Rect2I] = [], trimmed: [Rect2I] = [], erased: [Rect2I] = [], gutter: [Rect2I] = []
         for cluster in clusters {
             let r = cluster.box
@@ -531,7 +549,7 @@ extension ScanTailorCLI {
                 if !covered { erased.append(r) }
             } else if cluster.reason == .widthTrim {
                 trimmed.append(r)
-            } else {
+            } else if !isLeafEdges(cluster) {
                 outside.append(r)
             }
         }

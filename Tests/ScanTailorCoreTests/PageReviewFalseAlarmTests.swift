@@ -1,0 +1,96 @@
+import Foundation
+import Testing
+import ScanTailorContracts
+@testable import ScanTailorCore
+@testable import ScanTailorPipeline
+import ScanTailorCLI
+
+/// False alarms of "Pages to check" (session 7, from the diagnosis of `fix-s6c`), each with neighbouring cases that
+/// must still be listed. The book is the one of ``PageReviewLossTests``: six pages at 600 dpi, a box of 3000 x 4800 px
+/// at (600, 600), a body core height of 36 px.
+@Suite("Pages to check: false alarms")
+struct PageReviewFalseAlarmTests {
+    typealias L = PageReviewLossTests
+    typealias Cluster = ContentBoxDetector.RejectedCluster
+
+    // MARK: Leaf edges
+
+    /// A rejected cluster whose connected components have the median size `pw` x `ph` px and fill `fill` of its box.
+    static func pieces(
+        _ box: Rect2I, _ n: Int, _ pw: Int, _ ph: Int, fill: Double = 0.1, reason: ContentBoxDetector.RejectionReason = .isolatedColumn
+    ) -> Cluster {
+        let ink = Int((fill * Double(box.area)).rounded())
+        return Cluster(box: box, reason: reason, cluster: ContentBoxDetector.Cluster(
+            exactBounds: box, foregroundPixels: ink, largestComponentPixels: ink / max(1, n), pieceCount: n, pieceHeight: ph, pieceWidth: pw))
+    }
+
+    static func book(_ clusters: [Cluster], zones: ContentBoxDetector.MarginaliaModel? = nil) -> BookProcessingManifest {
+        var manifest = L.book { $0[2] = L.page(2, rejected: clusters) }
+        manifest.marginaliaModel = zones
+        return manifest
+    }
+
+    static func listed(_ cluster: Cluster, zones: ContentBoxDetector.MarginaliaModel? = nil) -> Bool {
+        L.third(book([cluster], zones: zones))?.lossKinds == ["outside"]
+    }
+
+    /// 0.17 x 1.67 in, 0.17 in right of the box and level with it.
+    static let column = Rect2I(x: 3700, y: 1000, width: 100, height: 1000)
+
+    @Test("leaf edges: hairlines beside the box, under 0.012 in wide and at least 0.25 in tall, are not listed")
+    func hairlines() {
+        #expect(L.findings(Self.book([Self.pieces(Self.column, 3, 6, 150)])).isEmpty)
+        #expect(L.findings(Self.book([Self.pieces(Self.column.offsetBy(dx: -3500, dy: 0), 3, 7, 400, fill: 0.4)])).isEmpty)
+        #expect(Self.listed(Self.pieces(Self.column, 3, 6, 149)), "a hairline shorter than 0.25 in")
+        #expect(Self.listed(Self.pieces(Self.column, 3, 8, 150)), "a stroke wider than a hairline")
+        #expect(Self.listed(Self.pieces(Self.column, 3, 6, 150, fill: 0.41)), "a cluster too full for hairlines")
+    }
+
+    @Test("leaf edges: a stack of 20 or more thin streaks beside the box is not listed; fewer, wider, shorter or fuller ones are")
+    func stackOfStreaks() {
+        #expect(L.findings(Self.book([Self.pieces(Self.column, 20, 14, 140, fill: 0.2)])).isEmpty)
+        #expect(Self.listed(Self.pieces(Self.column, 19, 14, 140, fill: 0.2)))
+        #expect(Self.listed(Self.pieces(Self.column, 20, 19, 190, fill: 0.2)))
+        #expect(Self.listed(Self.pieces(Self.column, 20, 14, 139, fill: 0.2)))
+        #expect(Self.listed(Self.pieces(Self.column, 20, 14, 140, fill: 0.21)))
+    }
+
+    @Test("leaf edges: a glyph-sized piece, a lone small 1, and a cluster without piece statistics are still listed")
+    func glyphsBesideTheBox() {
+        #expect(Self.listed(Self.pieces(Rect2I(x: 3700, y: 2000, width: 90, height: 40), 3, 25, 38, fill: 0.3)))
+        #expect(Self.listed(Self.pieces(Rect2I(x: 3700, y: 2000, width: 20, height: 45), 1, 7, 45, fill: 0.3)), "a lone thin 1 of small type")
+        #expect(Self.listed(Cluster(box: Self.column, reason: .isolatedColumn)))
+    }
+
+    @Test("leaf edges: pieces in the side-note zone of their side are still listed; outside it, or with a zone on the other side only, not")
+    func sideNoteZone() {
+        let zone = ContentBoxDetector.MarginaliaZone(fromInches: 0.1, toInches: 0.5, pageCount: 4)
+        let hair = Self.pieces(Self.column, 3, 6, 400)
+        #expect(Self.listed(hair, zones: .init(right: zone)))
+        #expect(L.findings(Self.book([hair], zones: .init(left: zone))).isEmpty)
+        // 0.52 in beyond the block.
+        let farther = Self.pieces(Self.column.offsetBy(dx: 210, dy: 0), 3, 6, 400)
+        #expect(L.findings(Self.book([farther], zones: .init(right: zone))).isEmpty)
+        // The gap is measured from the text block, not from the box: a block 0.2 in narrower than the box.
+        var narrow = Self.book([hair], zones: .init(right: .init(fromInches: 0.1, toInches: 0.3, pageCount: 4)))
+        #expect(L.third(narrow) != nil)
+        narrow.pages[2].layoutPlan.textBlockBox = Rect2I(x: 600, y: 600, width: 2880, height: 4800)
+        #expect(L.third(narrow) == nil, "\(L.text(L.third(narrow)))")
+    }
+
+    @Test("leaf edges: streaks that reach over the box's edge, or stand above it, are still listed")
+    func notBesideTheBox() {
+        #expect(Self.listed(Self.pieces(Rect2I(x: 3599, y: 1000, width: 100, height: 1000), 30, 6, 400)))
+        #expect(Self.listed(Self.pieces(Rect2I(x: 1500, y: 300, width: 100, height: 250), 30, 6, 200)))
+    }
+
+    @Test("leaf edges: they leave the message and the suggested rect of a page listed for another piece")
+    func leafEdgesLeaveTheSuggestion() throws {
+        let f = try #require(L.third(Self.book([
+            Cluster(box: L.above, reason: .notHeaderOrFooter), Self.pieces(Self.column, 3, 6, 400),
+        ])))
+        #expect(f.reasons == ["ink left out of the box and not drawn: 1 piece above (largest 0.83 x 0.15 in); "
+            + "a running header, a folio or a caption may be missing"], "\(L.text(f))")
+        #expect(f.suggestion?.contains("[\"1.00in\", \"0.75in\", \"6.00in\", \"9.00in\"]") == true, "\(L.text(f))")
+    }
+}
