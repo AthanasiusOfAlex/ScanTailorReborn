@@ -225,6 +225,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// What the blank check found on a page laid out blank, or on a page drawn as found because glyphs stand in a
     /// row on it (``BlankEvidence/possiblyPrinted``); `nil` otherwise and in older manifests.
     public var blankEvidence: BlankEvidence?
+    /// The ink that the hand-made content box of this page cuts or leaves out (`nil` on a page without one and in older
+    /// manifests).
+    public var handMadeBoxInk: HandMadeBoxInk?
 
     public init(
         outputPageIndex: Int,
@@ -249,9 +252,11 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         registration: PageVerticalRegistration? = nil,
         dimension: PageDimensionRecord? = nil,
         textBlockScale: Size2D? = nil,
-        blankEvidence: BlankEvidence? = nil
+        blankEvidence: BlankEvidence? = nil,
+        handMadeBoxInk: HandMadeBoxInk? = nil
     ) {
         self.blankEvidence = blankEvidence
+        self.handMadeBoxInk = handMadeBoxInk
         self.dimension = dimension
         self.textBlockScale = textBlockScale
         self.borderFallback = borderFallback
@@ -2380,6 +2385,20 @@ public struct BookPipelineCoordinator: Sendable {
             finalPlans.append(plan)
             isolatedCanvasFlags.append(isolatedCanvas)
         }
+
+        // The ink that the boxes made by hand cut or leave out, for the list of pages to check.
+        let boxedPages = pass1Pages.indices.filter { pass1Pages[$0].manualOverride?.overrideContentBox != nil }
+        let boxInk = await BoundedParallel.map(count: boxedPages.count, jobs: jobCount) { [pass1Pages, runningHeaderModel] (i: Int) async -> HandMadeBoxInk? in
+            let page = pass1Pages[boxedPages[i]]
+            return page.manualOverride?.overrideContentBox.map { box in
+                HandMadeBoxInk.measure(
+                    page.cleanedBitmap, box: box,
+                    core: PrintSize.coreHeight(of: runningHeaderModel, side: page.bookSide, dpi: self.configuration.processingDPI),
+                    dpi: self.configuration.processingDPI, rejected: page.detection.rejectedClusters
+                )
+            }
+        }
+        let handMadeBoxInk = Dictionary(uniqueKeysWithValues: zip(boxedPages, boxInk))
         let pass2Elapsed = ContinuousClock.now - pass2Start
 
         // Render, downsample and recognize the pages in parallel (a run that stops after the layout renders nothing).
@@ -2551,7 +2570,8 @@ public struct BookPipelineCoordinator: Sendable {
                     registration: registrationRecords[idx],
                     dimension: dimensionRecord,
                     textBlockScale: p1.textBlockScale,
-                    blankEvidence: p1.blankEvidence
+                    blankEvidence: p1.blankEvidence,
+                    handMadeBoxInk: handMadeBoxInk[idx] ?? nil
                 )
             )
             if let renderedBitmap { outputBitmaps.append(renderedBitmap) }

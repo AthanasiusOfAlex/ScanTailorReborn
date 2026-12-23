@@ -13,8 +13,8 @@ extension ScanTailorCLI {
         public var reasons: [String]
         /// An adjustments-file entry for `pages` that fixes the box; edit the numbers after looking at the page.
         public var suggestion: String?
-        /// What the page may have lost, in this order: `desk`, `blank`, `outside`, `trim`, `erased`, `gutter`,
-        /// `crease`, `overflow`, `flush`, `hang` (empty when the loss guard found nothing).
+        /// What the page may have lost, in this order: `desk`, `blank`, `cut`, `outside`, `trim`, `erased`,
+        /// `gutter`, `crease`, `overflow`, `flush`, `hang` (empty when the loss guard found nothing).
         public var lossKinds: [String] = []
 
         enum CodingKeys: String, CodingKey { case page, scan, reasons, suggestion, lossKinds }
@@ -30,20 +30,12 @@ extension ScanTailorCLI {
     /// A box this close to the top of the scan (inches) swallowed the scan's edge.
     static let reviewScanEdgeInches = 0.05
 
-    /// Thresholds of the loss guard, tuned on the sample corpus. Heights and widths are in units of the body's
-    /// core height (the height of a lower-case letter).
+    /// Thresholds of the loss guard, tuned on the sample corpus. Heights are in units of the body's core height (the
+    /// height of a lower-case letter). The size of print is ``PrintSize``.
     enum LossGuard {
         /// A rejected box seen within ``repeatTolerance`` px on all four edges on this many other pages is a stamp.
         static let repeatPages = 3
         static let repeatTolerance = 1
-        /// A rejected cluster is the size of print from this height...
-        static let minHeight = 0.6
-        /// ...to this height...
-        static let maxHeight = 6.0
-        /// ...and from this width.
-        static let minWidth = 0.4
-        /// A taller cluster is a block of print from this width.
-        static let blockMinWidth = 2.5
         /// A gutter fragment is the height of a text line from this height to the next.
         static let gutterMinHeight = 0.5
         static let gutterMaxHeight = 2.5
@@ -80,6 +72,8 @@ extension ScanTailorCLI {
     /// The loss guard lists pages that may have lost print, in ``PageReviewFinding/lossKinds``:
     /// - `desk`: the desk mask removed at least 55 % of the scan;
     /// - `blank`: the page is drawn blank (it has no box), but a print-sized cluster was found on it;
+    /// - `cut`: a hand-made content box cuts through connected pieces of ink (``HandMadeBoxInk``); on such a page
+    ///   `outside` counts the connected pieces of print size wholly outside the box;
     /// - `outside`: a print-sized cluster left out of the box, and so not drawn (leaf edges beside the box do not count);
     /// - `trim`: the same, cut off when the box was trimmed to the book's text width;
     /// - `erased`: a print-sized cluster erased inside the box and not under a retained cluster (a lone glyph
@@ -95,7 +89,8 @@ extension ScanTailorCLI {
     ///
     /// A cluster counts as print-sized by the body's core height; a box that recurs on three other pages (a download
     /// stamp) does not count, and ``recurringMarks(_:)`` sums those up instead. Manifests without rejection reasons get no cluster kinds. A page with a manual content
-    /// box is not flagged for its box nor for its clusters, but still for overflow, flush, hang and desk.
+    /// box is not flagged for its box nor for its clusters, which were measured against the detector's box, but for cut
+    /// and outside as measured on its bitmap (``PageProcessingRecord/handMadeBoxInk``), and for overflow, flush, hang and desk.
     ///
     /// Automatic detection only has to handle most pages; this list is the hand-off for the rest.
     public static func reviewFindings(_ manifest: BookProcessingManifest) -> [PageReviewFinding] {
@@ -226,6 +221,9 @@ extension ScanTailorCLI {
                     suggestion = "\"\(scan)\": { \"contentBox\": { \"rect\": [\(rectText(box))] } }  "
                         + "(current box; correct it after looking at the page)"
                 }
+            } else if hasManualBox, let widened = record.handMadeBoxInk?.widenedBox {
+                suggestion = "\"\(scan)\": { \"contentBox\": { \"rect\": [\(rectText(widened))] } }  "
+                    + "(the hand-made box widened to hold the pieces it cuts; check it against the page)"
             }
             if bookHasHeaders, let registration = record.registration,
                registration.method == .boxTop || registration.method == .preserved {
@@ -346,22 +344,12 @@ extension ScanTailorCLI {
     /// The body's core height for a page side, in pixels: that side's, else the median of the sides; a value
     /// outside 0.03 to 0.12 in (or none) gives 0.06 in.
     static func bodyCoreHeight(_ manifest: BookProcessingManifest, side: MarginHarmonizer.PageSide) -> Double {
-        let dpi = Double(manifest.processingDPI)
-        let sides = manifest.runningHeaderModel?.sides ?? []
-        let known = sides.compactMap(\.bodyCoreHeightPixels).filter { $0 != 0 }
-        var value = sides.first { $0.side == side && ($0.bodyCoreHeightPixels ?? 0) != 0 }?.bodyCoreHeightPixels
-        if value == nil, !known.isEmpty { value = known.sorted()[known.count / 2] }
-        guard let value, 0.03 * dpi <= value, value <= 0.12 * dpi else { return 0.06 * dpi }
-        return value
+        PrintSize.coreHeight(of: manifest.runningHeaderModel, side: side, dpi: manifest.processingDPI)
     }
 
     /// Whether a cluster has the size of print for a body core height `core`: a line's worth of type, or a block
     /// taller than that and wide enough to be more than a rule.
-    static func isPrintSized(_ r: Rect2I, core: Double) -> Bool {
-        let w = Double(r.width), h = Double(r.height)
-        return (LossGuard.minHeight * core <= h && h <= LossGuard.maxHeight * core && w >= LossGuard.minWidth * core)
-            || (h > LossGuard.maxHeight * core && w >= LossGuard.blockMinWidth * core)
-    }
+    static func isPrintSized(_ r: Rect2I, core: Double) -> Bool { PrintSize.contains(r, core: core) }
 
     /// Whether a rejected cluster may be print: not one of ``LossGuard/neverPrint`` (on a page drawn blank, the
     /// clusters left out for that reason may be) and not a gutter fragment.
@@ -515,16 +503,7 @@ extension ScanTailorCLI {
         let clusters = manual ? [] : (plan.rejectedClusters ?? [])
         let centreX2 = box.minX + box.maxX
         func isLeft(_ r: Rect2I) -> Bool { r.minX + r.maxX < centreX2 }
-        /// The side of the box a piece lies on: left or right when it lies wholly beside the box and shares rows with it,
-        /// else the side it sticks out of most (ties: above, below, left, right).
-        func side(_ r: Rect2I) -> String {
-            if r.maxY > box.minY && r.minY < box.maxY {
-                if r.maxX <= box.minX { return "left" }
-                if r.minX >= box.maxX { return "right" }
-            }
-            let overhangs = [("above", box.minY - r.minY), ("below", r.maxY - box.maxY), ("left", box.minX - r.minX), ("right", r.maxX - box.maxX)]
-            return overhangs.dropFirst().reduce(overhangs[0]) { $1.1 > $0.1 ? $1 : $0 }.0
-        }
+        func side(_ r: Rect2I) -> String { HandMadeBoxInk.Side(of: r, from: box).place }
         /// Whether a cluster is the leaf edges of the pages below, by its connected components (their number and
         /// ink-weighted median size): it lies wholly beside the box, outside the book's side-note zone on that side,
         /// and is a stack of thin streaks. Fewer streaks never count: a marginal number fused with one hairline has the
@@ -562,8 +541,7 @@ extension ScanTailorCLI {
             }
             // A marginal candidate of one stroke (a lone "l" or "1", narrower than print-sized) that the rule for
             // marginal print left out as a sliver counts too.
-            let loneStroke = (cluster.cluster?.pieceCount ?? 2) <= 1 && r.height > 4 * r.width && Double(r.width) >= 0.015 * dpi
-                && LossGuard.minHeight * c <= Double(r.height) && Double(r.height) <= LossGuard.maxHeight * c
+            let loneStroke = (cluster.cluster?.pieceCount ?? 2) <= 1 && PrintSize.isLoneStroke(r, core: c, dpi: dpi)
             guard isPrintSized(r, core: c) || loneStroke else { continue }
             let inside = r.minX >= box.minX && r.minY >= box.minY && r.maxX <= box.maxX && r.maxY <= box.maxY
             if inside {
@@ -578,6 +556,31 @@ extension ScanTailorCLI {
             } else if !isLeafEdges(cluster) {
                 outside.append(r)
             }
+        }
+
+        if let cut = record.handMadeBoxInk?.cut, let largest = cut.largest {
+            loss.kinds.append("cut")
+            let sides = cut.all
+            let counts = sides.enumerated().map { i, item in
+                "\(i == 0 ? count(item.pieces.count, "piece") + " of ink" : "\(item.pieces.count)") at its \(item.side.rawValue) edge"
+            }
+            let along = largest.side == .top || largest.side == .bottom
+                ? "\(f(inches(max(0, largest.box.minX - box.minX)))) in from its left edge"
+                : "\(f(inches(max(0, largest.box.minY - box.minY)))) in from its top edge"
+            let total = sides.map(\.pieces.count).reduce(0, +)
+            loss.reasons.append("the hand-made box cuts through \(joined(counts)) (\(total > 1 ? "largest " : "")\(size(largest.box))"
+                + "\(sides.count > 1 ? " at its \(largest.side.rawValue) edge" : ""), \(along)): the part outside is not drawn; "
+                + "widen the box if \(total > 1 ? "they are" : "it is") print")
+        }
+        if let left = record.handMadeBoxInk?.outside, let largest = left.largest {
+            loss.kinds.append("outside")
+            let sides = left.all
+            let counts = sides.enumerated().map { i, item in
+                "\(i == 0 ? count(item.pieces.count, "print-sized piece") : "\(item.pieces.count)") \(item.side.place)"
+            }
+            loss.reasons.append("ink left out of the hand-made box and not drawn: \(counts.joined(separator: ", ")) "
+                + "(\(sides.map(\.pieces.count).reduce(0, +) > 1 ? "largest " : "")\(size(largest.box)), \(f(inches(largest.box.minX))) in from the left and "
+                + "\(f(inches(largest.box.minY))) in from the top of the page)")
         }
 
         let sideOrder = ["above", "below", "left", "right"]
