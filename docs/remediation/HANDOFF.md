@@ -94,16 +94,20 @@ cost about two thirds of the budget.
 | Task | Model · effort | Why |
 |---|---|---|
 | Design of each fix; changes in `ContentBoxDetector`, `MarginHarmonizer` and the coordinator; acceptance; looking at evidence | Fable 5.2 · high (the arbiter itself) | Heuristics that interact; a brief would be as long as the change |
-| Bounded modules from a written spec with failing tests (`PageReview` guards, desk mask, blank check, descreener, text layer, cover scope, the check script if it grows) | Opus 5.5 · high | Clear inputs and an assertion that decides |
-| Tracing a stage that the report left open (the perspective step on pellegrino.1988, C4 on camera pages, B2, the bold last line of gury.1866, memory) | Opus 5.5 · high | Reading across files; the arbiter checks every cited line |
-| Independent review of each diff, in a fresh context, given the code and not the arbiter's conclusion | Opus 5.5 · high | A read that is not anchored |
-| Check of a claimed **new** loss caused by a fix | Opus 5.5 · xhigh | The costliest mistake; rare |
-| Page review of changed pages, source against output, one sample each | Opus 5.5 · medium | About 1.5 points each in the campaign |
-| Scripts, synthetic-bitmap test scaffolding, README / usage / CHANGELOG sync | Sonnet 5.5 · medium | Mechanical, from a spec |
-| Operators of the skill retest | Sonnet 5.5 · medium (6), Haiku 5.5 · medium (2) | The operator's model is what the retest measures |
+| Bounded modules from a written spec with failing tests (`PageReview` guards, desk mask, blank check, descreener, text layer, cover scope, the check script if it grows) | Opus 5.6 · high | Clear inputs and an assertion that decides |
+| Tracing a stage that the report left open (the perspective step on pellegrino.1988, C4 on camera pages, B2, the bold last line of gury.1866, memory) | Opus 5.6 · high | Reading across files; the arbiter checks every cited line |
+| Independent review of each diff, in a fresh context, given the code and not the arbiter's conclusion | Opus 5.6 · high | A read that is not anchored |
+| Check of a claimed **new** loss caused by a fix | Opus 5.6 · xhigh | The costliest mistake; rare |
+| Page review of changed pages, source against output, one sample each | Opus 5.6 · medium | About 1.5 points each in the campaign |
+| Scripts, synthetic-bitmap test scaffolding, README / usage / CHANGELOG sync | Sonnet 5.6 · medium | Mechanical, from a spec |
+| Operators of the skill retest | Sonnet 5.6 · medium (6), Haiku 5.5 · medium (2) | The operator's model is what the retest measures |
 | Runs, diffs, audits | Shell jobs | Deterministic: cold, warm, `-j 1` and `-j 4` give equal manifests |
 
 Two writers never touch the same files; implementers that run side by side get their own worktree.
+
+**Since 2026-12-23 (session 7), on the user's word, delegated agents run on Opus 5.6 and Sonnet 5.6**, the latest
+versions; sessions 0 to 6 ran on Opus 5.5 and Sonnet 5.5, and the measured costs below are theirs unless a
+paragraph says otherwise.
 
 ### The loop of every session
 
@@ -1699,3 +1703,40 @@ F3 is tested on the mapping only.
 at 1.1.3; `scripts/test.sh fast` exit 0 on it), `main` fast-forwarded and pushed, tag `v1.1.3` pushed; the tap's
 formula points at the tag's tarball (`1efd174`), built from source, `brew test` and `brew audit --strict` exit
 0, pushed. The branch `fix/v110-findings` is deleted. The installed plugin is left to the user.
+
+### Session 7 (2026-12-23): the skill text, the tool leads of 3.4, false alarms (in progress)
+
+**State saved at 17:45, wave 1 running.** Branch `fix/v110-findings`, cut from `main` at `19b63ad`. On the user's
+word of this day every delegated agent runs on Opus 5.6 or Sonnet 5.6. Work folder of the session:
+`<lib>/runs/fix/adhoc/s7/` (`COMMON.md`, `rings.sh`, the lock `RUNLOCK`, one folder per agent with its
+`REPORT.md`); the ledger has a line for every return.
+
+- **Done:** `09ec9a8`, "Releasing" in `docs/DEVELOPMENT.md` gives both ways of updating the installed plugin
+  (3.3). The model table above names the 5.6 versions.
+- **The skill draft** is at `adhoc/s7/skill-draft/SKILL.md` (311 lines, with `NOTES.md`): read whole by the
+  arbiter, not yet in the repository. It waits for the exact strings of the tool leads (five places marked
+  `TOOL-LEAD`) and for the false-alarm cures. Its notes list eleven differences between README, `usageText` and
+  the code (overlay colours, Latin selects the dual engine, the `en-US` default, `--manifest` reads an existing
+  file, any `pages` entry keeps a left-out page): to correct in the README and `usageText` after the merges.
+  Three claims about a hand-made box are from the code only (erased ink inside it is drawn, the page is centred
+  on the whole box, the loss messages stop): to a verifier with the final binary.
+- **Running, each in a worktree, test-first (Opus 5.6 high):** `impl-report` (a render writes
+  `<output-stem>-manifest.json`, write-only, `--no-manifest`; the adjustments report counts each entry once and
+  lists book options; a book-level message when hand-made boxes change the book's page), `impl-erase` (the
+  `erase` key under `pages`), `impl-alarms` (the five cures the arbiter accepted from
+  `adhoc/s7/diag-alarms/REPORT.md`: leaf edges with hairlines at least 0.25 in tall, the side name, outward
+  rounding of suggested rects, `shiftTooLarge` with a mid-page header, a hair on a blank page; not cured, to be
+  explained in the skill: scan corners, the gutter strip, the foot strip, `ambiguousTop`), `impl-skew` (see the
+  finding below).
+- **Finding of the session:** the new probe `<lib>/_probes/end-folio/` (ten scans,
+  `<lib>/tools/make-end-folio-probe.py`) has a page holding only a drop folio "5": v1.1.3 rotates it by 15
+  degrees (skew -14.99, confidence 0.03, listed) and draws the paper's edges as four streaks; with "12" in its
+  place the page is upright and "possibly printed". A lone head folio on the last page is left out as possibly
+  printed, as designed.
+- **Next, in this order:** merge the implementers' commits one by one with `scripts/test.sh fast` after each;
+  correct README and `usageText`; put the edited skill into the plugin copy and run `scripts/sync-skill.sh`; an
+  independent review of the diff and a verifier of the skill's claims; rings 1 to 3 as `fix-s7a` with
+  `adhoc/s7/rings.sh`, page reviewers on changed pages; the retest (operators Sonnet 5.6 medium on long.2015,
+  torrell.2015, miranda.2014.01, anscombe.1963 and the probe `end-folio`, work folders under
+  `<lib>/runs/fix/retest-s7/<book>/`, the tool behind a wrapper that takes the lock; graders Opus 5.6 high with
+  `adhoc/s7/retest/GRADE-BRIEF.md`); close the session here and rewrite RESUME.md for session 8.
