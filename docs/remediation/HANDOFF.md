@@ -12,8 +12,9 @@ on `362434a`, `main` pushed; the Homebrew tap delivers 1.1.4, commit `2a41f12` t
 `brew test` and `brew audit --strict` exit 0; the plugin manifest says 1.1.4). It fixes a fault of v1.1.3
 (`ab95210`): page edits stored in a manifest were read back by output page number and could land on the wrong
 page with `--manifest <existing file>` or `--apply-manifest <a complete manifest>`. **The installed plugin is
-left to the user**: the marketplace is registered and the installed copy is 1.1.2, so `claude plugin
-marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`.
+updated too** (on the user's word, the same day): `claude plugin marketplace update scantailor-reborn`, then
+`claude plugin update scantailor-reborn@scantailor-reborn`, moved it from 1.1.2 to 1.1.4, and the installed
+SKILL.md equals the repository's.
 Earlier releases: v1.1.3 and v1.1.2 on 2026-12-17, v1.1.1 on 2026-12-15.
 **Branch:** session 7 ran on `fix/v110-findings`, cut from `main` at `19b63ad`; it was merged into `main`
 (fast-forward) with the release and deleted here (it was never pushed). A session cuts the branch again from
@@ -1960,4 +1961,5 @@ tap's formula set to the tag's tarball (sha256 `f21836ff…eb28`) and pushed (`2
 1.1.4). **The formula needed a change:** with the Swift 6.4 of Xcode 27.3 the default build system fails under
 Homebrew at the C target, so the formula passes `--build-system native` (the plan of session 8 has the open
 point). Homebrew's build does not run inside the sandbox of the agent's shell. No GitHub release page was made:
-the earlier releases have none. Step 6, the installed plugin, is the user's.
+the earlier releases have none. Step 6, the installed plugin, was done afterwards on the user's word (1.1.2 to 1.1.4; the installed SKILL.md
+equals the repository's).

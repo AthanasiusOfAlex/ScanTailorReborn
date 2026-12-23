@@ -8,8 +8,8 @@ twelve sessions. **Sessions 0 to 7 are done.** The plan, the rulings, the rules 
 
 - **Release v1.1.4 was made on 2026-12-23** on the user's word: session 7 is on `main`, pushed, tagged
   `v1.1.4` (on `362434a`), and the Homebrew tap delivers it. The branch `fix/v110-findings` was merged and
-  deleted: **cut it again from `main`** before the first commit. The installed plugin is left to the user
-  (the handoff's header has the two commands). Nothing more is pushed, merged or tagged without the user's
+  deleted: **cut it again from `main`** before the first commit. The installed plugin was updated to 1.1.4 the
+  same day. Nothing more is pushed, merged or tagged without the user's
   word. The formula builds with `--build-system native` since this release (the plan of session 8 says why,
   and what is to be found out before v1.2.0).
 - **Session 7 as closed** (session log in the handoff): the skill is rewritten (rules for looking at reading
