@@ -82,6 +82,8 @@ public struct ScanTailorCLI {
         public var outputPDFPath: String
         public var manifestPath: String?
         public var diagnosticsDirPath: String?
+        /// Save the manifest beside the PDF when neither of the two above names a place (`--no-manifest` turns it off).
+        public var writesDefaultManifest: Bool = true
         public var splitMode: PageSplitMode = .automatic
         public var gutterTrimWidth: Int = 24
         public var autoPruneBlankPages: Bool = true
@@ -184,6 +186,7 @@ public struct ScanTailorCLI {
         var outputPath: String? = nil
         var manifestPath: String? = nil
         var diagnosticsDirPath: String? = nil
+        var writesDefaultManifest = true
         var splitMode: PageSplitMode = .automatic
         var gutterTrimWidth = 24
         var autoPruneBlankPages = true
@@ -247,6 +250,9 @@ public struct ScanTailorCLI {
                 guard i + 1 < args.count else { throw .missingValue(flag: arg) }
                 diagnosticsDirPath = args[i + 1]
                 i += 2
+            case "--no-manifest":
+                writesDefaultManifest = false
+                i += 1
             case "--split-mode":
                 guard i + 1 < args.count else { throw .missingValue(flag: arg) }
                 let val = args[i + 1].lowercased()
@@ -561,6 +567,7 @@ public struct ScanTailorCLI {
         var opts = ProcessOptions(inputPDFPath: validInput, outputPDFPath: validOutput)
         opts.manifestPath = manifestPath
         opts.diagnosticsDirPath = diagnosticsDirPath
+        opts.writesDefaultManifest = writesDefaultManifest
         opts.splitMode = splitMode
         opts.gutterTrimWidth = gutterTrimWidth
         opts.autoPruneBlankPages = autoPruneBlankPages
@@ -644,6 +651,44 @@ public struct ScanTailorCLI {
         }
     }
 
+    /// The earlier manifest a run reads its stored per-page edits from: the file named by `--manifest`, when it exists.
+    ///
+    /// The file a render saves by default is never read, or a second render would apply the edits stored by the first,
+    /// and entries taken out of the adjustments file would stay in force.
+    public static func storedManifestPath(options: ProcessOptions) -> String? {
+        guard let path = options.manifestPath, FileManager.default.fileExists(atPath: path) else { return nil }
+        return path
+    }
+
+    /// Where a run saves its manifest.
+    public struct ManifestTarget: Sendable, Equatable {
+        public var url: URL
+        /// `true` for the file a render writes beside its PDF without being asked.
+        public var isDefault: Bool
+    }
+
+    /// The file a run saves its manifest to, or `nil` for none: `--manifest`, else `<stem>-manifest.json` in the
+    /// diagnostics directory, else (for a run that writes a PDF, unless `--no-manifest`) the same name beside the PDF.
+    ///
+    /// The default file is only written, never read back (see ``storedManifestPath(options:)``), and it never replaces
+    /// the file given to `--apply-manifest`, which is only read.
+    public static func manifestTarget(options: ProcessOptions, outputURL: URL) -> ManifestTarget? {
+        if let explicit = options.manifestPath {
+            return ManifestTarget(url: URL(fileURLWithPath: explicit), isDefault: false)
+        }
+        let name = outputURL.deletingPathExtension().lastPathComponent + "-manifest.json"
+        if let directory = options.diagnosticsDirPath {
+            return ManifestTarget(url: URL(fileURLWithPath: directory).appendingPathComponent(name), isDefault: false)
+        }
+        guard options.stopAfter == nil, options.writesDefaultManifest else { return nil }
+        let url = outputURL.deletingLastPathComponent().appendingPathComponent(name)
+        if let applied = options.applyManifestPath,
+           URL(fileURLWithPath: applied).standardizedFileURL.resolvingSymlinksInPath() == url.standardizedFileURL.resolvingSymlinksInPath() {
+            return nil
+        }
+        return ManifestTarget(url: url, isDefault: true)
+    }
+
     public static func executeProcess(_ options: ProcessOptions) async throws {
         let inputURL = URL(fileURLWithPath: options.inputPDFPath)
         let outputURL = URL(fileURLWithPath: options.outputPDFPath)
@@ -662,7 +707,7 @@ public struct ScanTailorCLI {
 
         // Load existing manifest if `--manifest` was specified and exists on disk
         var existingManifest: BookProcessingManifest? = nil
-        if let manifestPath = options.manifestPath, FileManager.default.fileExists(atPath: manifestPath) {
+        if let manifestPath = Self.storedManifestPath(options: options) {
             let manifestURL = URL(fileURLWithPath: manifestPath)
             let data = try Data(contentsOf: manifestURL)
             existingManifest = try JSONDecoder().decode(BookProcessingManifest.self, from: data)
@@ -797,25 +842,19 @@ public struct ScanTailorCLI {
             print("Auto-rescaled uncalibrated source (\(scaleStr), inferred ~\(optDPIStr) optical DPI -> \(trimW)\" x \(trimH)\" canonical page)")
         }
 
-        // Determine where to save the JSON manifest
-        let targetManifestURL: URL?
-        if let explicitManifest = options.manifestPath {
-            targetManifestURL = URL(fileURLWithPath: explicitManifest)
-        } else if let diagDir = options.diagnosticsDirPath {
-            let stem = outputURL.deletingPathExtension().lastPathComponent
-            targetManifestURL = URL(fileURLWithPath: diagDir).appendingPathComponent("\(stem)-manifest.json")
-        } else {
-            targetManifestURL = nil
-        }
-
-        if let manifestURL = targetManifestURL {
-            let parent = manifestURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let jsonData = try encoder.encode(result.manifest)
-            try jsonData.write(to: manifestURL, options: .atomic)
-            print("Saved processing manifest to \(manifestURL.path)")
+        if let target = Self.manifestTarget(options: options, outputURL: outputURL) {
+            do {
+                try FileManager.default.createDirectory(at: target.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                try encoder.encode(result.manifest).write(to: target.url, options: .atomic)
+                print("Saved processing manifest to \(target.url.path)")
+            } catch where target.isDefault {
+                // Nobody asked for this file by name, and the PDF is complete: go on to the pages to check.
+                fputs("WARNING: the processing manifest could not be saved to \(target.url.path): \(error.localizedDescription)\n", stderr)
+            }
+        } else if options.stopAfter == nil, options.writesDefaultManifest {
+            print("No processing manifest saved: its default name is the file given to --apply-manifest. Name another with --manifest.")
         }
 
         // Render diagnostic PNG overlays if `--diagnostics-dir` was requested
@@ -1253,7 +1292,11 @@ public struct ScanTailorCLI {
       --stop-after layout          Plan the layout but render, recognize and write nothing (needs --manifest or
                                    --diagnostics-dir); writes layout contact sheets into the diagnostics directory
       --layout-sheets              Also write layout contact sheets on a complete run
-      --manifest <path.json>       Read/write JSON processing manifest (supports per-page overrides)
+      --manifest <path.json>       Read/write JSON processing manifest: a file that exists is read first and its
+                                   per-page overrides are applied. Without this option and --diagnostics-dir, a run
+                                   that writes a PDF saves the manifest beside it as <output>-manifest.json; that
+                                   file is overwritten by each run and never read
+      --no-manifest                Do not save that default manifest (no effect on --manifest or --diagnostics-dir)
       --diagnostics-dir <dir>      Directory for manifest and PNG diagnostic overlays
       --all-diagnostics            Render PNG diagnostic overlays for all pages (not just low-confidence pages and
                                    pages to check)
@@ -1324,7 +1367,8 @@ public struct ScanTailorCLI {
                                                                                        green: text block, orange: outlier)
       3. Write adjustments.json, then repeat step 1 with --apply-manifest adjustments.json
          (repeats are fast: unchanged scans come from the cache)
-      4. When satisfied, run without --stop-after to write the PDF (OCR is reused for unchanged pages).
+      4. When satisfied, run without --stop-after to write the PDF (OCR is reused for unchanged pages). That run
+         saves its manifest beside the PDF: inspect book-clean-manifest.json --pages checks the finished book.
 
     ADJUSTMENTS FILE (--apply-manifest; strict JSON; keys starting with "_" and "note" are ignored):
       {

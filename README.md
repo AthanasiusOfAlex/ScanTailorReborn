@@ -97,7 +97,8 @@ scantailor-reborn-cli --help
 | Option | Meaning |
 | :--- | :--- |
 | `-o`, `--output <path>` | Output PDF (1-bit, searchable; 300 DPI unless `--output-dpi`). Required unless `--stop-after` is used. |
-| `--manifest <path.json>` | Write (or read) the JSON manifest of everything the run decided. |
+| `--manifest <path.json>` | Write the JSON manifest of everything the run decided. A file that already exists at this path is read first, and its per-page overrides are applied. Without this option and without `--diagnostics-dir`, a run that writes a PDF saves the manifest beside it as `<output>-manifest.json` (`book-clean.pdf` gives `book-clean-manifest.json`). That default file is overwritten by each run and never read; it does not replace the file given to `--apply-manifest`. |
+| `--no-manifest` | Do not save that default manifest. It has no effect on `--manifest` or `--diagnostics-dir`. |
 | `--diagnostics-dir <dir>` | Folder for the manifest and PNG overlays of low-confidence pages and of pages listed in "Pages to check". |
 | `--all-diagnostics` | Overlays for every page, not just those two kinds. |
 | `--stop-after layout` | Plan the layout only: no rendering, OCR or PDF. Needs `--manifest` or `--diagnostics-dir`. Writes contact sheets. |
@@ -217,6 +218,9 @@ scantailor-reborn-cli process book.pdf --stop-after layout --diagnostics-dir d/ 
 
 # 4. Satisfied? Write the PDF (OCR is reused for unchanged pages).
 scantailor-reborn-cli process book.pdf -o book-clean.pdf --apply-manifest adjustments.json
+
+# 5. Check the finished book: that run saved its manifest beside the PDF.
+scantailor-reborn-cli inspect book-clean-manifest.json --pages
 ```
 
 Pages with low confidence and pages listed in "Pages to check" get PNG overlays (`page-NNNN-diag.png`) in the diagnostics folder: green is the main text box, blue retained headers and side clusters, red the clusters that did not set the box, magenta traced text lines. A red cluster outside the box is not on the page. Inside the box a speck (a full stop, a quotation mark) and a cluster no larger than a glyph or two are drawn; a larger red cluster is not; the manifest gives the reason of each (`layoutPlan.rejectedClusters`).

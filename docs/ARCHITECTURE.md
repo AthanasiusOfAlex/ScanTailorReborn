@@ -57,7 +57,7 @@ Pages are processed and recognized at **600 DPI** and written at **300 DPI**. `-
 
 ## Files
 
-- **Manifest** (`BookProcessingManifest`, JSON; `--manifest`, or `<stem>-layout-manifest.json` in `--diagnostics-dir`). It holds everything the run decided:
+- **Manifest** (`BookProcessingManifest`, JSON; `--manifest`, `<stem>-layout-manifest.json` in `--diagnostics-dir`, or `<output>-manifest.json` beside the PDF of a run that has neither; only an explicit `--manifest` is read back). It holds everything the run decided:
   - per-scan geometry (`SourcePageGeometryRecord`);
   - per-page records (`PageProcessingRecord`: detection, tier, plan, anchor, registration, dimension class, border fallback, text-block scale);
   - book models (running headers, dimension consensus, vertical registration, font scale);

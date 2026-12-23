@@ -335,3 +335,7 @@ Rulings R5 and R6 of the v1.1.0 stress test (the PDF's pages match the book's pa
 - **Changed: the reasons under "Pages left out" are in plain words**, and the heading says what `s1` and `s1L` name. A cover reads "cover: a dark sheet, not a paper page (87 % of it dark; ...)" or "cover: a first or last scan of another size, with a dark area (12 % of it)"; a blank page "blank page before the first page with print (0.12 % ink; no line of print, and OCR read no word)" (or after the last); before, "Blank leading sub-page slice (ink density 0.0012 < 0.0100, ...)". The manifest's `kind` values are unchanged.
 - Cached scans from earlier versions are not reused.
 - Skill: the scope and what is left out by default, the list "Pages left out" and how to keep a page from it, the "possibly printed" and "registration moved the page" lines, kept blank pages drawn blank.
+
+## 12. Unreleased
+
+- **New: a run that writes a PDF saves its manifest beside it**, as `<output>-manifest.json`, when neither `--manifest` nor `--diagnostics-dir` is given. Before, a plain render wrote none, so the final run's "Pages to check" stood only in its output and `inspect` had nothing to read. The file is overwritten by each run and never read: only an explicit `--manifest <path>` is read when it exists. It does not replace the file given to `--apply-manifest`. `--no-manifest` turns it off (no effect on the two options named).
