@@ -16,6 +16,8 @@ struct AdjustmentResolver: Sendable {
     /// Applied fields of the `pages` entries. The `scans` entries have their own: both sections can name `s16`.
     private var appliedFields: [PageReference: Set<String>] = [:]
     private var appliedScanFields: [PageReference: Set<String>] = [:]
+    /// Why the `erase` of an entry was not used on a page that the entry names.
+    private var unusedErase: [PageReference: String] = [:]
     private var pageNotes: [AdjustmentReport.Ignored] = []
 
     init(adjustments: PageAdjustments, scanNumbers: [Int], processingDPI: Int) {
@@ -43,9 +45,13 @@ struct AdjustmentResolver: Sendable {
         base: PageManualOverride?
     ) -> PageManualOverride? {
         guard isActive, scanIndex < scanNumbers.count else { return base }
+        if side != .single, adjustments.pages[.scan(scanNumbers[scanIndex], .whole)]?.erase != nil {
+            let scan = scanNumbers[scanIndex]
+            unusedErase[.scan(scan, .whole)] = "scan \(scan) was split into two pages, each with a frame of its own: "
+                + "name the half, s\(scan)L or s\(scan)R"
+        }
         var merged: PageAdjustment? = nil
-        for key in pageKeys(outputIndex: outputIndex, scanIndex: scanIndex, side: side) {
-            guard let adj = adjustments.pages[key] else { continue }
+        for (key, adj) in entries(outputIndex: outputIndex, scanIndex: scanIndex, side: side) {
             appliedFields[key, default: []].formUnion(adj.fieldNames)
             merged = merged.map { $0.merged(with: adj) } ?? adj
         }
@@ -97,7 +103,10 @@ struct AdjustmentResolver: Sendable {
         for key in adjustments.pages.filter({ !$0.value.fieldNames.isEmpty }).keys.sorted() {
             if let fields = appliedFields[key] {
                 report.applied.append(.init(reference: key.description, fields: fields.sorted()))
-            } else {
+            }
+            if let reason = unusedErase[key] {
+                report.ignored.append(.init(reference: "\(key.description) erase", reason: reason))
+            } else if appliedFields[key] == nil {
                 report.ignored.append(.init(reference: key.description, reason: reason(for: key)))
             }
         }

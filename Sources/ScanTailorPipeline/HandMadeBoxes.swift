@@ -14,6 +14,17 @@ extension AdjustmentResolver {
         }
     }
 
+    /// The entries for an output page, the more specific ones later, each as it applies to that page. The rectangles of
+    /// `erase` under the name of a whole scan (`s12`) are not those of a half: each half has a frame of its own, and a
+    /// stamp's place on one is type on the other. An entry with nothing else is left out.
+    func entries(outputIndex: Int, scanIndex: Int, side: PageSide) -> [(key: PageReference, entry: PageAdjustment)] {
+        pageKeys(outputIndex: outputIndex, scanIndex: scanIndex, side: side).compactMap { key in
+            guard var entry = adjustments.pages[key] else { return nil }
+            if side != .single, case .scan(_, .whole) = key { entry.erase = nil }
+            return entry.fieldNames.isEmpty ? nil : (key, entry)
+        }
+    }
+
     /// The entries that set or nudge the content box of an output page.
     func contentBoxEntries(outputIndex: Int, scanIndex: Int, side: PageSide) -> [PageReference] {
         guard isActive, scanIndex < scanNumbers.count else { return [] }
@@ -28,8 +39,7 @@ extension AdjustmentResolver {
         withoutBoxesOf excluded: Set<PageReference>, outputIndex: Int, scanIndex: Int, side: PageSide, base: PageManualOverride?
     ) -> PageManualOverride? {
         var merged: PageAdjustment? = nil
-        for key in pageKeys(outputIndex: outputIndex, scanIndex: scanIndex, side: side) {
-            guard var entry = adjustments.pages[key] else { continue }
+        for (key, var entry) in entries(outputIndex: outputIndex, scanIndex: scanIndex, side: side) {
             if excluded.contains(key) {
                 entry.contentBoxRect = nil
                 entry.contentBoxNudge = nil

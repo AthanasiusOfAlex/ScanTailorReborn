@@ -182,17 +182,50 @@ struct EraseAdjustmentTests {
 
     @Test("On a split half the rectangle is measured from the half's own corner")
     func splitHalf() async throws {
-        // Scan 3 is two pages side by side; the stamp stands on the right one, which begins 6 px right of the cut.
-        var spread = GrayscaleBuffer(width: 1200, height: 750, dpi: 300, initialValue: 235)
-        for (x0, half) in [(0, Self.page()), (600, Self.page(stamps: [Self.below]))] {
-            for y in 0..<750 { for x in 0..<600 { spread.pixels[y * 1200 + x0 + x] = half.pixels[y * 600 + x] } }
-        }
-        let erase = #""erase": [["576px","1298px","940px","1442px"]]"#
         let output = try await Self.run(
-            "{ \"scans\": { \"s3\": { \"splitX\": \"50%\" } }, \"pages\": { \"s3R\": { \(erase) } } }", pages: Self.book(third: spread))
+            "{ \"scans\": { \"s3\": { \"splitX\": \"50%\" } }, \"pages\": { \"s3R\": { \(Self.belowOnRightHalf) } } }",
+            pages: Self.book(third: Self.spread()))
         #expect(output.manifest.pages[3].splitSide == .rightRecto)
         #expect(Self.ink(output.cleaned(4), in: Rect2I(x: 0, y: 630, width: 594, height: 120)) == 0, "the stamp is gone")
         #expect(Self.ink(output.cleaned(4), in: Rect2I(x: 0, y: 0, width: 594, height: 630)) > 0)
+    }
+
+    /// Two pages side by side, the stamp below the foot of the right one, which begins 6 px right of the cut.
+    static func spread() -> GrayscaleBuffer {
+        var spread = GrayscaleBuffer(width: 1200, height: 750, dpi: 300, initialValue: 235)
+        for (x0, half) in [(0, page()), (600, page(stamps: [below]))] {
+            for y in 0..<750 { for x in 0..<600 { spread.pixels[y * 1200 + x0 + x] = half.pixels[y * 600 + x] } }
+        }
+        return spread
+    }
+    /// ``below`` in the frame of the right half.
+    static let belowOnRightHalf = #""erase": [["576px","1298px","940px","1442px"]]"#
+
+    @Test("Under the name of a whole scan that was split, erase is applied to neither half, and the report says to name the half (review-a 1.2)")
+    func wholeScanNameOnASplitScan() async throws {
+        let pages = Self.book(third: Self.spread())
+        let split = #""scans": { "s3": { "splitX": "50%" } }"#
+        let plain = try await Self.run("{ \(split) }", pages: pages)
+        // Over the type of both halves: applied, it would take print.
+        let entry = #""erase": [["100px","200px","900px","600px"]]"#
+        let output = try await Self.run("{ \(split), \"pages\": { \"s3\": { \(entry) } } }", pages: pages)
+        #expect(output.cleaned(3) == plain.cleaned(3) && output.cleaned(4) == plain.cleaned(4))
+        #expect(output.manifest.pages.allSatisfy { $0.manualOverride?.eraseRects == nil })
+        let ignored = AdjustmentReport.Ignored(
+            reference: "s3 erase", reason: "scan 3 was split into two pages, each with a frame of its own: name the half, s3L or s3R")
+        #expect(output.manifest.adjustments?.applied == [.init(reference: "s3", fields: ["splitX"])])
+        #expect(output.manifest.adjustments?.ignored == [ignored])
+
+        // The other fields of the entry still go to both halves, and an entry that names the half is applied.
+        let mixed = try await Self.run(
+            "{ \(split), \"pages\": { \"s3\": { \"offset\": { \"y\": \"10px\" }, \(entry) }, \"s3R\": { \(Self.belowOnRightHalf) } } }", pages: pages)
+        #expect(mixed.manifest.adjustments?.applied == [
+            .init(reference: "s3", fields: ["splitX"]), .init(reference: "s3", fields: ["offset"]), .init(reference: "s3R", fields: ["erase (1 rectangle)"]),
+        ])
+        #expect(mixed.manifest.adjustments?.ignored == [ignored])
+        #expect(mixed.manifest.pages[2].manualOverride?.destinationOffset != nil && mixed.manifest.pages[3].manualOverride?.destinationOffset != nil)
+        #expect(mixed.cleaned(3) == plain.cleaned(3))
+        #expect(Self.ink(mixed.cleaned(4), in: Rect2I(x: 0, y: 630, width: 594, height: 120)) == 0)
     }
 
     @Test("On a camera page resampled to the book's text size the rectangle is one of the resampled page, and the scale stays")
