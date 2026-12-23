@@ -636,10 +636,24 @@ extension ScanTailorCLI {
         return loss
     }
 
+    /// The book-level message for ``AdjustmentReport/PageSizeChange``.
+    public static func formatPageSizeChange(_ change: AdjustmentReport.PageSizeChange) -> String {
+        func size(_ s: Size2D) -> String { String(format: "%.2f x %.2f in", s.width, s.height) }
+        var names = change.entries.prefix(20).map { Int($0) == nil ? $0 : "page \($0)" }.joined(separator: ", ")
+        if change.entries.count > 20 { names += " and \(change.entries.count - 20) more" }
+        return "The book's page is now \(size(change.pageInches)); without the hand-made box\(change.entries.count == 1 ? "" : "es") "
+            + "(\(names)) it would be \(size(change.withoutBoxesInches)). Every page is placed anew on it: look at every page again."
+    }
+
     /// The "Pages to check" section of the inspect table and of the end-of-run summary.
-    public static func formatReview(_ findings: [PageReviewFinding]) -> String {
-        guard !findings.isEmpty else { return "Pages to check: none" }
+    public static func formatReview(
+        _ findings: [PageReviewFinding], pageSizeChange: AdjustmentReport.PageSizeChange? = nil
+    ) -> String {
+        guard !findings.isEmpty else {
+            return pageSizeChange.map { "Pages to check: every page\n  " + formatPageSizeChange($0) } ?? "Pages to check: none"
+        }
         var lines = ["Pages to check (\(findings.count)); look at their diagnostic images, then edit the adjustments file:"]
+        if let pageSizeChange { lines.append("  " + formatPageSizeChange(pageSizeChange)) }
         for finding in findings {
             let name = finding.page > 0 ? "page \(finding.page)" : "left out"
             lines.append("  \(name) (\(finding.scan)): " + finding.reasons.joined(separator: "; "))

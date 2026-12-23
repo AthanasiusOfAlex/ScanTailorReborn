@@ -43,15 +43,8 @@ struct AdjustmentResolver: Sendable {
         base: PageManualOverride?
     ) -> PageManualOverride? {
         guard isActive, scanIndex < scanNumbers.count else { return base }
-        let scan = scanNumbers[scanIndex]
-        var keys: [PageReference] = [.outputPage(outputIndex + 1), .scan(scan, .whole)]
-        switch side {
-        case .leftVerso: keys.append(.scan(scan, .left))
-        case .rightRecto: keys.append(.scan(scan, .right))
-        case .single: break
-        }
         var merged: PageAdjustment? = nil
-        for key in keys {
+        for key in pageKeys(outputIndex: outputIndex, scanIndex: scanIndex, side: side) {
             guard let adj = adjustments.pages[key] else { continue }
             appliedFields[key, default: []].formUnion(adj.fieldNames)
             merged = merged.map { $0.merged(with: adj) } ?? adj
@@ -114,7 +107,7 @@ struct AdjustmentResolver: Sendable {
 
     // MARK: - Conversion
 
-    private func makeOverride(from a: PageAdjustment) -> PageManualOverride {
+    func makeOverride(from a: PageAdjustment) -> PageManualOverride {
         var o = PageManualOverride()
         let dpi = processingDPI
         o.overrideSkewDegrees = a.skewDegrees

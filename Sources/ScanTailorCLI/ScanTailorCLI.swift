@@ -1105,6 +1105,7 @@ public struct ScanTailorCLI {
             lines.append("  IGNORED  \(entry.reference): \(entry.reason)")
         }
         if report.ignored.count > 40 { lines.append("  … and \(report.ignored.count - 40) more ignored") }
+        if let change = report.pageSizeChange { lines.append(formatPageSizeChange(change)) }
         return lines.joined(separator: "\n")
     }
 

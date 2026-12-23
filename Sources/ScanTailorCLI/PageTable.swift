@@ -179,7 +179,7 @@ extension ScanTailorCLI {
             lines.append("Low-confidence pages: " + flagged.joined(separator: ", "))
         }
         if let leftOut = formatPagesLeftOut(manifest) { lines.append(leftOut) }
-        lines.append(formatReview(reviewFindings(manifest)))
+        lines.append(formatReview(reviewFindings(manifest), pageSizeChange: manifest.adjustments?.pageSizeChange))
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
         return lines.joined(separator: "\n")
     }

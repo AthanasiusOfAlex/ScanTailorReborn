@@ -1180,6 +1180,38 @@ public struct BookPipelineCoordinator: Sendable {
         overrides.indices.filter { !(overrides[$0]?.setsContentBox ?? false) }
     }
 
+    /// Lays a page's hand-made content box over its automatic `detection`. A nudge moves the absolute box if one was
+    /// given, otherwise the detected one, and is stored as an absolute box, so the stored override stays idempotent.
+    /// - Returns: `false` when a nudge could not be applied.
+    private static func applyContentBoxEdit(
+        _ manualOverride: inout PageManualOverride?, to detection: inout ContentBoxDetector.DetectionResult, on cleaned: BinaryBitmap
+    ) -> Bool {
+        var applied = true
+        if let nudge = manualOverride?.contentBoxNudge {
+            if let base = manualOverride?.overrideContentBox ?? detection.contentBox,
+               let nudged = nudge.applied(to: base, within: Size2I(width: cleaned.width, height: cleaned.height)) {
+                manualOverride?.overrideContentBox = nudged
+            } else {
+                applied = false
+            }
+            manualOverride?.contentBoxNudge = nil
+        }
+        if let customBox = manualOverride?.overrideContentBox {
+            let customCluster = ContentBoxDetector.Cluster(
+                exactBounds: customBox,
+                foregroundPixels: max(1, cleaned.cropped(to: customBox).countBlackPixels())
+            )
+            detection = ContentBoxDetector.DetectionResult(
+                contentBox: customBox,
+                mainBodyBox: customBox,
+                retainedClusters: [customCluster],
+                rejectedClusters: detection.rejectedClusters,
+                confidence: 1.0
+            )
+        }
+        return applied
+    }
+
     private struct Pass1Page {
         let outputPageIndex: Int
         let sourcePageIndex: Int
@@ -1194,8 +1226,8 @@ public struct BookPipelineCoordinator: Sendable {
         let dewarpResidualRMSPixels: Double
         let tracedLines: [PolyLine2D]
         let cleanedBitmap: BinaryBitmap
-        let detection: ContentBoxDetector.DetectionResult
-        let manualOverride: PageManualOverride?
+        var detection: ContentBoxDetector.DetectionResult
+        var manualOverride: PageManualOverride?
         let borderFallback: MacroBorderResult?
         let textBlockScale: Size2D?
         /// A cover drawn whole: an outlier whose box is the whole page.
@@ -1876,14 +1908,14 @@ public struct BookPipelineCoordinator: Sendable {
         // block, a skew and an own canvas of their own (ruling R5). An edited content box keeps the page as content.
         // A page that holds more than specks and streaks (glyphs in a row short of a line, a lone number, a figure in
         // outline: possibly printed) is drawn as found and listed: losing print is worse than keeping dust.
-        let automaticDetections = numbered.map { page -> ContentBoxDetector.DetectionResult in
+        func automaticDetection(of page: NumberedPage, edited: Bool) -> ContentBoxDetector.DetectionResult {
             let slice = scanResults[page.sourceIndex].slices[page.sliceIndex]
-            let edited = page.manualOverride?.overrideContentBox != nil || page.manualOverride?.contentBoxNudge != nil
             guard slice.isBlank == true, !edited, slice.blankEvidence?.possiblyPrinted != true else {
                 return slice.detection
             }
             return slice.detection.blanked
         }
+        let automaticDetections = numbered.map { automaticDetection(of: $0, edited: $0.manualOverride?.setsContentBox ?? false) }
 
         // 1c. Camera photos: every page's text block at the book's size (Substep 7.1.1b-i). Perspective shows the
         // pages of one photo at different scales, so each camera page is resampled before anything measures it.
@@ -1919,12 +1951,24 @@ public struct BookPipelineCoordinator: Sendable {
 
         // 1c (continued). The automatic detections in their final coordinates, and the book's marginalia zones:
         // learned from every page whose box is not set by hand, then applied to each (findings A2, A3).
-        var finalDetections = numbered.indices.map { k -> ContentBoxDetector.DetectionResult in
+        func inFinalCoordinates(_ detection: ContentBoxDetector.DetectionResult, page k: Int) -> ContentBoxDetector.DetectionResult {
             let slice = scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex]
             let size = resampledBitmaps[k].map { Size2I(width: $0.width, height: $0.height) }
                 ?? Size2I(width: slice.cleaned.width, height: slice.cleaned.height)
-            return textBlockScales[k].map { TextBlockScaleNormalizer.scaled(automaticDetections[k], by: $0, within: size) }
-                ?? automaticDetections[k]
+            return textBlockScales[k].map { TextBlockScaleNormalizer.scaled(detection, by: $0, within: size) } ?? detection
+        }
+        var finalDetections = numbered.indices.map { inFinalCoordinates(automaticDetections[$0], page: $0) }
+        // For the page size without the hand-made boxes: the detections before the zones, and those of the pages whose
+        // box the adjustments file sets, as if it did not.
+        let detectionsBeforeZones = finalDetections
+        var boxEntries: Set<PageReference> = []
+        var detectionsWithoutBox: [Int: ContentBoxDetector.DetectionResult] = [:]
+        for (k, page) in numbered.enumerated() {
+            let entries = resolver.contentBoxEntries(
+                outputIndex: page.outputIndex, scanIndex: page.sourceIndex, side: scanResults[page.sourceIndex].slices[page.sliceIndex].side)
+            guard !entries.isEmpty else { continue }
+            boxEntries.formUnion(entries)
+            detectionsWithoutBox[k] = inFinalCoordinates(automaticDetection(of: page, edited: false), page: k)
         }
         let learnablePages = Self.marginaliaModelPages(numbered.map(\.manualOverride)).filter { k in
             !scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex].drawnWhole
@@ -1944,7 +1988,6 @@ public struct BookPipelineCoordinator: Sendable {
             let slice = result.slices[page.sliceIndex]
             let textBlockScale = textBlockScales[k]
             let finalCleaned = resampledBitmaps[k] ?? slice.cleaned
-            let pageSize = Size2I(width: finalCleaned.width, height: finalCleaned.height)
             var manualOverride = page.manualOverride
             var detection = finalDetections[k]
             let tracedLines = textBlockScale.map { scale in
@@ -1952,30 +1995,8 @@ public struct BookPipelineCoordinator: Sendable {
                     PolyLine2D(points: line.points.map { Point2D(x: $0.x * scale.width, y: $0.y * scale.height) })
                 }
             } ?? slice.tracedLines
-            if let nudge = manualOverride?.contentBoxNudge {
-                // Nudge the absolute box if one was given, otherwise the detected one; keep the result as an
-                // absolute box so the stored override stays idempotent.
-                if let base = manualOverride?.overrideContentBox ?? detection.contentBox,
-                   let nudged = nudge.applied(to: base, within: pageSize) {
-                    manualOverride?.overrideContentBox = nudged
-                    manualOverride?.contentBoxNudge = nil
-                } else {
-                    resolver.note(page: page.outputIndex, ignored: "contentBox.nudge", reason: "the page has no content box to nudge, or the nudge removes it")
-                    manualOverride?.contentBoxNudge = nil
-                }
-            }
-            if let customBox = manualOverride?.overrideContentBox {
-                let customCluster = ContentBoxDetector.Cluster(
-                    exactBounds: customBox,
-                    foregroundPixels: max(1, finalCleaned.cropped(to: customBox).countBlackPixels())
-                )
-                detection = ContentBoxDetector.DetectionResult(
-                    contentBox: customBox,
-                    mainBodyBox: customBox,
-                    retainedClusters: [customCluster],
-                    rejectedClusters: detection.rejectedClusters,
-                    confidence: 1.0
-                )
+            if !Self.applyContentBoxEdit(&manualOverride, to: &detection, on: finalCleaned) {
+                resolver.note(page: page.outputIndex, ignored: "contentBox.nudge", reason: "the page has no content box to nudge, or the nudge removes it")
             }
 
             pass1Pages.append(
@@ -2040,27 +2061,6 @@ public struct BookPipelineCoordinator: Sendable {
         }
 
         // --- PASS 2: Book-Wide Outlier Rejection & 3-Tier Margin Harmonization ---
-        let harmonizerInputs = pass1Pages.enumerated().map { idx, p in
-            MarginHarmonizer.PageInput(
-                pageIndex: p.outputPageIndex,
-                side: p.bookSide,
-                pageSize: Size2I(width: p.cleanedBitmap.width, height: p.cleanedBitmap.height),
-                dpi: configuration.processingDPI,
-                detection: p.detection,
-                hasRunningHeader: topAnchors[idx]?.kind == .runningHeader
-            )
-        }
-
-        // Which pages share the book's page size, and which are covers, plates, or foldouts?
-        let dimensionInputs = pass1Pages.enumerated().map { idx, p in
-            DimensionConsensus.PageInput(
-                pageIndex: p.outputPageIndex,
-                pageSize: Size2I(width: p.cleanedBitmap.width, height: p.cleanedBitmap.height),
-                contentBox: p.manualOverride?.overrideContentBox ?? p.detection.contentBoxWithoutMarginalia,
-                bodyLinePitch: idx < lineProfiles.count ? lineProfiles[idx].bodyLinePitch : nil,
-                forcedClass: p.manualOverride?.dimensionClass ?? (p.drawnWhole ? .outlier : nil)
-            )
-        }
         // The exact outlier list is the plain page numbers plus any scan references (`s45L`), resolved now that
         // the output pages exist. Either one switches automatic detection off completely.
         var classifier = dimensionConsensus
@@ -2086,50 +2086,109 @@ public struct BookPipelineCoordinator: Sendable {
             consensusConfiguration.manualOutlierPages = manual
             classifier = DimensionConsensus(configuration: consensusConfiguration)
         }
-        var dimensionResult = classifier.classify(pages: dimensionInputs)
-        // A page whose only fault is a text block too large may owe it to a smudge or an edge texture beside the
-        // text: trim it to the book's text width as Pass 2 trims ordinary pages, and judge it again.
-        let overflowOnly = dimensionResult.records.indices.filter { i in
-            dimensionResult.records[i].kinds == [.contentOverflow] && pass1Pages[i].manualOverride?.overrideContentBox == nil
-        }
-        if !overflowOnly.isEmpty {
-            let outliers = dimensionResult.outlierPageIndices
-            let canonicalInputs = harmonizerInputs.filter { !outliers.contains($0.pageIndex) }
-            let prior = harmonizer.canonicalWidthPrior(canonicalInputs.isEmpty ? harmonizerInputs : canonicalInputs)
-            var trimmedInputs = dimensionInputs
-            for i in overflowOnly {
-                let refined = contentDetector.refineWithCanonicalWidthPrior(
-                    pass1Pages[i].detection, canonicalWidth: prior,
-                    maxWidthExcessFraction: harmonizer.configuration.pass2OutlierWidthExcessFraction,
-                    dpi: configuration.processingDPI)
-                trimmedInputs[i].contentBox = refined.contentBoxWithoutMarginalia
+        /// Pass 2 on the pages given: which are outliers, and where each page's content goes on which canvas.
+        func layOutBook(
+            _ pages: [Pass1Page], marginaliaModel: ContentBoxDetector.MarginaliaModel
+        ) -> (dimensions: DimensionConsensus.Result, layout: MarginHarmonizer.BookLayoutModel) {
+            let harmonizerInputs = pages.enumerated().map { idx, p in
+                MarginHarmonizer.PageInput(
+                    pageIndex: p.outputPageIndex,
+                    side: p.bookSide,
+                    pageSize: Size2I(width: p.cleanedBitmap.width, height: p.cleanedBitmap.height),
+                    dpi: configuration.processingDPI,
+                    detection: p.detection,
+                    hasRunningHeader: topAnchors[idx]?.kind == .runningHeader
+                )
             }
-            if trimmedInputs != dimensionInputs { dimensionResult = classifier.classify(pages: trimmedInputs) }
+
+            // Which pages share the book's page size, and which are covers, plates, or foldouts?
+            let dimensionInputs = pages.enumerated().map { idx, p in
+                DimensionConsensus.PageInput(
+                    pageIndex: p.outputPageIndex,
+                    pageSize: Size2I(width: p.cleanedBitmap.width, height: p.cleanedBitmap.height),
+                    contentBox: p.manualOverride?.overrideContentBox ?? p.detection.contentBoxWithoutMarginalia,
+                    bodyLinePitch: idx < lineProfiles.count ? lineProfiles[idx].bodyLinePitch : nil,
+                    forcedClass: p.manualOverride?.dimensionClass ?? (p.drawnWhole ? .outlier : nil)
+                )
+            }
+            var dimensionResult = classifier.classify(pages: dimensionInputs)
+            // A page whose only fault is a text block too large may owe it to a smudge or an edge texture beside the
+            // text: trim it to the book's text width as Pass 2 trims ordinary pages, and judge it again.
+            let overflowOnly = dimensionResult.records.indices.filter { i in
+                dimensionResult.records[i].kinds == [.contentOverflow] && pages[i].manualOverride?.overrideContentBox == nil
+            }
+            if !overflowOnly.isEmpty {
+                let outliers = dimensionResult.outlierPageIndices
+                let canonicalInputs = harmonizerInputs.filter { !outliers.contains($0.pageIndex) }
+                let prior = harmonizer.canonicalWidthPrior(canonicalInputs.isEmpty ? harmonizerInputs : canonicalInputs)
+                var trimmedInputs = dimensionInputs
+                for i in overflowOnly {
+                    let refined = contentDetector.refineWithCanonicalWidthPrior(
+                        pages[i].detection, canonicalWidth: prior,
+                        maxWidthExcessFraction: harmonizer.configuration.pass2OutlierWidthExcessFraction,
+                        dpi: configuration.processingDPI)
+                    trimmedInputs[i].contentBox = refined.contentBoxWithoutMarginalia
+                }
+                if trimmedInputs != dimensionInputs { dimensionResult = classifier.classify(pages: trimmedInputs) }
+            }
+            var outlierCanvasSizes: [Int: Size2I] = [:]
+            for (input, record) in zip(dimensionInputs, dimensionResult.records) {
+                if let size = record.proposedCanvasSize { outlierCanvasSizes[input.pageIndex] = size }
+            }
+
+            var forcedTiers: [Int: MarginHarmonizer.PlacementTier] = [:]
+            for p in pages {
+                if let tier = p.manualOverride?.forcedTier { forcedTiers[p.outputPageIndex] = tier }
+            }
+            let isManualOutlierList = configuration.dimensionConsensusConfiguration.manualOutlierPages != nil
+                || !configuration.manualOutlierReferences.isEmpty
+            return (dimensionResult, harmonizer.harmonizeBook(
+                pages: harmonizerInputs,
+                detector: contentDetector,
+                dimensionOutliers: dimensionResult.outlierPageIndices,
+                outlierCanvasSizes: outlierCanvasSizes,
+                minimumCanonicalPages: isManualOutlierList ? 1 : 3,
+                forcedTiers: forcedTiers,
+                marginaliaModel: marginaliaModel,
+                isolateOutliers: configuration.isolateOutlierCanvases,
+                outlierSizeTolerance: configuration.dimensionConsensusConfiguration.toleranceFraction
+            ))
+        }
+        let planned = layOutBook(pass1Pages, marginaliaModel: marginaliaModel)
+        var dimensionResult = planned.dimensions
+        let bookLayout = planned.layout
+
+        // Did the boxes of the adjustments file change the book's page? Lay the book out again with the automatic boxes
+        // in their place; geometry only, nothing is detected or cleaned again. A fixed page size cannot change.
+        var pageSizeChange: AdjustmentReport.PageSizeChange? = nil
+        if effectivePageSize == nil, !boxEntries.isEmpty {
+            pageSizeChange = AdjustmentReport.PageSizeChange.find(
+                page: bookLayout.canvasSize, dpi: configuration.processingDPI, entries: boxEntries.sorted()
+            ) { excluded in
+                var overrides = numbered.map(\.manualOverride)
+                var detections = detectionsBeforeZones
+                for (k, automatic) in detectionsWithoutBox {
+                    overrides[k] = resolver.override(
+                        withoutBoxesOf: excluded, outputIndex: numbered[k].outputIndex, scanIndex: numbered[k].sourceIndex,
+                        side: pass1Pages[k].splitSide, base: overridesByOutputIndex[numbered[k].outputIndex])
+                    if overrides[k]?.setsContentBox != true { detections[k] = automatic }
+                }
+                let learnable = Self.marginaliaModelPages(overrides).filter { !pass1Pages[$0].drawnWhole }
+                let model = ContentBoxDetector.learnMarginalia(from: learnable.map { detections[$0] }, dpi: configuration.processingDPI)
+                for k in learnable {
+                    detections[k] = ContentBoxDetector.applyMarginalia(model, to: detections[k], dpi: configuration.processingDPI)
+                }
+                var pages = pass1Pages
+                for k in pages.indices {
+                    _ = Self.applyContentBoxEdit(&overrides[k], to: &detections[k], on: pages[k].cleanedBitmap)
+                    pages[k].detection = detections[k]
+                    pages[k].manualOverride = overrides[k]
+                }
+                return layOutBook(pages, marginaliaModel: model).layout.canvasSize
+            }
         }
         dimensionResult.summary.splitVetoedSourcePages = splitVetoedSources.sorted()
         dimensionResult.summary.splitByConsensusSourcePages = consensusSplitSources
-        var outlierCanvasSizes: [Int: Size2I] = [:]
-        for (input, record) in zip(dimensionInputs, dimensionResult.records) {
-            if let size = record.proposedCanvasSize { outlierCanvasSizes[input.pageIndex] = size }
-        }
-
-        var forcedTiers: [Int: MarginHarmonizer.PlacementTier] = [:]
-        for p in pass1Pages {
-            if let tier = p.manualOverride?.forcedTier { forcedTiers[p.outputPageIndex] = tier }
-        }
-        let isManualOutlierList = configuration.dimensionConsensusConfiguration.manualOutlierPages != nil
-            || !configuration.manualOutlierReferences.isEmpty
-        let bookLayout = harmonizer.harmonizeBook(
-            pages: harmonizerInputs,
-            detector: contentDetector,
-            dimensionOutliers: dimensionResult.outlierPageIndices,
-            outlierCanvasSizes: outlierCanvasSizes,
-            minimumCanonicalPages: isManualOutlierList ? 1 : 3,
-            forcedTiers: forcedTiers,
-            marginaliaModel: marginaliaModel,
-            isolateOutliers: configuration.isolateOutlierCanvases,
-            outlierSizeTolerance: configuration.dimensionConsensusConfiguration.toleranceFraction
-        )
         if let manual = configuration.dimensionConsensusConfiguration.manualOutlierPages {
             dimensionResult.summary.ignoredManualPages = manual.filter { $0 >= pass1Pages.count }.sorted().map { $0 + 1 }
         }
@@ -2499,13 +2558,14 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
 
-        let adjustmentReport: AdjustmentReport? = resolver.isActive || !configuration.adjustments.bookOptions.isEmpty
+        var adjustmentReport: AdjustmentReport? = resolver.isActive || !configuration.adjustments.bookOptions.isEmpty
             ? resolver.report(
                 outputPageCount: pass1Pages.count,
                 producedScans: Set(pass1Pages.map { scanNumbers[$0.sourcePageIndex] }),
                 splitScans: splitScanNumbers
             )
             : nil
+        adjustmentReport?.pageSizeChange = pageSizeChange
 
         var manifest = BookProcessingManifest(
             processingDPI: configuration.processingDPI,

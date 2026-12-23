@@ -306,6 +306,21 @@ public struct AdjustmentReport: Sendable, Equatable, Codable {
         }
     }
 
+    /// The book's page (the canvas its pages share) changed because of content boxes set or nudged in the file.
+    public struct PageSizeChange: Sendable, Equatable, Codable {
+        /// The book's page in inches, as the run laid it out.
+        public var pageInches: Size2D
+        /// The page the same run would have with the automatic boxes in place of the entries' boxes.
+        public var withoutBoxesInches: Size2D
+        /// The entries (`s1L`, `45`) whose boxes make the difference.
+        public var entries: [String]
+        public init(pageInches: Size2D, withoutBoxesInches: Size2D, entries: [String]) {
+            self.pageInches = pageInches
+            self.withoutBoxesInches = withoutBoxesInches
+            self.entries = entries
+        }
+    }
+
     /// Path of the adjustments file, when one was used.
     public var source: String?
     /// Entries of the `scans` and `pages` sections that took effect, each once.
@@ -313,15 +328,22 @@ public struct AdjustmentReport: Sendable, Equatable, Codable {
     public var ignored: [Ignored]
     /// The options of the `book` section, by name (empty for manifests written before they were recorded).
     public var bookOptions: [BookOption]
+    /// How the file's content boxes changed the book's page (`nil` when they did not, and for manifests written
+    /// before it was recorded).
+    public var pageSizeChange: PageSizeChange?
 
-    public init(source: String? = nil, applied: [Applied] = [], ignored: [Ignored] = [], bookOptions: [BookOption] = []) {
+    public init(
+        source: String? = nil, applied: [Applied] = [], ignored: [Ignored] = [], bookOptions: [BookOption] = [],
+        pageSizeChange: PageSizeChange? = nil
+    ) {
+        self.pageSizeChange = pageSizeChange
         self.source = source
         self.applied = applied
         self.ignored = ignored
         self.bookOptions = bookOptions
     }
 
-    private enum CodingKeys: String, CodingKey { case source, applied, ignored, bookOptions }
+    private enum CodingKeys: String, CodingKey { case source, applied, ignored, bookOptions, pageSizeChange }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -329,6 +351,7 @@ public struct AdjustmentReport: Sendable, Equatable, Codable {
         self.applied = try c.decodeIfPresent([Applied].self, forKey: .applied) ?? []
         self.ignored = try c.decodeIfPresent([Ignored].self, forKey: .ignored) ?? []
         self.bookOptions = try c.decodeIfPresent([BookOption].self, forKey: .bookOptions) ?? []
+        self.pageSizeChange = try c.decodeIfPresent(PageSizeChange.self, forKey: .pageSizeChange)
     }
 }
 
