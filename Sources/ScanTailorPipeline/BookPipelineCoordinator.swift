@@ -1591,6 +1591,9 @@ public struct BookPipelineCoordinator: Sendable {
         let dpiScale = Double(configuration.processingDPI) / 600.0
         let jobCount = max(1, configuration.jobs)
         let cache = PipelineCache(configuration.cache)
+        // What is blank and what is a cover sheet is told from the first engine's text alone: its second read is for the
+        // text layer, and must not decide which pages the book has.
+        let firstReader = (ocrEngine as? GapFillingOCREngine)?.primary ?? ocrEngine
         let context = Pass1Context(
             binarizer: binarizer,
             cleaner: cleaner,
@@ -1599,9 +1602,9 @@ public struct BookPipelineCoordinator: Sendable {
             contentDetector: contentDetector,
             fontScaleAnalyzer: fontScaleAnalyzer,
             accelerator: accelerator,
-            ocrEngine: ocrEngine,
+            ocrEngine: firstReader,
             cache: cache,
-            fingerprint: cache == nil ? "" : pass1Fingerprint(effectivePageSize: effectivePageSize, accelerator: accelerator, ocrEngine: ocrEngine),
+            fingerprint: cache == nil ? "" : pass1Fingerprint(effectivePageSize: effectivePageSize, accelerator: accelerator, ocrEngine: firstReader),
             effectivePageSize: effectivePageSize,
             minSagPixels: configuration.minDewarpSagPixelsAt600DPI * dpiScale,
             gutterTrimWidth: max(0, Int((Double(configuration.gutterTrimWidth) * dpiScale).rounded()))
@@ -1722,8 +1725,8 @@ public struct BookPipelineCoordinator: Sendable {
             }
             for (srcIdx, result) in zip(coverScans, redone) { scanResults[srcIdx] = result }
         }
-        if configuration.coverHandling.dropsSheets, let ocrEngine {
-            let ocr = CachedOCR(engine: ocrEngine, cache: cache)
+        if configuration.coverHandling.dropsSheets, let firstReader {
+            let ocr = CachedOCR(engine: firstReader, cache: cache)
             for srcIdx in BookEnds.coverSheetCandidates(scanCount: scanResults.count) {
                 var text = ""
                 for slice in scanResults[srcIdx].slices {

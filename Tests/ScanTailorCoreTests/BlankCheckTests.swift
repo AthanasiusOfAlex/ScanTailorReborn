@@ -293,6 +293,23 @@ struct BlankCheckTests {
         #expect(manifest.pages[6].layoutPlan.sourceContentBox != nil)
     }
 
+    @Test("The second read of what OCR leaves out does not decide which pages are blank")
+    func secondReadDoesNotDecide() async throws {
+        struct Reads: OCREngine {
+            func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] {
+                [RecognizedTextObservation(text: "word", confidence: 0.95, boundingBox: Rect2D(x: 0.2, y: 0.2, width: 0.6, height: 0.6))]
+            }
+        }
+        func pruned(_ engine: any OCREngine) async throws -> [String?] {
+            try await Self.pipeline()
+                .processGrayscalePages(Self.book(middle: Self.streakPage, last: Self.threeGlyphPage),
+                                       writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: engine)
+                .manifest.prunedPages.map(\.kind)
+        }
+        #expect(try await pruned(Reads()) == [])
+        #expect(try await pruned(GapFillingOCREngine(primary: NoWordsOCR(), blockFiller: Reads(), lineFiller: Reads(), figureFiller: Reads())) == ["trailingBlank"])
+    }
+
     @Test("A blank page left out with glyphs in a row short of a line is listed as possibly printed")
     func possiblyPrinted() async throws {
         let manifest = try await Self.pipeline()
