@@ -1706,8 +1706,8 @@ formula points at the tag's tarball (`1efd174`), built from source, `brew test` 
 
 ### Session 7 (2026-12-23): the skill text, the tool leads of 3.4, false alarms (in progress)
 
-**State saved at 18:25, wave 2 running.** Branch `fix/v110-findings`, cut from `main` at `19b63ad`; head
-`34dacb9`; `scripts/test.sh fast` exit 0 on `b6e5c6c` (602 tests). On the user's word of this day every delegated
+**State saved at 18:49, the rings and the review fixes running.** Branch `fix/v110-findings`, cut from `main` at
+`19b63ad`; head `a3c8b02`; `scripts/test.sh fast` exit 0 on `37cf6a9` (605 tests, 537 in the main suite). On the user's word of this day every delegated
 agent runs on Opus 5.6 or Sonnet 5.6. Work folder of the session: `<lib>/runs/fix/adhoc/s7/` (`COMMON.md`,
 `rings.sh`, the lock `RUNLOCK`, one folder per agent with its `REPORT.md`, `bin/v113/` and `bin/s7a/` with the
 binaries of v1.1.3 and of `34dacb9`); the ledger has a line for every return.
@@ -1735,24 +1735,59 @@ binaries of v1.1.3 and of `34dacb9`); the ledger has a line for every return.
   miranda.2014.01 p25, vasquez.1631 p8, p13 and two more), 7 lines change their side name, every suggested rect
   is rounded outward (176 of 196 cut 1 to 3 px before). Not cured, explained in the skill: scan corners, the
   gutter strip, the foot strip, `ambiguousTop`.
-- `34dacb9`: the skill, rewritten (312 lines; the draft of `adhoc/s7/skill-draft/` with the arbiter's edits and
-  the exact strings of the leads), mirrors synced. A draft until the verifier and the retest are in.
+- `34dacb9`, `a3c8b02`: the skill, rewritten (312 lines; the draft of `adhoc/s7/skill-draft/` with the arbiter's
+  edits and the exact strings of the leads), mirrors synced; then twelve corrections from the fact-check
+  (`adhoc/s7/skill-verify/REPORT.md`: 10 false statements, 8 imprecise; the `cmp` loop must render with
+  `-gray`, since `pdftoppm -mono` dithers at random at 300 DPI). Proved by the verifier's runs: the three
+  claims about a hand-made box, the frame of `contentBox.rect` and `erase` on a page and on a right half (within
+  0.02 in), `keep`, `drop`, a bare note, the report, the page-size message, a `--page-range` render differing
+  from the whole book. A draft until the retest is in.
+- `d3316a7`: README and `--help` say what the code does (overlay colours, Latin and the dual engine, the `en-US`
+  default, the ignored keys, a last step that checks the PDF, both commands that update the plugin).
+- `36924f3`, `37cf6a9`: a page with next to no print is not rotated (fewer than 5 pieces at least 0.04 in tall
+  and a skew confidence under 0.5 give angle 0; `adhoc/s7/impl-skew/REPORT.md`). Simulated on 657 slices of
+  `fix-s6c`: 7 corpus pages change, all blank and drawn blank before and after; the probe's s6 is upright, its
+  "5" drawn, "possibly printed". Open: a page of 1 to 4 characters on a truly skewed scan stays skewed.
 
-**Finding of the session:** the new probe `<lib>/_probes/end-folio/` (ten scans,
-`<lib>/tools/make-end-folio-probe.py`) has a page holding only a drop folio "5": v1.1.3 rotates it by 15 degrees
-(skew -14.99, confidence 0.03, listed) and draws the paper's edges as four streaks; with "12" in its place the
-page is upright and "possibly printed". A lone head folio on the last page is left out as possibly printed, as
-designed.
+**Finding of the session, 1:** the new probe `<lib>/_probes/end-folio/` (ten scans,
+`<lib>/tools/make-end-folio-probe.py`) has a page holding only a drop folio "5": v1.1.3 rotated it by 15 degrees
+and drew the paper's edges as four streaks (fixed, `36924f3`). A lone head folio on the last page is left out
+as possibly printed, as designed.
 
-**Running (18:25):** `impl-skew` (Opus 5.6 high, worktree: trace, a rule simulated over the `fix-s6c` manifests,
-test-first), `review-a` (Opus 5.6 high, the diff `a8be8be..34dacb9`), `skill-verify` (Opus 5.6 high: every
-command and claim of the skill against `bin/s7a`, the three claims about a hand-made box by runs), `doc-sync`
-(Sonnet 5.6 medium: eight corrections of README and `usageText` in the main checkout, uncommitted).
+**Finding of the session, 2 (a fault of the tool, in v1.1.3 too, being fixed):** edits stored in a manifest are
+read back by output page number before the left-out pages are taken away
+(`BookPipelineCoordinator.swift:1569-1576`, `:1779`). With a cover left out at the front, `--manifest <existing
+file>` and `--apply-manifest <complete manifest>` put every stored edit one page early: on anscombe.1963 a full
+page of text (s14) came out blank without a warning and the cover came back (the verifier's runs
+`adhoc/s7/skill-verify/`, m1 to m3). `impl-reviewfix` matches every stored override by scan and side.
 
-**Next, in this order:** commit `doc-sync`'s edits after a build and the fast tests; merge `impl-skew`; fix what
-`review-a` and `skill-verify` find; rings 1 to 3 as `fix-s7a` with `adhoc/s7/rings.sh` (the placement and
-detection checks, the loss checks against `fix-s6c`, `flags-diff.py`), page reviewers on pages whose box,
-placement or page count changed; the retest (operators Sonnet 5.6 medium on long.2015, torrell.2015,
-miranda.2014.01, anscombe.1963 and the probe `end-folio`, work folders under `<lib>/runs/fix/retest-s7/<book>/`,
-the tool behind a wrapper that takes the lock; graders Opus 5.6 high with `adhoc/s7/retest/GRADE-BRIEF.md`);
-close the session here (closure rows 3.2, 3.3, 3.4, the costs) and rewrite RESUME.md for session 8.
+**The review of the diff** (`adhoc/s7/review-a/REVIEW.md`, on `a8be8be..34dacb9`): 8 confirmed faults, the merge
+itself sound. The arbiter's rulings, all with `impl-reviewfix` (Opus 5.6 high, worktree reset to `37cf6a9`,
+report `adhoc/s7/impl-reviewfix/REPORT.md`): stored overrides by scan and side (above); `erase` under `sN` of a
+split scan is ignored (name the half); the hairline branch of the leaf-edge rule is removed (only stacks of 20
+or more streaks are skipped); the page-size message on a second run with the same `--manifest`; `erase` in the
+page-size comparison; `shiftTooLarge` silenced only when the header is also more than 1.0 in below the box top;
+two `erase` entries for one page in the report; six document mismatches. Left: a camera page keeps the text
+scale measured with the erased ink (documented); no measure of what an `erase` took; with `--manifest` and a
+`nudge` in the file a second run nudges the stored box again (older; the skill forbids passing an earlier
+manifest).
+
+**Running (18:49):** rings 1 to 3 as `fix-s7a` on `37cf6a9` (started 18:23; log
+`adhoc/s7/rings-fix-s7a.log`, never print it whole: it is 70 KB; **no build in the main checkout until it
+ends**), and `impl-reviewfix`.
+
+**Next, in this order:** read `fix-s7a` (ring results; `check-detection.txt`, `check-placement.txt` in the run
+folder; the loss checks against `<lib>/runs/fix-s6c/check-losses.ring-{2,3}.json`; `flags-diff.py` from
+`fix-s6c`; `manifest-diff.py` for the pages whose layout changed: expected only the seven blank pages of the
+skew rule) and send page reviewers (Opus 5.6 medium) to any page whose box, placement or page count changed;
+merge `impl-reviewfix` commit by commit with the fast tests; a second ring `fix-s7b` only to show the layout
+equal to `fix-s7a`; put the skill sentences of `impl-reviewfix` in; copy the closing binary to
+`adhoc/s7/bin/final/` (the retest's wrapper `<lib>/runs/fix/retest-s7/bin/scantailor-reborn-cli` runs it behind
+the lock); the retest: five operators (Sonnet 5.6 medium) on long.2015, torrell.2015, miranda.2014.01,
+anscombe.1963 and the probe `end-folio`, each given `<lib>/runs/fix/retest-s7/<book>/book.pdf`, the wrapper's
+path, the path of the repository's `SKILL.md` and the one request of the campaign ("make a clean black-and-white
+PDF and make sure the pages come out right"; nobody to ask; commands may take minutes), then
+`<lib>/tools/agent-calls.py <transcript> -o <book>/calls.md`, `agent-pagediff.py` against the closing run, and
+two graders (Opus 5.6 high) with `adhoc/s7/retest/GRADE-BRIEF.md`; exit: operators open unflagged pages at
+reading resolution and no operator causes a new loss; then close the session here (closure rows 3.2, 3.3, 3.4,
+the sessions table, the costs from the ledger) and rewrite RESUME.md for session 8.
