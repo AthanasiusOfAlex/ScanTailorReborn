@@ -2,6 +2,8 @@ import Foundation
 import Testing
 import ScanTailorContracts
 @testable import ScanTailorCore
+@testable import ScanTailorPipeline
+import ScanTailorPortableBackend
 
 /// The order of the hidden text layer (FINDINGS 2.2): the engines list the lines of a page from top to bottom, then from
 /// left to right, so two columns came out mixed line by line. Every page here is 600 x 800 pt with lines 10 pt high, 12 pt
@@ -24,6 +26,19 @@ struct TextLayerReadingOrderTests {
     @Test("Boxes in page units give the same order as boxes relative to the page", arguments: SyntheticPage.wrongInEngineOrder)
     func pageUnits(page: SyntheticPage) {
         #expect(page.reordered(relative: false) == page.lines)
+    }
+
+    @Test("The pipeline hands the writer the text in reading order")
+    func pipelineWritesReadingOrder() async throws {
+        let page = try #require(SyntheticPage.wrongInEngineOrder.first)
+        let writer = TextLayerRecorder()
+        _ = try await SmoothingAndDescreenTests.pipeline().processGrayscalePages(
+            [DimensionConsensusTests.page(width: 600, height: 750)],
+            writer: TextLayerRecorder.Writer(owner: writer),
+            accelerator: PortableComputeAccelerator(),
+            ocrEngine: SyntheticPageOCR(page: page)
+        )
+        #expect(writer.pages == [page.lines.map(\.text)])
     }
 
     @Test("Empty, flat and unmeasurable boxes: every line once, no crash")
@@ -157,6 +172,34 @@ struct TextLayerReadingOrderTests {
     }
 }
 
+/// Reads every page as the given one, in the order of its engine.
+private struct SyntheticPageOCR: OCREngine {
+    let page: SyntheticPage
+
+    func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] {
+        page.observations(relative: true)
+    }
+
+    var cacheIdentity: String { "SyntheticPageOCR \(page.name)" }
+}
+
+/// Keeps the text of each page as the writer gets it.
+private final class TextLayerRecorder: @unchecked Sendable {
+    var pages: [[String]] = []
+
+    struct Writer: PDFDocumentWriter, ~Copyable {
+        let owner: TextLayerRecorder
+
+        mutating func appendPage(
+            bitmap: borrowing BinaryBitmap, dpi: Int, pageBoxPoints: Rect2D, ocrLayer: [RecognizedTextObservation]
+        ) throws(PDFWriteError) {
+            owner.pages.append(ocrLayer.map(\.text))
+        }
+
+        consuming func finalize() throws(PDFWriteError) {}
+    }
+}
+
 // MARK: - Synthetic pages
 
 struct SyntheticPage: Sendable, CustomTestStringConvertible {
@@ -198,14 +241,18 @@ struct SyntheticPage: Sendable, CustomTestStringConvertible {
     }
 
     func reordered(relative: Bool) -> [Line] {
+        TextLayerReadingOrder.permutation(of: observations(relative: relative), pageWidth: Self.width, pageHeight: Self.height)
+            .map { engineOrder[$0] }
+    }
+
+    /// The boxes as an engine gives them, as shares of the page or in points.
+    func observations(relative: Bool) -> [RecognizedTextObservation] {
         let scaleX = relative ? Self.width : 1, scaleY = relative ? Self.height : 1
-        let observations = engineOrder.map {
+        return engineOrder.map {
             RecognizedTextObservation(text: $0.text, confidence: 1, boundingBox: Rect2D(
                 x: $0.x0 / scaleX, y: $0.y0 / scaleY, width: ($0.x1 - $0.x0) / scaleX, height: ($0.y1 - $0.y0) / scaleY
             ))
         }
-        let order = TextLayerReadingOrder.permutation(of: observations, pageWidth: Self.width, pageHeight: Self.height)
-        return order.map { engineOrder[$0] }
     }
 
     // MARK: Building blocks

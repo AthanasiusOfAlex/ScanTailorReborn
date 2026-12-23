@@ -60,8 +60,7 @@ struct TextLayerFitTests {
         Rect2D(x: x / Self.pageWidth, y: y / Self.pageHeight, width: width / Self.pageWidth, height: height / Self.pageHeight)
     }
 
-    /// Lines of body type, of footnote type and of a heading, each with the box its print would have. The
-    /// footnote line and the long body line are the ones that ran off the page.
+    /// Lines of body type, of footnote type and of a heading, each with the box its print would have.
     @Test("A line is as wide as its box, for small, body and large type",
           arguments: [
             ("Small type of a footnote, eight points high, running to the right margin", 36.0, 500.0, 360.0, 8.0),
@@ -118,26 +117,20 @@ struct TextLayerFitTests {
         }
     }
 
-    @Test("The letters of a line keep their order and stand side by side")
-    func lettersAdjoin() throws {
-        // The old layer drew each glyph at the size of its box but advanced by the width of 12 pt type, so a
-        // line of small type had gaps between its letters and an extractor read "th in k".
-        let text = "think"
+    @Test("The letters of a line stand side by side, as the font sets them", arguments: [
+        ("think", 18.0), ("small type of a footnote, eight points high", 140.0),
+    ])
+    func lettersAdjoin(text: String, width: Double) throws {
+        // The old layer drew each glyph at the size of its box but advanced by the width of 12 pt type: it moved the
+        // letters by up to 186 thousandths of the type size, and `pdftotext -raw` read "th in k". PDFKit closes such
+        // gaps in the bounds it gives, so the moves are read from the page's content.
         let page = try writePage([
-            RecognizedTextObservation(text: text, confidence: 0.9, boundingBox: normalized(100, 100, 18, 7))
+            RecognizedTextObservation(text: text, confidence: 0.9, boundingBox: normalized(100, 100, width, 7))
         ])
-        let pageString = try #require(page.string) as NSString
-        let range = pageString.range(of: text)
-        try #require(range.location != NSNotFound)
-        var previous: CGRect?
-        for index in range.location..<(range.location + range.length) {
-            let bounds = page.characterBounds(at: index)
-            if let previous {
-                #expect(bounds.minX - previous.maxX <= 0.25 * previous.width + 0.3,
-                        "a gap of \(bounds.minX - previous.maxX) pt before letter \(index - range.location)")
-            }
-            previous = bounds
-        }
+        let content = try readContent(of: page)
+        #expect(content.textObjects == 1)
+        #expect(content.largestMove <= 5, "a letter is moved by \(content.largestMove) thousandths of the type size")
+        #expect(page.string?.contains(text) == true)
     }
 
     @Test("A word with fi or fl is written letter by letter, in one text object")
@@ -145,42 +138,50 @@ struct TextLayerFitTests {
         // Helvetica has glyphs for "fi" and "fl". Core Text used them, and Quartz wrote each as a text object of
         // its own in a second font with the letters as replacement text: poppler then reads "classi", "fi",
         // "catory" as three pieces, and a search for "classificatory" finds nothing.
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("text-layer-ligature-\(UUID().uuidString).pdf")
-        defer { try? FileManager.default.removeItem(at: url) }
-        var writer = try ApplePDFDocumentWriter(destinationURL: url)
-        try writer.appendPage(
-            bitmap: BinaryBitmap(width: Int(Self.pageWidth), height: Int(Self.pageHeight)),
-            dpi: 72,
-            pageBoxPoints: Rect2D(x: 0, y: 0, width: Self.pageWidth, height: Self.pageHeight),
-            ocrLayer: [RecognizedTextObservation(
-                text: "the classificatory definition of a reflex, affirmed and baffling",
-                confidence: 0.9, boundingBox: normalized(36, 100, 330, 12)
-            )]
-        )
-        try writer.finalize()
+        let page = try writePage([RecognizedTextObservation(
+            text: "the classificatory definition of a reflex, affirmed and baffling",
+            confidence: 0.9, boundingBox: normalized(36, 100, 330, 12)
+        )])
+        let content = try readContent(of: page)
+        #expect(content.textObjects == 1, "the line is written as \(content.textObjects) text objects")
+        #expect(content.markedSpans == 0, "the line holds \(content.markedSpans) spans of replacement text (ligatures)")
+        let text = try #require(page.string)
+        #expect(text.contains("classificatory definition of a reflex, affirmed and baffling"))
+    }
 
-        // Count the text objects and the marked-content spans of the page's content stream.
-        let document = try #require(CGPDFDocument(url as CFURL))
-        let page = try #require(document.page(at: 1))
-        final class Counts { var textObjects = 0; var markedSpans = 0 }
-        let counts = Counts()
+    /// What the page's content stream holds of text.
+    private final class Content {
+        var textObjects = 0
+        /// Spans that carry replacement text: an extractor reads each as a piece of its own.
+        var markedSpans = 0
+        /// The farthest a letter is moved from where the font would set it, in thousandths of the type size.
+        var largestMove = 0.0
+    }
+
+    private func readContent(of page: PDFPage) throws -> Content {
+        let content = Content()
         let table = try #require(CGPDFOperatorTableCreate())
         CGPDFOperatorTableSetCallback(table, "BT") { _, info in
-            Unmanaged<Counts>.fromOpaque(info!).takeUnretainedValue().textObjects += 1
+            Unmanaged<Content>.fromOpaque(info!).takeUnretainedValue().textObjects += 1
         }
         CGPDFOperatorTableSetCallback(table, "BDC") { _, info in
-            Unmanaged<Counts>.fromOpaque(info!).takeUnretainedValue().markedSpans += 1
+            Unmanaged<Content>.fromOpaque(info!).takeUnretainedValue().markedSpans += 1
         }
-        let stream = CGPDFContentStreamCreateWithPage(page)
-        let scanner = CGPDFScannerCreate(stream, table, Unmanaged.passUnretained(counts).toOpaque())
+        CGPDFOperatorTableSetCallback(table, "TJ") { scanner, info in
+            let content = Unmanaged<Content>.fromOpaque(info!).takeUnretainedValue()
+            var pieces: CGPDFArrayRef?
+            guard CGPDFScannerPopArray(scanner, &pieces), let pieces else { return }
+            for index in 0..<CGPDFArrayGetCount(pieces) {
+                var move: CGPDFReal = 0
+                if CGPDFArrayGetNumber(pieces, index, &move) { content.largestMove = max(content.largestMove, abs(Double(move))) }
+            }
+        }
+        let stream = CGPDFContentStreamCreateWithPage(try #require(page.pageRef))
+        let scanner = CGPDFScannerCreate(stream, table, Unmanaged.passUnretained(content).toOpaque())
         #expect(CGPDFScannerScan(scanner))
         CGPDFScannerRelease(scanner)
         CGPDFContentStreamRelease(stream)
-        #expect(counts.textObjects == 1, "the line is written as \(counts.textObjects) text objects")
-        #expect(counts.markedSpans == 0, "the line holds \(counts.markedSpans) spans of replacement text (ligatures)")
-
-        let text = try #require(PDFDocument(url: url)?.page(at: 0)?.string)
-        #expect(text.contains("classificatory definition of a reflex, affirmed and baffling"))
+        return content
     }
 
     /// Found by review: Core Text draws a character that no other font has with Apple Color Emoji, as a picture, and a
