@@ -488,8 +488,17 @@ extension ScanTailorCLI {
                 return (r.minX >= edge && r.minY >= edge && r.maxX <= size.width - edge && r.maxY <= size.height - edge)
                     || evidence.edgeBandMarks == 0
             }
+            // A piece lower than the smallest figure of type, wholly where the blank check looked, was judged there by
+            // its pixels: a hair or a speck (long.2015 s3L: a curved hair of 0.05 x 0.04 in).
+            func measuredSpeck(_ cluster: ContentBoxDetector.RejectedCluster) -> Bool {
+                guard cluster.reason == .blankPage, inches(cluster.box.height) < BlankEvidence.figureMinimumInches,
+                      let size = record.blankEvidence?.pageSize else { return false }
+                let r = cluster.box
+                return r.minX >= edge && r.minY >= edge && r.maxX <= size.width - edge && r.maxY <= size.height - edge
+            }
             let ink = (plan.rejectedClusters ?? []).filter {
-                mayBePrint($0.reason, pageHasBox: false) && !(checkedBlank && (streakShaped($0.box) || measuredStreak($0)))
+                mayBePrint($0.reason, pageHasBox: false)
+                    && !(checkedBlank && (streakShaped($0.box) || measuredStreak($0) || measuredSpeck($0)))
                     && !stamps.contains($0.box) && isPrintSized($0.box, core: c)
             }.map(\.box)
             if !ink.isEmpty && !loss.kinds.contains("blank") {

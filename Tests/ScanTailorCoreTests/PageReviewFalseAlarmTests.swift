@@ -158,4 +158,29 @@ struct PageReviewFalseAlarmTests {
         #expect(Self.registered(nil) == ["registration: shiftTooLarge"])
         #expect(Self.registered(header(3000), flags: ["registration:ambiguousTop", "registration:shiftTooLarge"]) == ["registration: ambiguousTop"])
     }
+
+    // MARK: A hair on a blank page
+
+    static func blank(_ box: Rect2I, reason: ContentBoxDetector.RejectionReason = .blankPage, evidence: BlankEvidence? = specks) -> [String] {
+        L.third(L.book {
+            $0[2] = L.page(2, rejected: [Cluster(box: box, reason: reason)], box: nil)
+            $0[2].blankEvidence = evidence
+        })?.lossKinds ?? []
+    }
+    /// What the blank check records of a page of 7 x 10 in with nothing but specks and streaks.
+    static let specks = BlankEvidence(glyphCount: 0, longestLine: 0, pictureCount: 0, edgeBandMarks: 1, pageSize: L.canvas)
+
+    @Test("blank: a piece lower than 0.045 in where the blank check looked is a hair or a speck and is not listed (long.2015 s3L)")
+    func hairOnABlankPage() {
+        #expect(Self.blank(Rect2I(x: 2000, y: 1000, width: 32, height: 23)).isEmpty)
+        #expect(Self.blank(Rect2I(x: 60, y: 60, width: 32, height: 26)).isEmpty)
+        #expect(Self.blank(Rect2I(x: 2000, y: 1000, width: 32, height: 30)) == ["blank"], "0.05 in tall")
+        #expect(Self.blank(Rect2I(x: 2000, y: 1000, width: 32, height: 27)) == ["blank"], "0.045 in tall")
+        #expect(Self.blank(Rect2I(x: 59, y: 1000, width: 32, height: 23)) == ["blank"], "reaches into the edge band")
+        #expect(Self.blank(Rect2I(x: 2000, y: 5920, width: 32, height: 23)) == ["blank"], "reaches into the band at the foot")
+        #expect(Self.blank(Rect2I(x: 2000, y: 1000, width: 32, height: 23), reason: .outerEdge) == ["blank"])
+        #expect(Self.blank(Rect2I(x: 2000, y: 1000, width: 32, height: 23), evidence: nil) == ["blank"], "no blank check")
+        #expect(Self.blank(Rect2I(x: 2000, y: 1000, width: 32, height: 23), evidence: BlankEvidence(glyphCount: 0, longestLine: 0, pictureCount: 0))
+            == ["blank"], "the measured area is not recorded")
+    }
 }
