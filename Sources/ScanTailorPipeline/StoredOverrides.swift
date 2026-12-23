@@ -3,44 +3,38 @@ import ScanTailorCore
 
 /// The per-page overrides of an earlier manifest, which a run lays under those of the adjustments file.
 ///
-/// They are matched by output page number. When a page before it was dropped, or a scan was split differently, a number
-/// goes to another page. A stored `erase` would then take the print of that page, so its rectangles are used only on the
-/// scan and half they were stored for.
+/// Each belongs to the scan (by its number in the source PDF) and the half it was stored for, never to an output page
+/// number: the numbers shift when a cover or a blank page is left out, a page is dropped or a scan is split differently.
 struct StoredOverrides: Sendable {
-    /// By output page index: the override, and the page it was stored for.
-    private var pages: [Int: (override: PageManualOverride, page: PageReference)] = [:]
+    private var overrides: [PageReference: PageManualOverride] = [:]
 
     init(_ manifest: BookProcessingManifest?) {
-        for record in manifest?.pages ?? [] {
-            guard let manifest, let override = record.manualOverride else { continue }
-            pages[record.outputPageIndex] = (override, PageReference(scan: manifest.scanNumber(of: record), side: record.splitSide))
+        guard let manifest else { return }
+        for record in manifest.pages {
+            guard let override = record.manualOverride else { continue }
+            overrides[PageReference(scan: manifest.scanNumber(of: record), side: record.splitSide)] = override
         }
     }
 
-    /// The override stored for the output page at `index`, which is now `page`, without the rectangles of another page
-    /// (`nil` when nothing else was stored, so that such a page counts as unedited).
-    func override(at index: Int, for page: PageReference) -> PageManualOverride? {
-        guard var stored = pages[index] else { return nil }
-        if stored.page != page, stored.override.eraseRects != nil {
-            stored.override.eraseRects = nil
-            if stored.override == PageManualOverride() { return nil }
-        }
-        return stored.override
-    }
+    /// The override stored for `page` (`s12`, `s12L`).
+    func override(for page: PageReference) -> PageManualOverride? { overrides[page] }
 
-    /// The stored rectangles that were not used, given the pages of the book in order.
-    func unusedErasures(in book: [PageReference]) -> [AdjustmentReport.Ignored] {
-        pages.sorted { $0.key < $1.key }.compactMap { index, stored in
-            guard stored.override.eraseRects?.isEmpty == false else { return nil }
-            let now: String
-            if !book.indices.contains(index) {
-                now = "there is no output page \(index + 1) (the book has \(book.count) pages)"
-            } else if book[index] != stored.page {
-                now = "page \(index + 1) is now \(book[index])"
+    /// The stored overrides that belong to no page of this run, for the report.
+    /// - Parameter pages: Every page the run's scans gave, those left out of the book included.
+    func unused(in pages: Set<PageReference>) -> [AdjustmentReport.Ignored] {
+        let split = Set(pages.compactMap { page in
+            if case .scan(let n, let half) = page, half != .whole { n } else { nil }
+        })
+        return overrides.keys.filter { !pages.contains($0) }.sorted().compactMap { page in
+            guard case .scan(let n, let half) = page else { return nil }
+            let reason = if split.contains(n) {
+                "scan \(n) was split into two pages, s\(n)L and s\(n)R"
+            } else if half != .whole, pages.contains(.scan(n, .whole)) {
+                AdjustmentResolver.notSplit(n)
             } else {
-                return nil
+                AdjustmentResolver.notProcessed(n)
             }
-            return .init(reference: "page \(index + 1) erase", reason: "the rectangles stored in the manifest are those of \(stored.page), and \(now)")
+            return .init(reference: "\(page) (stored in the manifest)", reason: reason)
         }
     }
 }

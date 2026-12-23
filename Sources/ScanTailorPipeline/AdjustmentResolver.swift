@@ -94,6 +94,11 @@ struct AdjustmentResolver: Sendable {
         pageNotes.append(AdjustmentReport.Ignored(reference: "s\(scanNumbers[index]) \(field)", reason: reason))
     }
 
+    static func notProcessed(_ scan: Int) -> String {
+        "scan \(scan) was not processed (outside --page-range, excluded, or not in the PDF)"
+    }
+    static func notSplit(_ scan: Int) -> String { "scan \(scan) was not split into two pages" }
+
     /// The final report.
     /// - Parameters:
     ///   - outputPageCount: Number of pages in the finished book.
@@ -108,9 +113,9 @@ struct AdjustmentResolver: Sendable {
             case .outputPage(let n):
                 return "there is no output page \(n) (the book has \(outputPageCount) pages)"
             case .scan(let n, let half):
-                if !processed.contains(n) { return "scan \(n) was not processed (outside --page-range, excluded, or not in the PDF)" }
+                if !processed.contains(n) { return Self.notProcessed(n) }
                 if !producedScans.contains(n) { return "scan \(n) produced no page (dropped or pruned as blank)" }
-                if half != .whole && !splitScans.contains(n) { return "scan \(n) was not split into two pages" }
+                if half != .whole && !splitScans.contains(n) { return Self.notSplit(n) }
                 return "scan \(n) has no such page"
             }
         }
