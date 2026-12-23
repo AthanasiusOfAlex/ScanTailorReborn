@@ -107,7 +107,7 @@ The skill ships in this repository, not a separate one, so that the tool and its
    brew test scantailor-reborn
    brew audit --strict scantailor-reborn
    ```
-   The formula builds with `swift build --disable-sandbox -c release`. It depends on `tesseract`, Xcode 16 at build time and macOS Sonoma.
+   The formula builds with `swift build --disable-sandbox -c release --build-system native`. The flag is needed since Swift 6.4 (Xcode 27.3): its default build system fails under Homebrew at the C target `CTesseract`, without a compiler message. SwiftPM calls `native` deprecated, so the cause has to be found before the flag goes away. It depends on `tesseract`, Xcode 16 at build time and macOS Sonoma.
 5. Push the tap.
 6. Update the installed plugin. It does not update itself, so without this step an agent reads the old skill text beside the new tool. First see whether the marketplace is still registered:
    ```bash

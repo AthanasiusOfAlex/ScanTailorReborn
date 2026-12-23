@@ -7,12 +7,17 @@ print is not rotated, and "Releasing" gives both ways of updating the plugin (3.
 runs, five samples): every operator opened every unflagged page at reading resolution beside the scan; four
 runs lost nothing; on torrell.2015 two operators each cut one mark with the edge of their own rectangle, and
 the tool now lists a page when a hand-made box or an `erase` edge cuts ink.
-**Session 7 is on the branch `fix/v110-findings`** (cut from `main` at `19b63ad`), **not pushed, not merged, not
-tagged.** `main` and the last release are v1.1.3 (2026-12-17, tag `v1.1.3` on `545aa94`; v1.1.2 the same day,
-v1.1.1 on 2026-12-15). **A fault of v1.1.3 is fixed on the branch** (`ab95210`): page edits stored in a manifest
-were read back by output page number and could land on the wrong page with `--manifest <existing file>` or
-`--apply-manifest <a complete manifest>`. **The user is to be asked about a release of session 7** before
-session 8; the installed plugin is left to the user (finding 3.3 has the commands).
+**Release v1.1.4** was made on 2026-12-23, on the user's word, after session 7: session 7 is in it (tag `v1.1.4`
+on `362434a`, `main` pushed; the Homebrew tap delivers 1.1.4, commit `2a41f12` there, built from source with
+`brew test` and `brew audit --strict` exit 0; the plugin manifest says 1.1.4). It fixes a fault of v1.1.3
+(`ab95210`): page edits stored in a manifest were read back by output page number and could land on the wrong
+page with `--manifest <existing file>` or `--apply-manifest <a complete manifest>`. **The installed plugin is
+left to the user**: the marketplace is registered and the installed copy is 1.1.2, so `claude plugin
+marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`.
+Earlier releases: v1.1.3 and v1.1.2 on 2026-12-17, v1.1.1 on 2026-12-15.
+**Branch:** session 7 ran on `fix/v110-findings`, cut from `main` at `19b63ad`; it was merged into `main`
+(fast-forward) with the release and deleted here (it was never pushed). A session cuts the branch again from
+`main`.
 **Next:** session 8 (fix 8: the text layer; release checkpoint v1.2.0).
 [RESUME.md](RESUME.md) holds the prompt for it.
 **Cleared on 2026-12-18, on the user's word:** the nine worktrees under `.claude/worktrees/`, the dev runs
@@ -214,7 +219,7 @@ two hours. Weekly, all models: 9 % to 24 %; Fable: 7 % to 14 %. The arbiter's co
 | 4 | Fix 5, part 1 (number and label columns, side notes; the marginalia model); the spine of a crease; JBIG2 | **Done** (2026-12-15); see the session log. Released in v1.1.2 (2026-12-17) |
 | 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | **Done** (2026-12-17, in two parts); see the two session log entries. Closing run `fix-s5d`. Released in v1.1.2 |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | **Done** (2026-12-17); see the session log. Closing run `fix-s6c`. Released in v1.1.3 |
-| 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | **Done** (2026-12-23; on the branch, not released) |
+| 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | **Done** (2026-12-23; release v1.1.4) |
 | 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | Open |
 | 9 | Losses before the content box (B3, B4, B2, 2.6), junk (2.3), scale (R2) | Open |
 | 10 | Camera pages (2.5), memory (2.7), the rest of 2.8 | Open |
@@ -413,6 +418,10 @@ All in `ContentBoxDetector.swift` and the placement code; one writer.
     letters, which `pdftotext -raw` reads mostly right; lone folios not in the text layer at all (`end-folio`
     p5, p8). All six operator runs told the user that search or copying is faulty: the text layer is now the
     first thing an operator reports.
+  - The formula builds with `--build-system native` since v1.1.4: the default build system of Swift 6.4 (Xcode
+    27.3, on this machine since 2026-12-20) fails under Homebrew's compiler shim at `Sources/CTesseract/ctesseract.c`
+    without a message; outside Homebrew the same command builds. SwiftPM calls `native` deprecated: find the
+    cause before the release of v1.2.0 (the log of a failed build is `~/Library/Logs/Homebrew/scantailor-reborn/`).
 - **Exit:** `<lib>/tools/textlayer-fit.py` good on all 26. **Ask the user about a release v1.2.0.**
 
 ### Session 9: losses before the content box, junk, scale
@@ -1942,3 +1951,13 @@ run. Weekly limits at the close: all models 50 %, Fable 59 %.
   on both stand.
 - `rings.sh` started with `nohup … &` reports its end at once: watch the log's `done` line with a background
   loop instead.
+
+**Release v1.1.4 (2026-12-23, on the user's word).** "Releasing" in `docs/DEVELOPMENT.md`, step by step: the
+changelog section headed v1.1.4 and the plugin manifest set to 1.1.4 (`362434a`); `scripts/test.sh fast` exit 0
+(643 tests); `fix/v110-findings` merged into `main` by fast-forward, `main` and the tag `v1.1.4` pushed; the
+tap's formula set to the tag's tarball (sha256 `f21836ff…eb28`) and pushed (`2a41f12`) after `brew upgrade
+--build-from-source`, `brew test` and `brew audit --strict` (exit 0; the installed `scantailor-reborn-cli` is
+1.1.4). **The formula needed a change:** with the Swift 6.4 of Xcode 27.3 the default build system fails under
+Homebrew at the C target, so the formula passes `--build-system native` (the plan of session 8 has the open
+point). Homebrew's build does not run inside the sandbox of the agent's shell. No GitHub release page was made:
+the earlier releases have none. Step 6, the installed plugin, is the user's.

@@ -6,11 +6,12 @@ twelve sessions. **Sessions 0 to 7 are done.** The plan, the rulings, the rules 
 
 ## Where things stand
 
-- **Session 7 is on the branch `fix/v110-findings`** (cut from `main` at `19b63ad`), not pushed, not merged, not
-  tagged. `main` and the release are still v1.1.3 (2026-12-17). **Ask the user first whether session 7 is to be
-  released before session 8 starts** (see "A fault in v1.1.3" below); nothing is pushed, merged or tagged without
-  the user's word. If the branch is still there, go on working on it; if it was merged and deleted, cut it again
-  from `main`.
+- **Release v1.1.4 was made on 2026-12-23** on the user's word: session 7 is on `main`, pushed, tagged
+  `v1.1.4` (on `362434a`), and the Homebrew tap delivers it. The branch `fix/v110-findings` was merged and
+  deleted: **cut it again from `main`** before the first commit. The installed plugin is left to the user
+  (the handoff's header has the two commands). Nothing more is pushed, merged or tagged without the user's
+  word. The formula builds with `--build-system native` since this release (the plan of session 8 says why,
+  and what is to be found out before v1.2.0).
 - **Session 7 as closed** (session log in the handoff): the skill is rewritten (rules for looking at reading
   size beside the scan, checking the rendered PDF page by page, every message of "Pages to check" and "Pages
   left out" explained, sections 7 and 8 kept) and was tested with five operators; a render saves its manifest
@@ -19,7 +20,7 @@ twelve sessions. **Sessions 0 to 7 are done.** The plan, the rulings, the rules 
   in "Pages to check"; a page with next to no print is not rotated; stored page edits are matched by scan and
   half; a page is listed when a hand-made box cuts ink or leaves print-sized ink out, and when the edge of an
   `erase` rectangle cuts ink; "Releasing" gives both ways of updating the installed plugin.
-- **A fault in v1.1.3, fixed on the branch (`ab95210`):** page edits stored in a manifest were read back by
+- **A fault in v1.1.3, fixed in v1.1.4 (`ab95210`):** page edits stored in a manifest were read back by
   output page number, so `--manifest <existing file>` or `--apply-manifest <a complete manifest>` could put an
   edit on the wrong page when a stored edit sat on output page 1, a page was dropped, or the scope, split or
   range changed (on anscombe.1963 a full page of text came out blank without a warning). An adjustments file
