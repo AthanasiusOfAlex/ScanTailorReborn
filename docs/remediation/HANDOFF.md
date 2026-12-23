@@ -1,12 +1,10 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-23, session 7 closed: the skill is rewritten and was tested with operators (3.2), the
-tool leads of 3.4 are built (a manifest beside every render, an honest adjustments report, a message when
-boxes or erasures change the book's page, the `erase` key), five false alarms are cured, a page with next to no
-print is not rotated, and "Releasing" gives both ways of updating the plugin (3.3). The retest (six operator
-runs, five samples): every operator opened every unflagged page at reading resolution beside the scan; four
-runs lost nothing; on torrell.2015 two operators each cut one mark with the edge of their own rectangle, and
-the tool now lists a page when a hand-made box or an `erase` edge cuts ink.
+**Last updated:** 2026-12-23, 23:30, **session 8 in progress** (fix 8, the text layer): the line fit, the
+type-size cap and the column order are committed on `fix/v110-findings` (`49ed380`, `e89ecbf`, `26412e0`,
+`037b9d2`); a second read of print that the Apple engine skips is being built (impl-fill, a worktree); the ring
+`fix-s8a` and a review of the diff are running. The session log's entry "Session 8" at the end of this file has
+the state and what is left; RESUME.md still holds the prompt of session 8 until the session closes.
 **Release v1.1.4** was made on 2026-12-23, on the user's word, after session 7: session 7 is in it (tag `v1.1.4`
 on `362434a`, `main` pushed; the Homebrew tap delivers 1.1.4, commit `2a41f12` there, built from source with
 `brew test` and `brew audit --strict` exit 0; the plugin manifest says 1.1.4). It fixes a fault of v1.1.3
@@ -225,7 +223,7 @@ two hours. Weekly, all models: 9 % to 24 %; Fable: 7 % to 14 %. The arbiter's co
 | 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | **Done** (2026-12-17, in two parts); see the two session log entries. Closing run `fix-s5d`. Released in v1.1.2 |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | **Done** (2026-12-17); see the session log. Closing run `fix-s6c`. Released in v1.1.3 |
 | 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | **Done** (2026-12-23; release v1.1.4) |
-| 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | Open |
+| 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | **In progress** (2026-12-23); see the session log |
 | 9 | Losses before the content box (B3, B4, B2, 2.6), junk (2.3), scale (R2) | Open |
 | 10 | Camera pages (2.5), memory (2.7), the rest of 2.8 | Open |
 | 11 | Closure: full rerun, audit, operator retest, closure table, release proposal | Open |
@@ -539,8 +537,8 @@ stays and is listed), or left (with the reason).
 | 3.2 | The skill text, problems 1 to 13 | – | 7 | **Fixed** (session 7, `34dacb9`, `a3c8b02`, `44ec3eb`, `79586e4`, `9b5ff5b`, `1d6e36c`, `54b06a8`): rewritten (four rules first: look at reading size beside the scan; check every page of the rendered PDF; unflagged pages lose text too; every manual edit acts beyond what it names), every message of "Pages to check" and "Pages left out" explained from the strings of the code, sections 7 and 8 kept; fact-checked against the tool (10 false statements of the draft corrected). **Retest** (six operator runs on five samples, Sonnet 5.6 medium): in every run all unflagged pages were opened at 150 DPI or more beside the scan (the campaign: sheets of 20 to 70 DPI); four runs without a loss, the lone folio of the probe kept; torrell.2015 twice with one mark cut by the edge of the operator's own rectangle (the serif of a "p" by a box, half a comma by an `erase`), and with the baseline's losses on p9, p10, p12 repaired. **Left:** operators write one verdict for all pages instead of one per page; the paragraph on the text layer describes the fault of 2.1 and is rewritten in session 8 |
 | 3.3 | The installed plugin carries the 1.0.1 text | – | 7 and the release | **Fixed** (2026-12-15, release v1.1.1): `claude plugin marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`, moved it from 1.0.1 to 1.1.1. The plugin does not update itself: the two commands belong to every release (session 7 adds them to "Releasing"). **At v1.1.2 (2026-12-17)** the marketplace was no longer registered and the update failed; `claude plugin marketplace add AthanasiusOfAlex/ScanTailorReborn`, then `claude plugin install scantailor-reborn@scantailor-reborn`, installed 1.1.2. "Releasing" should give both paths: check `claude plugin marketplace list` first. **Done in session 7** (`09ec9a8`, step 6 of "Releasing" in `docs/DEVELOPMENT.md`; the README names both too, `d3316a7`) |
 | 3.4 | Tool leads from the operator runs | – | 7 | **Built** (session 7): a render saves `<output-stem>-manifest.json` (`169fb00`, `--no-manifest`); the adjustments report counts each entry once and lists the `book` options (`cccfa44`, `622b6e2`); a message when hand-made boxes or erasures change the book's page (`57f6b15`, `a697cfa`); the `erase` key (`041d181`, `a46643f`); five false alarms cured (`d26c6a7` to `8b4f2be`); a page with next to no print is not rotated (`36924f3`); stored page edits matched by scan and half (`ab95210`, a fault of v1.1.3); from the retest, a page is listed when a hand-made box cuts ink or leaves print-sized ink out (`43aae97`, `475aebc`) and when an `erase` edge cuts ink (`fe1f7c8`). **Left (session 10):** print wholly inside an `erase` rectangle and a mark smaller than print outside a box give no message; stored `scans` edits by position; the double nudge with `--manifest`; `contentBox.rect` under `sN` of a split scan |
-| 2.1 | The text layer is stretched sideways | 21 of 26 outputs | 8 | Open |
-| 2.2 | The text layer on columns, small type, other scripts | 8 findings | 8 | Open |
+| 2.1 | The text layer is stretched sideways | 21 of 26 outputs | 8 | **Fixed** (session 8, `49ed380`, `e89ecbf`): each line is brought to its box by the page matrix (the text matrix did not scale the advances); ligatures off; the type no taller than a quarter above what the width gives. On five fresh samples (`dev-s8-order`): 4 good by `scripts/corpus/textlayer-fit.py`, keenan.1993 at 89.5 % (slanted lines); no line at the page edge; word recall against the born-digital sources 99.0 % (pilsner.2006, 72.5 % before) and 95.9 % (timmermann.2015, 27.4 %). **Open until the ring `fix-s8a` is read:** the verdict on all 26 |
+| 2.2 | The text layer on columns, small type, other scripts | 8 findings | 8 | **Partly fixed** (session 8, `26412e0`): columns are written one after the other (`TextLayerReadingOrder`; of 111 column pages 92 right, 13 right but for a few lines, 3 arguable, 3 wrong: SLE.2 p2 a table, EN p16); SLE.2 p6 passes the assertion; the missing word spaces of keenan.1993 are the type-size cap of 2.1. **Being built:** a second read by Tesseract of print the Apple engine leaves out (13 of 26 samples: most of a column on lugo.1893 p1 and SLE.2 p12, simpson.1968 p1 and p9, lone folios). **Left:** lines the engine read across the gutter or with a side note (vasquez.1614 94 on 14 pages); Greek read as Latin letters by the default engine (EN: `--ocr-languages grc+lat`) |
 | B3 | Marks and dots of i erased under dither | 11 / 4 | 9 | Open |
 | B4 | A printed grey ornament lost | 8 / 3 | 9 | Open |
 | B2, 2.6 | Small shapes filled in; stroke weight | 21 / 2; 6 findings | 9 | Open |
@@ -1967,3 +1965,79 @@ Homebrew at the C target, so the formula passes `--build-system native` (the pla
 point). Homebrew's build does not run inside the sandbox of the agent's shell. No GitHub release page was made:
 the earlier releases have none. Step 6, the installed plugin, was done afterwards on the user's word (1.1.2 to 1.1.4; the installed SKILL.md
 equals the repository's).
+
+### Session 8 (2026-12-23, in progress): the text layer
+
+**State at 23:30.** Branch `fix/v110-findings`, cut from `main` at `42b5f02`. Commits: `49ed380` (2.1: each line
+fits its box through the page matrix; no ligatures), `e89ecbf` (the type of a line is capped by its width),
+`26412e0` (2.2: columns one after the other; cherry-pick of `6cefb2c` from the worktree of diag-order),
+`037b9d2` (the two corpus tools, changelog). `scripts/test.sh fast` exit 0 after `e89ecbf` (649 tests); **not yet
+run after `26412e0` in the main checkout** (the implementer ran it in its worktree: exit 0). Ledger:
+`<lib>/runs/fix/STATUS.md`; agents' folders under `<lib>/runs/fix/adhoc/s8/`.
+
+**Running at 23:30:** the ring `fix-s8a` (rings 1 to 3, variants, checks; binary copied to
+`adhoc/s8/bin/s8a`; log `adhoc/s8/rings-fix-s8a.log`, grep it, never print it); review-a (Opus 5.6 high, the diff
+`42b5f02..037b9d2`, report `adhoc/s8/review-a/REVIEW.md`); impl-fill (Opus 5.6 high, in a worktree:
+`GapFillingOCREngine`, a second read by Tesseract of print that no box of the Apple engine covers, flag
+`--no-ocr-fill`; report `adhoc/s8/impl-fill/REPORT.md` with "Strings for the arbiter").
+
+**What is left, in order:** read `fix-s8a` (the page images must equal `fix-s7d` on every page, simpson.1968
+against `fix-s7d-rerun1`; `textlayer-fit.py --run fix-s8a` and `textlayer-score.py --run fix-s8a` on all; `qpdf
+--check` on all outputs; loss checks, `check-detection`, `check-placement`, `flags-diff.py` as in the resume
+prompt); act on review-a; merge impl-fill (cherry-pick, `scripts/test.sh fast`, read its precision table, look
+at filled lines yourself); rings on the closing code (`fix-s8b`); the skill's paragraph on the text layer
+(section 6 of the plugin copy of SKILL.md, then `scripts/sync-skill.sh`) and a check of it by an operator; README
+and `usageText` for `--no-ocr-fill`; the Homebrew formula (below) at the release; ask the user about v1.2.0;
+close the session here and rewrite RESUME.md for session 9.
+
+**Findings so far.**
+1. **2.1, the cause:** `drawInvisibleOCRLayer` set a text matrix with the wanted scales and called `CTLineDraw`;
+   Quartz scales the glyphs by it but writes their advances unscaled, so every line was as wide as its text in
+   12 pt Helvetica. The cure is to scale by the page's transformation matrix (`translateBy`, `scaleBy`, an
+   identity text matrix). `--portable-backend` changes only the image arithmetic: the writer is the same.
+2. **Ligatures:** Core Text set "fi" and "fl" as ligature glyphs and Quartz wrote each as a text object of its
+   own with `/ActualText`; poppler read "classi", "fi", "catory". `kCTLigatureAttributeName: 0`.
+3. **The type size** (diag-cases): the type was as tall as the line's box; the box of a slanted line is two or
+   three times as tall as its type, and `pdftotext -raw` then joins the words (keenan.1993 p13, the "no word
+   spaces" of F08). The vertical scale is capped at the horizontal scale / 0.8.
+4. **The writer drops nothing** (diag-cases: on 30 books every stored OCR line is in its page's content
+   stream). What is missing from a text layer is missing from the engine's answer.
+5. **The erase question:** OCR reads the page after the erasure; the erase does not touch the "E" of
+   anscombe.1963 p13, but the page gets shorter (679 to 618 pt) and Vision answers differently: it drops the "E"
+   and three clean footnote lines. `--ocr-engine dual` brings all four back.
+6. **Apple Vision leaves out printed lines and whole columns without a sign** on 13 of 26 samples (235 runs of
+   16 or more letters on the 22 worst pages: lugo.1893 p1 most of the left column, SLE.2 p12 most of the right
+   column, belmans.1979 p16 three clean lines, simpson.1968 on every page); a second Vision read does not help;
+   Vision plus Tesseract leaves none. A lone folio on an empty page (end-folio p5, p8) is read by no engine from
+   the whole page; Tesseract reads it from a small crop in single-character mode. Hence impl-fill.
+7. **Word boxes from Vision are not measured:** `VNRecognizedText.boundingBox(for:)` spreads the line's box over
+   the words by character count (the boxes tile the line, 0.004 of the page apart). Placing each word at "its"
+   box made the layer worse (pilsner.2006 recall 99 % to 69 %, words joined). Tried and reverted; nothing of it
+   is committed. Words could be placed by the white gaps of the ink instead (not built: gap hits are 0.57 to
+   0.70 with the line fit against 0.18 to 0.26 by chance).
+8. **The reading order** (diag-order): a rule with a gutter search (also slanted), bands ended by full-width
+   lines, label and number columns kept in place, side notes and upright stamps moved to the end; 29 parameters,
+   tuned on the samples it was proved on, none held back; `<lib>/runs/fix/adhoc/s8/diag-order/` has the Python
+   reference (`order.py`), `pages.json` and `orders.json` (738 stored pages; the Swift equals it on all, test
+   gated by `SCANTAILOR_ORDER_FIXTURE_DIR`) and 120 overlays. `blockGap` must stay above 1.
+9. **The Homebrew build** (diag-brew, `adhoc/s8/diag-brew/REPORT.md`, `formula.diff`): Homebrew sets `CC=clang`,
+   its shim; Swift 6.4's build system runs the C compile with an empty environment, and the shim exits 1 for want
+   of `HOMEBREW_RUBY_PATH`, its message swallowed. `ENV.delete("CC")` before `swift build` in the formula, and no
+   `--build-system native`: proved by builds of v1.1.4 in the reproduced environment, **not by `brew install`,
+   `brew test`, `brew audit --strict`: do those at the release**; then correct `docs/DEVELOPMENT.md` line 110
+   and the note in the plan of session 8. The installed binary (built `native`) is stamped `sdk 27.3`, the
+   repository build and a default-build-system build `sdk 14.0`; the Vision request pins no revision, so the two
+   could read differently (equal on pilsner.2006 and timmermann.2015; the other samples were not compared).
+10. **The measures:** `scripts/corpus/textlayer-fit.py` (column-aware; `good` when 95 % of the lines end within
+    2 % of their printed line and none lies at the page edge; "gaps" is the share of word spaces of the layer
+    that fall on white) and `scripts/corpus/textlayer-score.py` (word recall, precision and order against a
+    truth: pilsner.2006 and timmermann.2015 are born digital, the four probes have a truth; 12 samples carry
+    another producer's OCR layer, usable with `--agreement` only). `<lib>/tools/textlayer-fit.py` is the old
+    tool, not column-aware. tool-fit's warning: with every line exactly on its Vision box, vasquez.1631 would
+    reach 78 % within 2 %, simpson.1968 68 %, vasquez.1614 87.5 %, keenan.1993 91.6 %: "good on all 26" may not
+    be reachable with line boxes; judge those by before and after.
+
+**Measured costs so far** (five-hour reading 11 % at 22:27, 17 % at 22:56, 23 % at 23:28; the window resets at
+01:10): diag-brew 189 thousand tokens, 10 min; diag-cases 245 thousand, 23 min; diag-order 161 thousand, 25 min,
+and 209 thousand at the end of its port (9 min); tool-fit (Sonnet 5.6 medium) 257 thousand, 33 min.
+
