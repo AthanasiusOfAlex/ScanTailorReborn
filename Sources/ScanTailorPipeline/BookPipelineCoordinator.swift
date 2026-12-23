@@ -1946,6 +1946,9 @@ public struct BookPipelineCoordinator: Sendable {
         // measured again without it. The rectangles are in the frame of `contentBox.rect`, the resampled page of a
         // camera photo; its scale stays the one measured with the ink, so that the frame is the one `inspect` and the
         // overlay showed when the rectangles were written.
+        // What was found on the pages before, with the detector's own box and as an unedited page would have it (blanked
+        // when blank): for the book's page as it would be without the erasures.
+        var detectionsBeforeErasure: [Int: (found: ContentBoxDetector.DetectionResult, automatic: ContentBoxDetector.DetectionResult)] = [:]
         let erasedPages = numbered.indices.filter { numbered[$0].manualOverride?.eraseRects?.isEmpty == false }
         if !erasedPages.isEmpty {
             var tasks: [(rects: [Rect2I], slice: SliceOutcome, geometry: SourcePageGeometryRecord)] = []
@@ -1970,6 +1973,7 @@ public struct BookPipelineCoordinator: Sendable {
                 await self.erasing(tasks[i].rects, from: tasks[i].slice, geometry: tasks[i].geometry, context: context)
             }
             for (i, k) in erasedPages.enumerated() {
+                detectionsBeforeErasure[k] = (automaticDetection(of: numbered[k], edited: true), automaticDetection(of: numbered[k], edited: false))
                 scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex] = erased[i].slice
                 scanResults[numbered[k].sourceIndex].clock.merge(erased[i].clock)
                 automaticDetections[k] = automaticDetection(of: numbered[k], edited: numbered[k].manualOverride?.setsContentBox ?? false)
@@ -2003,18 +2007,21 @@ public struct BookPipelineCoordinator: Sendable {
             return textBlockScales[k].map { TextBlockScaleNormalizer.scaled(detection, by: $0, within: size) } ?? detection
         }
         var finalDetections = numbered.indices.map { inFinalCoordinates(automaticDetections[$0], page: $0) }
-        // For the page size without the hand-made boxes: the detections before the zones, and those of the pages whose
-        // box is set by hand (in the adjustments file, or stored in an earlier manifest), as if it were not.
+        // For the page size without the edits made by hand (in the adjustments file, or stored in an earlier manifest): the
+        // detections before the zones, and those of the edited pages as if their box were not set, and before the erasure.
         let detectionsBeforeZones = finalDetections
-        var boxEntries: Set<PageReference> = []
+        var sizingEdits: [Int: SizingEdits] = [:]
         var detectionsWithoutBox: [Int: ContentBoxDetector.DetectionResult] = [:]
         for (k, page) in numbered.enumerated() {
-            let entries = resolver.contentBoxEntries(
+            let edits = resolver.sizingEdits(
                 outputIndex: page.outputIndex, scanIndex: page.sourceIndex, side: scanResults[page.sourceIndex].slices[page.sliceIndex].side,
                 base: storedOverrides.override(for: pageNames[k]))
-            guard !entries.isEmpty else { continue }
-            boxEntries.formUnion(entries)
+            guard !edits.isEmpty else { continue }
+            sizingEdits[k] = edits
             detectionsWithoutBox[k] = inFinalCoordinates(automaticDetection(of: page, edited: false), page: k)
+            if let before = detectionsBeforeErasure[k] {
+                detectionsBeforeErasure[k] = (inFinalCoordinates(before.found, page: k), inFinalCoordinates(before.automatic, page: k))
+            }
         }
         let learnablePages = Self.marginaliaModelPages(numbered.map(\.manualOverride)).filter { k in
             !scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex].drawnWhole
@@ -2204,20 +2211,26 @@ public struct BookPipelineCoordinator: Sendable {
         var dimensionResult = planned.dimensions
         let bookLayout = planned.layout
 
-        // Did the boxes made by hand change the book's page? Lay the book out again with the automatic boxes
+        // Did the boxes and erasures made by hand change the book's page? Lay the book out again with the automatic boxes
         // in their place; geometry only, nothing is detected or cleaned again. A fixed page size cannot change.
         var pageSizeChange: AdjustmentReport.PageSizeChange? = nil
-        if effectivePageSize == nil, !boxEntries.isEmpty {
+        if effectivePageSize == nil, !sizingEdits.isEmpty {
             pageSizeChange = AdjustmentReport.PageSizeChange.find(
-                page: bookLayout.canvasSize, dpi: configuration.processingDPI, entries: boxEntries.sorted()
+                page: bookLayout.canvasSize, dpi: configuration.processingDPI,
+                boxes: Set(sizingEdits.values.flatMap(\.boxes)), erasures: Set(sizingEdits.values.compactMap(\.erasure))
             ) { excluded in
                 var overrides = numbered.map(\.manualOverride)
                 var detections = detectionsBeforeZones
-                for (k, automatic) in detectionsWithoutBox {
+                for (k, edits) in sizingEdits {
                     overrides[k] = resolver.override(
                         withoutBoxesOf: excluded, outputIndex: numbered[k].outputIndex, scanIndex: numbered[k].sourceIndex,
                         side: pass1Pages[k].splitSide, base: storedOverrides.override(for: pageNames[k]))
-                    if overrides[k]?.setsContentBox != true { detections[k] = automatic }
+                    let boxed = overrides[k]?.setsContentBox == true
+                    if let erasure = edits.erasure, excluded.contains(erasure), let before = detectionsBeforeErasure[k] {
+                        detections[k] = boxed ? before.found : before.automatic
+                    } else if !boxed, let automatic = detectionsWithoutBox[k] {
+                        detections[k] = automatic
+                    }
                 }
                 let learnable = Self.marginaliaModelPages(overrides).filter { !pass1Pages[$0].drawnWhole }
                 let model = ContentBoxDetector.learnMarginalia(from: learnable.map { detections[$0] }, dpi: configuration.processingDPI)

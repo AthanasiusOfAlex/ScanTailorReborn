@@ -323,6 +323,57 @@ struct EraseAdjustmentTests {
         #expect(nowhere.ignored == [.init(reference: "2 erase", reason: "replaced by the entry for s3")])
     }
 
+    // MARK: - The book's page
+
+    /// A mark right under the last line of page 3: it makes its text block the largest of the book, by 6 px.
+    private static let underTheFoot = book(third: page(stamps: [Rect2I(x: 300, y: 612, width: 170, height: 7)]))
+    private static let eraseUnderTheFoot = #""erase": [["588px","1222px","952px","1244px"]]"#
+
+    @Test("An erasure that changes the book's page is announced, with the page before it (review-a 1.5)")
+    func pageSize() async throws {
+        func inches(_ run: Run) -> Size2D {
+            let canvas = run.manifest.canonicalCanvasSizeAtProcessingDPI
+            return Size2D(width: Double(canvas.width) / 300, height: Double(canvas.height) / 300)
+        }
+        let marked = try await Self.run(pages: Self.underTheFoot)
+        let clean = try await Self.run(pages: Self.book(third: Self.page()))
+        #expect(inches(marked).height - inches(clean).height > 0.02, "the mark sets the book's page")
+
+        let erased = try await Self.run("{ \"pages\": { \"s3\": { \(Self.eraseUnderTheFoot) }, \"s6\": { \"skew\": 0 } } }", pages: Self.underTheFoot)
+        #expect(inches(erased) == inches(clean))
+        let change = try #require(erased.manifest.adjustments?.pageSizeChange)
+        #expect(change.pageInches == inches(clean) && change.withoutBoxesInches == inches(marked))
+        #expect(change.entries == ["s3"] && !change.includesBoxes && change.includesErasures)
+        #expect(ScanTailorCLI.formatPageSizeChange(change).contains(" in; without the erasures (s3) it would be "))
+
+        // A box without effect on the page is not named beside the erasure; one with an effect is (here 3 px of the 6).
+        func box(_ bottom: String) -> String { "\"contentBox\": { \"nudge\": { \"bottom\": \"\(bottom)\" } }" }
+        let shorter = try await Self.run(
+            "{ \"pages\": { \"s3\": { \(Self.eraseUnderTheFoot) }, \"s5\": { \(box("-0.3in")) } } }", pages: Self.underTheFoot)
+        #expect(shorter.manifest.adjustments?.pageSizeChange == change)
+        let both = try await Self.run(
+            "{ \"pages\": { \"s3\": { \(Self.eraseUnderTheFoot) }, \"s5\": { \(box("6px")) } } }", pages: Self.underTheFoot)
+        let mixed = try #require(both.manifest.adjustments?.pageSizeChange)
+        #expect(mixed.entries == ["s3", "s5"] && mixed.includesBoxes && mixed.includesErasures && mixed.withoutBoxesInches == inches(marked))
+        #expect(ScanTailorCLI.formatPageSizeChange(mixed).contains(" in; without the hand-made boxes and erasures (s3, s5) it would be "))
+
+        // Stored in a manifest, the erasure is announced again, also without the file; one that changes no page is not.
+        let again = try await Self.run(pages: Self.underTheFoot, existing: erased.manifest)
+        #expect(again.manifest.adjustments?.pageSizeChange == change)
+        let beside = try await Self.run(#"{ "pages": { "s3": { "erase": [["1048px","588px","1152px","752px"]] } } }"#)
+        #expect(beside.manifest.adjustments?.applied.count == 1 && beside.manifest.adjustments?.pageSizeChange == nil)
+    }
+
+    @Test("A box on the page of an erasure: without both, the page is the one of the ink before the erasure")
+    func pageSizeOfAnErasedPageWithABox() async throws {
+        let marked = try await Self.run(pages: Self.underTheFoot)
+        let output = try await Self.run(
+            "{ \"pages\": { \"3\": { \"contentBox\": { \"nudge\": { \"bottom\": \"-2px\" } } }, \"s3\": { \(Self.eraseUnderTheFoot) } } }", pages: Self.underTheFoot)
+        let change = try #require(output.manifest.adjustments?.pageSizeChange)
+        #expect(Int((change.withoutBoxesInches.height * 300).rounded()) == marked.manifest.canonicalCanvasSizeAtProcessingDPI.height)
+        #expect(change.entries == ["s3"] && change.includesErasures)
+    }
+
     // MARK: - The pieces
 
     @Test("Clearing a rectangle whitens exactly its pixels, also across the 64-pixel words and past the edges", arguments: [

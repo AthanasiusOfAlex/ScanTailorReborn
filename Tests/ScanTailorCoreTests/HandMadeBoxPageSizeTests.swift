@@ -169,5 +169,10 @@ struct HandMadeBoxPageSizeTests {
         #expect(ScanTailorCLI.formatPageTable(decoded).contains("\n  " + ScanTailorCLI.formatPageSizeChange(change)))
         let old = try JSONDecoder().decode(AdjustmentReport.self, from: Data(#"{ "applied": [], "ignored": [] }"#.utf8))
         #expect(old.pageSizeChange == nil)
+        // A change recorded before erasures were counted is one of boxes.
+        let boxes = try JSONDecoder().decode(AdjustmentReport.PageSizeChange.self, from: Data(
+            #"{ "pageInches": { "width": 5, "height": 7 }, "withoutBoxesInches": { "width": 5, "height": 8 }, "entries": ["s3"] }"#.utf8))
+        #expect(boxes.includesBoxes && !boxes.includesErasures)
+        #expect(ScanTailorCLI.formatPageSizeChange(boxes).contains("without the hand-made box (s3) it would be 5.00 x 8.00 in"))
     }
 }

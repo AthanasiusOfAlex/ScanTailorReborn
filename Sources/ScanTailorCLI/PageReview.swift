@@ -685,7 +685,9 @@ extension ScanTailorCLI {
         func size(_ s: Size2D) -> String { String(format: "%.2f x %.2f in", s.width, s.height) }
         var names = change.entries.prefix(20).map { Int($0) == nil ? $0 : "page \($0)" }.joined(separator: ", ")
         if change.entries.count > 20 { names += " and \(change.entries.count - 20) more" }
-        return "The book's page is now \(size(change.pageInches)); without the hand-made box\(change.entries.count == 1 ? "" : "es") "
+        let what = !change.includesErasures ? "hand-made box\(change.entries.count == 1 ? "" : "es")"
+            : change.includesBoxes ? "hand-made boxes and erasures" : "erasures"
+        return "The book's page is now \(size(change.pageInches)); without the \(what) "
             + "(\(names)) it would be \(size(change.withoutBoxesInches)). Every page is placed anew on it: look at every page again."
     }
 

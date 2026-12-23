@@ -311,19 +311,38 @@ public struct AdjustmentReport: Sendable, Equatable, Codable {
         }
     }
 
-    /// The book's page (the canvas its pages share) changed because of content boxes set or nudged by hand, in the file
-    /// or in the earlier manifest the run read.
+    /// The book's page (the canvas its pages share) changed because of content boxes set or nudged by hand, or of ink
+    /// erased by hand, in the file or in the earlier manifest the run read.
     public struct PageSizeChange: Sendable, Equatable, Codable {
         /// The book's page in inches, as the run laid it out.
         public var pageInches: Size2D
-        /// The page the same run would have with the automatic boxes in place of the entries' boxes.
+        /// The page the same run would have with the automatic boxes in place of the hand-made ones, and with the ink
+        /// that was erased.
         public var withoutBoxesInches: Size2D
-        /// The entries (`s1L`, `45`) whose boxes make the difference; a stored box has the name of its page's scan.
+        /// The entries (`s1L`, `45`) that make the difference; a stored edit has the name of its page's scan.
         public var entries: [String]
-        public init(pageInches: Size2D, withoutBoxesInches: Size2D, entries: [String]) {
+        /// Whether a content box is among them.
+        public var includesBoxes: Bool
+        /// Whether an `erase` is among them.
+        public var includesErasures: Bool
+        public init(
+            pageInches: Size2D, withoutBoxesInches: Size2D, entries: [String], includesBoxes: Bool = true, includesErasures: Bool = false
+        ) {
             self.pageInches = pageInches
             self.withoutBoxesInches = withoutBoxesInches
             self.entries = entries
+            self.includesBoxes = includesBoxes
+            self.includesErasures = includesErasures
+        }
+
+        /// A change recorded before erasures were counted is one of boxes.
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            pageInches = try c.decode(Size2D.self, forKey: .pageInches)
+            withoutBoxesInches = try c.decode(Size2D.self, forKey: .withoutBoxesInches)
+            entries = try c.decode([String].self, forKey: .entries)
+            includesBoxes = try c.decodeIfPresent(Bool.self, forKey: .includesBoxes) ?? true
+            includesErasures = try c.decodeIfPresent(Bool.self, forKey: .includesErasures) ?? false
         }
     }
 
@@ -334,7 +353,7 @@ public struct AdjustmentReport: Sendable, Equatable, Codable {
     public var ignored: [Ignored]
     /// The options of the `book` section, by name (empty for manifests written before they were recorded).
     public var bookOptions: [BookOption]
-    /// How the hand-made content boxes changed the book's page (`nil` when they did not, and for manifests written
+    /// How hand-made content boxes and erasures changed the book's page (`nil` when they did not, and for manifests written
     /// before it was recorded).
     public var pageSizeChange: PageSizeChange?
 

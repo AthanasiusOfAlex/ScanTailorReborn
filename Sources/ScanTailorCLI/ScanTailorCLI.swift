@@ -936,7 +936,7 @@ public struct ScanTailorCLI {
     }
 
     /// The pages left out, one line each; one line naming the pages that need a look, with the command that explains
-    /// why, followed by the message on a page size changed by hand-made boxes; and one on the marks taken for stamps.
+    /// why, followed by the message on a page size changed by hand-made boxes or erasures; and one on the marks taken for stamps.
     private static func printReviewSummary(_ manifest: BookProcessingManifest) {
         if let summary = formatReviewSummary(manifest) { print(summary) }
     }
