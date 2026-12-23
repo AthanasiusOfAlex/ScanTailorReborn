@@ -15,6 +15,9 @@ public struct PageManualOverride: Sendable, Equatable, Codable {
     public var disableDewarp: Bool?
     /// Optional manual content bounding box in 600 DPI source page coordinates.
     public var overrideContentBox: Rect2I?
+    /// Rectangles whose ink is not print (a stamp, handwriting, a blot), in the frame of ``overrideContentBox``. Their ink
+    /// is removed after pass 1, before anything of the layout is measured (`nil`: none).
+    public var eraseRects: [Rect2I]?
     /// Optional manual destination origin on the 600 DPI canonical output canvas.
     public var overrideDestinationOrigin: Point2I?
     /// Per-page policy for the macro-cluster border fallback (`nil` is `.automatic`).
@@ -72,6 +75,7 @@ public struct PageManualOverride: Sendable, Equatable, Codable {
         r.overrideSkewDegrees = overrideSkewDegrees ?? r.overrideSkewDegrees
         r.disableDewarp = disableDewarp ?? r.disableDewarp
         r.overrideContentBox = overrideContentBox ?? r.overrideContentBox
+        r.eraseRects = eraseRects ?? r.eraseRects
         r.overrideDestinationOrigin = overrideDestinationOrigin ?? r.overrideDestinationOrigin
         r.borderFallback = borderFallback ?? r.borderFallback
         r.runningHeader = runningHeader ?? r.runningHeader
@@ -91,6 +95,7 @@ public struct PageManualOverride: Sendable, Equatable, Codable {
         overrideSkewDegrees: Double? = nil,
         disableDewarp: Bool? = nil,
         overrideContentBox: Rect2I? = nil,
+        eraseRects: [Rect2I]? = nil,
         overrideDestinationOrigin: Point2I? = nil,
         borderFallback: BorderFallbackPolicy? = nil,
         runningHeader: RunningHeaderPolicy? = nil,
@@ -118,6 +123,7 @@ public struct PageManualOverride: Sendable, Equatable, Codable {
         self.overrideSkewDegrees = overrideSkewDegrees
         self.disableDewarp = disableDewarp
         self.overrideContentBox = overrideContentBox
+        self.eraseRects = eraseRects
         self.overrideDestinationOrigin = overrideDestinationOrigin
     }
 }
@@ -1915,7 +1921,7 @@ public struct BookPipelineCoordinator: Sendable {
             }
             return slice.detection.blanked
         }
-        let automaticDetections = numbered.map { automaticDetection(of: $0, edited: $0.manualOverride?.setsContentBox ?? false) }
+        var automaticDetections = numbered.map { automaticDetection(of: $0, edited: $0.manualOverride?.setsContentBox ?? false) }
 
         // 1c. Camera photos: every page's text block at the book's size (Substep 7.1.1b-i). Perspective shows the
         // pages of one photo at different scales, so each camera page is resampled before anything measures it.
@@ -1935,6 +1941,41 @@ public struct BookPipelineCoordinator: Sendable {
                 configuration: scaling
             )
         } ?? Array(repeating: nil, count: numbered.count)
+
+        // 1c (continued). Ink erased by hand (`erase`) goes before anything else measures the page: the page is
+        // measured again without it. The rectangles are in the frame of `contentBox.rect`, the resampled page of a
+        // camera photo; its scale stays the one measured with the ink, so that the frame is the one `inspect` and the
+        // overlay showed when the rectangles were written.
+        let erasedPages = numbered.indices.filter { numbered[$0].manualOverride?.eraseRects?.isEmpty == false }
+        if !erasedPages.isEmpty {
+            var tasks: [(rects: [Rect2I], slice: SliceOutcome, geometry: SourcePageGeometryRecord)] = []
+            for k in erasedPages {
+                let page = numbered[k]
+                let slice = scanResults[page.sourceIndex].slices[page.sliceIndex]
+                let rects = (page.manualOverride?.eraseRects ?? []).map { rect in
+                    textBlockScales[k].map { TextBlockScaleNormalizer.unscaled(rect, by: $0) } ?? rect
+                }
+                let bounds = Rect2I(x: 0, y: 0, width: slice.cleaned.width, height: slice.cleaned.height)
+                for (n, rect) in rects.enumerated() {
+                    let onPage = rect.clamped(to: bounds).flatMap { $0.isEmpty ? nil : $0 }
+                    if let onPage, slice.cleaned.cropped(to: onPage).countBlackPixels() > 0 { continue }
+                    resolver.note(
+                        page: page.outputIndex, ignored: "erase",
+                        reason: onPage == nil ? "rectangle \(n + 1) lies off the page" : "no ink in rectangle \(n + 1)"
+                    )
+                }
+                tasks.append((rects, slice, scanResults[page.sourceIndex].header.geometry))
+            }
+            let erased = await BoundedParallel.map(count: tasks.count, jobs: jobCount) { [tasks] (i: Int) async -> (slice: SliceOutcome, clock: StageClock) in
+                await self.erasing(tasks[i].rects, from: tasks[i].slice, geometry: tasks[i].geometry, context: context)
+            }
+            for (i, k) in erasedPages.enumerated() {
+                scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex] = erased[i].slice
+                scanResults[numbered[k].sourceIndex].clock.merge(erased[i].clock)
+                automaticDetections[k] = automaticDetection(of: numbered[k], edited: numbered[k].manualOverride?.setsContentBox ?? false)
+            }
+        }
+
         let scaledPages = textBlockScales.indices.filter { textBlockScales[$0] != nil }
         var resampledBitmaps = [BinaryBitmap?](repeating: nil, count: numbered.count)
         var scaleClock = StageClock()
@@ -1945,7 +1986,11 @@ public struct BookPipelineCoordinator: Sendable {
             let resampled = await BoundedParallel.map(count: scaledPages.count, jobs: jobCount) { (i: Int) async -> BinaryBitmap in
                 TextBlockScaleNormalizer.resample(sources[i], by: factors[i])
             }
-            for (i, k) in scaledPages.enumerated() { resampledBitmaps[k] = resampled[i] }
+            for (i, k) in scaledPages.enumerated() {
+                var bitmap = resampled[i]
+                for rect in numbered[k].manualOverride?.eraseRects ?? [] { bitmap.clear(rect) }
+                resampledBitmaps[k] = bitmap
+            }
             scaleClock.add("pass1.textBlockScale", ContinuousClock.now - start)
         }
 

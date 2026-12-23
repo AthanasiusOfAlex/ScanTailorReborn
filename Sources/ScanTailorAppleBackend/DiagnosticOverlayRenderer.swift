@@ -5,8 +5,8 @@ import ScanTailorContracts
 import UniformTypeIdentifiers
 
 /// Renders color-coded PNG diagnostic overlays showing the page's detected content box (green),
-/// retained text clusters (cyan), rejected margin noise/smudges (red), and traced 3D dewarp
-/// text-line polylines (blue).
+/// retained text clusters (cyan), rejected margin noise/smudges (red), traced 3D dewarp
+/// text-line polylines (blue), and the rectangles erased by the adjustments file (orange).
 public struct DiagnosticOverlayRenderer: Sendable {
     public init() {}
 
@@ -17,6 +17,7 @@ public struct DiagnosticOverlayRenderer: Sendable {
     ///   - retainedClusterBoxes: Retained foreground cluster bounding boxes (drawn in cyan).
     ///   - rejectedBoxes: Rejected margin noise / Pass 2 trimmed smudge boxes (drawn in red).
     ///   - tracedLines: Traced text-line polylines used for 3D cubic-sheet dewarping (drawn in blue).
+    ///   - erasedBoxes: Rectangles the adjustments file erased (outlined in orange).
     ///   - destinationURL: File URL where the PNG image will be written.
     public func writePNGOverlay(
         bitmap: borrowing BinaryBitmap,
@@ -24,6 +25,7 @@ public struct DiagnosticOverlayRenderer: Sendable {
         retainedClusterBoxes: [Rect2I],
         rejectedBoxes: [Rect2I],
         tracedLines: [PolyLine2D],
+        erasedBoxes: [Rect2I] = [],
         to destinationURL: URL
     ) throws {
         let pngData = try encodePNGOverlay(
@@ -31,7 +33,8 @@ public struct DiagnosticOverlayRenderer: Sendable {
             contentBox: contentBox,
             retainedClusterBoxes: retainedClusterBoxes,
             rejectedBoxes: rejectedBoxes,
-            tracedLines: tracedLines
+            tracedLines: tracedLines,
+            erasedBoxes: erasedBoxes
         )
         try pngData.write(to: destinationURL, options: .atomic)
     }
@@ -42,7 +45,8 @@ public struct DiagnosticOverlayRenderer: Sendable {
         contentBox: Rect2I?,
         retainedClusterBoxes: [Rect2I],
         rejectedBoxes: [Rect2I],
-        tracedLines: [PolyLine2D]
+        tracedLines: [PolyLine2D],
+        erasedBoxes: [Rect2I] = []
     ) throws -> Data {
         let width = max(1, bitmap.width)
         let height = max(1, bitmap.height)
@@ -116,6 +120,13 @@ public struct DiagnosticOverlayRenderer: Sendable {
                 height: contentBox.height
             )
             ctx.stroke(rect)
+        }
+
+        // 5. Outline the rectangles erased by hand in orange (their ink is already gone from `bitmap`)
+        ctx.setStrokeColor(red: 0.96, green: 0.55, blue: 0.05, alpha: 0.98)
+        ctx.setLineWidth(strokeScale)
+        for box in erasedBoxes where !box.isEmpty {
+            ctx.stroke(CGRect(x: box.minX, y: box.minY, width: box.width, height: box.height))
         }
 
         guard let renderedImage = ctx.makeImage() else {

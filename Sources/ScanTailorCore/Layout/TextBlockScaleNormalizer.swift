@@ -117,6 +117,15 @@ public enum TextBlockScaleNormalizer {
         )
     }
 
+    /// The rectangle of the page before resampling by `scale` that covers `rect` of the resampled page, grown outward
+    /// to whole pixels (not clipped to the page).
+    public static func unscaled(_ rect: Rect2I, by scale: Size2D) -> Rect2I {
+        Rect2I(
+            minX: Int((Double(rect.minX) / scale.width).rounded(.down)), minY: Int((Double(rect.minY) / scale.height).rounded(.down)),
+            maxX: Int((Double(rect.maxX) / scale.width).rounded(.up)), maxY: Int((Double(rect.maxY) / scale.height).rounded(.up))
+        )
+    }
+
     /// A detection result with every box scaled to match a page resampled by `scale` to `bounds`.
     public static func scaled(
         _ detection: ContentBoxDetector.DetectionResult, by scale: Size2D, within bounds: Size2I

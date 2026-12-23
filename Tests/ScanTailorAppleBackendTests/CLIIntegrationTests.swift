@@ -107,6 +107,28 @@ struct CLIIntegrationTests {
         #expect(cgImage.height == p0Bitmap.height)
     }
 
+    @Test("The overlay outlines an erased rectangle in orange and changes nothing else")
+    func overlayShowsErasedRectangles() throws {
+        let bitmap = BinaryBitmap(width: 300, height: 200, initialBlack: false)
+        func pixels(_ erased: [Rect2I]) throws -> [UInt8] {
+            let data = try DiagnosticOverlayRenderer().encodePNGOverlay(
+                bitmap: bitmap, contentBox: nil, retainedClusterBoxes: [], rejectedBoxes: [], tracedLines: [], erasedBoxes: erased)
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let context = try #require(CGContext(
+                data: nil, width: 300, height: 200, bitsPerComponent: 8, bytesPerRow: 1200,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 300, height: 200))
+            return Array(UnsafeRawBufferPointer(start: try #require(context.data), count: 300 * 200 * 4))
+        }
+        let marked = try pixels([Rect2I(x: 40, y: 30, width: 100, height: 60)]), plain = try pixels([])
+        func rgb(_ x: Int, _ y: Int) -> [UInt8] { Array(marked[(y * 1200 + x * 4)..<(y * 1200 + x * 4 + 3)]) }
+        let edge = rgb(90, 30)
+        #expect(edge[0] > 200 && (100...190).contains(edge[1]) && edge[2] < 80, "\(edge)")
+        #expect(rgb(90, 60) == [255, 255, 255] && rgb(200, 150) == [255, 255, 255])
+        #expect(plain.allSatisfy { $0 == 255 })
+    }
+
     @Test("Automatic font-scale pre-raster calibration rescues uncalibrated 72-DPI camera-wrapper spread PDF into true book-sized output pages")
     func testUncalibrated72DPICameraWrapperSpreadPDFAutoRescalesToBookDimensions() async throws {
         let tempDir = FileManager.default.temporaryDirectory

@@ -322,6 +322,19 @@ public struct BinaryBitmap: Sendable, Equatable {
         return result
     }
 
+    /// Makes every pixel inside `rect` white. The part of `rect` outside the bitmap is ignored.
+    public mutating func clear(_ rect: Rect2I) {
+        guard let r = rect.clamped(to: Rect2I(x: 0, y: 0, width: width, height: height)), !r.isEmpty else { return }
+        let firstWord = r.minX / 64, lastWord = (r.maxX - 1) / 64
+        for word in firstWord...lastWord {
+            // Bit 63 is the leftmost pixel of a word.
+            var inside = ~UInt64(0)
+            if word == firstWord { inside &= ~UInt64(0) >> UInt64(r.minX % 64) }
+            if word == lastWord { inside &= ~UInt64(0) << UInt64(63 - (r.maxX - 1) % 64) }
+            for y in r.minY..<r.maxY { words[y * wordsPerRow + word] &= ~inside }
+        }
+    }
+
     /// Blits (ORs or copies) another binary bitmap into this bitmap at the specified pixel coordinate.
     /// - Parameters:
     ///   - source: The source bitmap.

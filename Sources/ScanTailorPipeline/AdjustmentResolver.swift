@@ -128,6 +128,11 @@ struct AdjustmentResolver: Sendable {
                 right: n.right?.pixels(atDPI: dpi) ?? 0
             )
         }
+        o.eraseRects = a.erase?.map { r in
+            // At least one pixel each way, also below 600 DPI (the parser checks the order at 600 DPI).
+            let left = r.left.pixels(atDPI: dpi), top = r.top.pixels(atDPI: dpi)
+            return Rect2I(x: left, y: top, width: max(1, r.right.pixels(atDPI: dpi) - left), height: max(1, r.bottom.pixels(atDPI: dpi) - top))
+        }
         if a.offsetX != nil || a.offsetY != nil {
             o.destinationOffset = Point2I(x: a.offsetX?.pixels(atDPI: dpi) ?? 0, y: a.offsetY?.pixels(atDPI: dpi) ?? 0)
         }

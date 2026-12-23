@@ -128,14 +128,14 @@ struct SliceOutcome: Sendable, Codable {
     /// Peak excursion of the depth profile over the range of u the traced lines cover, in pixels.
     let dewarpCoveredSagPixels: Double
     let dewarpResidualRMSPixels: Double
-    let tracedLines: [PolyLine2D]
-    let cleaned: BinaryBitmap
+    var tracedLines: [PolyLine2D]
+    var cleaned: BinaryBitmap
     let borderFallback: MacroBorderResult?
     /// Automatic content-box detection.
-    let detection: ContentBoxDetector.DetectionResult
-    let inkDensity: Double
+    var detection: ContentBoxDetector.DetectionResult
+    var inkDensity: Double
     /// Whether the blank check found the page empty (`nil` when it was not checked: enough ink, or pruning off).
-    let isBlank: Bool?
+    var isBlank: Bool?
     /// Whether the page is a cover drawn whole: not deskewed, and its content box is the whole bitmap.
     var drawnWhole: Bool = false
     /// What the blank check found on a low-ink page (`nil` when it was not checked: enough ink).
@@ -553,6 +553,42 @@ extension BookPipelineCoordinator {
             }
         }
 
+        let measured = await measureCleanedPage(finalCleaned, side: side, geometry: geometry, context: context, clock: &clock)
+
+        var outcome = SliceOutcome(
+            side: side,
+            edits: edits,
+            skewEstimate: skewEstimate,
+            appliedSkewDegrees: appliedSkew,
+            dewarpApplied: dewarpApplied,
+            dewarpVerticalSagPixels: verticalSagPixels,
+            dewarpCoveredSagPixels: coveredSagPixels,
+            dewarpResidualRMSPixels: residualRMS,
+            tracedLines: tracedLines,
+            cleaned: finalCleaned,
+            borderFallback: borderFallbackResult,
+            detection: measured.detection,
+            inkDensity: measured.inkDensity,
+            isBlank: measured.isBlank
+        )
+        outcome.blankEvidence = measured.blankEvidence
+        outcome.ocrFailed = measured.ocrFailed
+        return outcome
+    }
+
+    /// What pass 1 measures on a cleaned page.
+    private struct PageMeasurement {
+        var detection: ContentBoxDetector.DetectionResult
+        var inkDensity: Double
+        var isBlank: Bool?
+        var blankEvidence: BlankEvidence?
+        var ocrFailed: Bool
+    }
+
+    /// The content box and the blank check of one cleaned page.
+    private func measureCleanedPage(
+        _ cleaned: BinaryBitmap, side: PageSide, geometry: SourcePageGeometryRecord, context: Pass1Context, clock: inout StageClock
+    ) async -> PageMeasurement {
         // 1c. Automatic content box detection (edits from the adjustments file are applied later).
         let detection = clock.measure("pass1.contentBox") { () -> ContentBoxDetector.DetectionResult in
             var detector = context.contentDetector
@@ -562,19 +598,19 @@ extension BookPipelineCoordinator {
                 strict.strictMargins = true
                 detector = ContentBoxDetector(configuration: strict)
             }
-            return detector.detect(in: finalCleaned, dpi: configuration.processingDPI, splitSide: side)
+            return detector.detect(in: cleaned, dpi: configuration.processingDPI, splitSide: side)
         }
 
         // 1d. Blank check: run on every low-ink page, whether or not blank pages are pruned (a blank page is drawn
         // blank wherever it is kept); whether it prunes depends on the page's edits and on pruning.
-        let totalPixels = finalCleaned.width * finalCleaned.height
-        var inkPixels = finalCleaned.countBlackPixels()
+        let totalPixels = cleaned.width * cleaned.height
+        var inkPixels = cleaned.countBlackPixels()
         if Double(inkPixels) >= configuration.blankPageInkDensityThreshold * Double(totalPixels),
            detection.holdsOnlySpecks(dpi: configuration.processingDPI) {
             // A verso that shows only the edges of the following leaves: their ink is not the page's.
             let scale = Double(max(72, configuration.processingDPI)) / 600.0
-            for band in ContentBoxDetector.edgeStackBands(in: finalCleaned, splitSide: side, scale: scale) {
-                inkPixels -= finalCleaned.cropped(to: band).countBlackPixels()
+            for band in ContentBoxDetector.edgeStackBands(in: cleaned, splitSide: side, scale: scale) {
+                inkPixels -= cleaned.cropped(to: band).countBlackPixels()
             }
         }
         let inkDensity = totalPixels > 0 ? Double(inkPixels) / Double(totalPixels) : 0.0
@@ -587,14 +623,14 @@ extension BookPipelineCoordinator {
             // when it fails) only a page that holds nothing but specks and streaks is blank. A blank page with
             // glyphs in a row or a mark on it is possibly printed (``BlankEvidence/possiblyPrinted``): drawn as found
             // where it is kept, listed where it is left out.
-            let evidence = clock.measure("pass1.blankCheck") { BlankEvidence.measure(finalCleaned, dpi: configuration.processingDPI) }
+            let evidence = clock.measure("pass1.blankCheck") { BlankEvidence.measure(cleaned, dpi: configuration.processingDPI) }
             blankEvidence = evidence
             if evidence.hasLine || evidence.hasPicture {
                 isBlank = false
             } else if let ocrEngine = context.ocrEngine {
                 let checkBitmap = configuration.processingDPI >= configuration.outputDPI * 2
-                    ? accelerator.downsampleBinaryTo300DPI(finalCleaned)
-                    : finalCleaned
+                    ? context.accelerator.downsampleBinaryTo300DPI(cleaned)
+                    : cleaned
                 let start = ContinuousClock.now
                 do {
                     let observations = try await ocrEngine.recognizeText(
@@ -614,26 +650,38 @@ extension BookPipelineCoordinator {
                 isBlank = evidence.holdsOnlySpecksAndStreaks
             }
         }
-
-        var outcome = SliceOutcome(
-            side: side,
-            edits: edits,
-            skewEstimate: skewEstimate,
-            appliedSkewDegrees: appliedSkew,
-            dewarpApplied: dewarpApplied,
-            dewarpVerticalSagPixels: verticalSagPixels,
-            dewarpCoveredSagPixels: coveredSagPixels,
-            dewarpResidualRMSPixels: residualRMS,
-            tracedLines: tracedLines,
-            cleaned: finalCleaned,
-            borderFallback: borderFallbackResult,
-            detection: detection,
-            inkDensity: inkDensity,
-            isBlank: isBlank
+        return PageMeasurement(
+            detection: detection, inkDensity: inkDensity, isBlank: isBlank, blankEvidence: blankEvidence, ocrFailed: ocrFailed
         )
-        outcome.blankEvidence = blankEvidence
-        outcome.ocrFailed = ocrFailed
-        return outcome
+    }
+
+    /// `slice` without the ink inside `rects` (`erase` in the adjustments file), measured again: the content box, the ink
+    /// density and the blank check are those of the page that is left. Works on a result of the cached stage, so
+    /// changing a rectangle processes no scan again; the skew and the dewarp stay those measured with the ink.
+    func erasing(
+        _ rects: [Rect2I], from slice: SliceOutcome, geometry: SourcePageGeometryRecord, context: Pass1Context
+    ) async -> (slice: SliceOutcome, clock: StageClock) {
+        var clock = StageClock()
+        var slice = slice
+        for rect in rects { slice.cleaned.clear(rect) }
+        // Text lines traced through a stamp go with it.
+        slice.tracedLines.removeAll { line in
+            rects.contains { r in
+                line.points.allSatisfy { $0.x >= Double(r.minX) && $0.x <= Double(r.maxX) && $0.y >= Double(r.minY) && $0.y <= Double(r.maxY) }
+            }
+        }
+        if slice.drawnWhole {
+            // A cover drawn whole keeps the whole page as its box.
+            slice.inkDensity = Double(slice.cleaned.countBlackPixels()) / Double(max(1, slice.cleaned.width * slice.cleaned.height))
+            return (slice, clock)
+        }
+        let measured = await measureCleanedPage(slice.cleaned, side: slice.side, geometry: geometry, context: context, clock: &clock)
+        slice.detection = measured.detection
+        slice.inkDensity = measured.inkDensity
+        slice.isBlank = measured.isBlank
+        slice.blankEvidence = measured.blankEvidence
+        slice.ocrFailed = measured.ocrFailed
+        return (slice, clock)
     }
 
     /// Whether the paper outline of a camera photo of a spread leaves out one of its pages: on a landscape scan, the

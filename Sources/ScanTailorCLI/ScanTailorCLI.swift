@@ -863,11 +863,13 @@ public struct ScanTailorCLI {
             try FileManager.default.createDirectory(at: diagDirURL, withIntermediateDirectories: true)
             let overlayRenderer = DiagnosticOverlayRenderer()
             var renderedCount = 0
-            // Pages to check get an overlay too, so that their findings can be looked at.
+            // Pages to check get an overlay too, so that their findings can be looked at, and pages with ink erased by
+            // hand, so that the rectangles can.
             let pagesToCheck = Set(reviewFindings(result.manifest).map(\.page))
 
             for (idx, record) in result.manifest.pages.enumerated() {
-                if options.renderAllDiagnostics || record.flaggedLowConfidence || pagesToCheck.contains(record.outputPageIndex + 1) {
+                if options.renderAllDiagnostics || record.flaggedLowConfidence || pagesToCheck.contains(record.outputPageIndex + 1)
+                    || record.manualOverride?.eraseRects != nil {
                     let filename = String(format: "page-%04d-diag.png", record.outputPageIndex + 1)
                     let fileURL = diagDirURL.appendingPathComponent(filename)
                     try overlayRenderer.writePNGOverlay(
@@ -876,6 +878,7 @@ public struct ScanTailorCLI {
                         retainedClusterBoxes: record.layoutPlan.retainedClusterBoxes,
                         rejectedBoxes: record.layoutPlan.rejectedClusterBoxes,
                         tracedLines: record.tracedLines,
+                        erasedBoxes: record.manualOverride?.eraseRects ?? [],
                         to: fileURL
                     )
                     renderedCount += 1
@@ -1423,7 +1426,8 @@ public struct ScanTailorCLI {
         "scans": { "s12": { "split": "single" }, "s30": { "splitX": "52%", "disableRectification": true } },
         "pages": { "s45L": { "skew": -0.4, "contentBox": { "nudge": { "top": "-2mm", "bottom": "+0.1in" } } },
                    "77":   { "tier": "standaloneFloating", "keep": true },
-                   "s88":  { "contentBox": { "rect": ["1.0in", "1.2in", "4.1in", "6.6in"] }, "offset": { "y": "+1mm" } } }
+                   "s88":  { "contentBox": { "rect": ["1.0in", "1.2in", "4.1in", "6.6in"] }, "offset": { "y": "+1mm" } },
+                   "s14":  { "erase": [["2.6in", "8.6in", "4.95in", "9.45in"]] } }
       }
       Page names: "45" is output page 45 of the run you are looking at; "s12" is scan 12 of the source PDF (counted
       from the start of the PDF, even with --page-range); "s12L" / "s12R" are the left / right half of a split scan.
@@ -1431,10 +1435,15 @@ public struct ScanTailorCLI {
       scans: split ("single"|"spread"|"auto"), splitX ("52%" or a length), disableRectification, disableDeskMask,
              disableDescreen (keep a 1-bit scan's dithered shading, e.g. for a dithered picture).
       pages: skew (degrees), disableDewarp, contentBox.rect [left, top, right, bottom], contentBox.nudge {top,left,
-             bottom,right} (positive moves an edge right/down), offset {x,y}, tier (fullBody|edgeAnchoredPartial|
-             standaloneFloating), outlier (true|false), pageSize (outlier's own page size, same aspect), keep, drop,
+             bottom,right} (positive moves an edge right/down), erase (a list of rectangles [left, top, right,
+             bottom] whose ink is not print, such as a library stamp, handwriting or a blot: it is not drawn, read
+             by OCR or measured), offset {x,y}, tier (fullBody|edgeAnchoredPartial|standaloneFloating),
+             outlier (true|false), pageSize (outlier's own page size, same aspect), keep, drop,
              runningHeader (automatic|present|absent), verticalRegistration (automatic|anchor|boxTop),
              borderFallback (automatic|forced|disabled), binarizeDPI (600|1200: threshold this page at 1200 DPI).
+      Frame of contentBox.rect and erase: lengths from the top-left corner of the cleaned page, that is, of the scan
+      (or the half of it that the name stands for) after rectification, splitting, deskew and dewarp and before
+      margins are added: exactly the picture page-NNNN-diag.png of --diagnostics-dir, where 1 pixel is 1px.
       Lengths need a unit: in, mm, cm, pt, px (px = pixels of the 600 DPI processing raster).
       Mistakes are reported all at once, with suggestions, before any scan is processed. The run prints which
       entries were applied and which were ignored (and why), and the book options with any that a flag on the

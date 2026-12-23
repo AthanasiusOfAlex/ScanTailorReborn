@@ -202,6 +202,9 @@ public struct PageAdjustment: Sendable, Equatable {
     public var contentBoxRect: BoxLengths?
     /// Edge nudges applied to the detected (or absolute) content box.
     public var contentBoxNudge: EdgeLengths?
+    /// Rectangles of the cleaned page whose ink is not print (a library stamp, handwriting, a blot), in the frame of
+    /// ``contentBoxRect``.
+    public var erase: [BoxLengths]?
     /// Moves the content on its page after all automatic placement.
     public var offsetX: AdjustmentLength?
     public var offsetY: AdjustmentLength?
@@ -234,6 +237,7 @@ public struct PageAdjustment: Sendable, Equatable {
             base.right = n.right ?? base.right
             r.contentBoxNudge = base
         }
+        r.erase = later.erase ?? erase
         r.offsetX = later.offsetX ?? offsetX
         r.offsetY = later.offsetY ?? offsetY
         r.tier = later.tier ?? tier
@@ -255,6 +259,7 @@ public struct PageAdjustment: Sendable, Equatable {
         if disableDewarp != nil { names.append("disableDewarp") }
         if contentBoxRect != nil { names.append("contentBox.rect") }
         if contentBoxNudge != nil { names.append("contentBox.nudge") }
+        if let erase { names.append("erase (\(erase.count) rectangle\(erase.count == 1 ? "" : "s"))") }
         if offsetX != nil || offsetY != nil { names.append("offset") }
         if tier != nil { names.append("tier") }
         if outlier != nil { names.append("outlier") }
@@ -400,7 +405,7 @@ extension PageAdjustments {
     private static let topLevelKeys = ["version", "book", "scans", "pages"]
     private static let scanKeys = ["split", "splitX", "disableRectification", "disableDeskMask", "disableDescreen"]
     private static let pageKeys = [
-        "skew", "disableDewarp", "contentBox", "offset", "tier", "outlier", "pageSize", "keep", "drop",
+        "skew", "disableDewarp", "contentBox", "erase", "offset", "tier", "outlier", "pageSize", "keep", "drop",
         "runningHeader", "verticalRegistration", "borderFallback", "binarizeDPI",
     ]
     private static let contentBoxKeys = ["rect", "nudge"]
@@ -694,20 +699,7 @@ extension PageAdjustments {
             if let dict = v as? [String: Any] {
                 checkKeys(dict, allowed: contentBoxKeys, path: "\(path).contentBox", problems: &problems)
                 if let rect = dict["rect"] {
-                    if let list = rect as? [Any], list.count == 4 {
-                        let parsed = list.enumerated().map { i, item in
-                            length(item, path: "\(path).contentBox.rect[\(i)]", problems: &problems)
-                        }
-                        if let l = parsed[0], let t = parsed[1], let r = parsed[2], let b = parsed[3] {
-                            if r.pixels(atDPI: 600) <= l.pixels(atDPI: 600) || b.pixels(atDPI: 600) <= t.pixels(atDPI: 600) {
-                                problems.append("\(path).contentBox.rect: right must be greater than left and bottom greater than top ([left, top, right, bottom])")
-                            } else {
-                                adj.contentBoxRect = BoxLengths(left: l, top: t, right: r, bottom: b)
-                            }
-                        }
-                    } else {
-                        problems.append("\(path).contentBox.rect: must be four lengths [left, top, right, bottom], measured from the page's top-left corner")
-                    }
+                    adj.contentBoxRect = box(rect, path: "\(path).contentBox.rect", problems: &problems)
                 }
                 if let nudge = dict["nudge"] {
                     if let edges = nudge as? [String: Any] {
@@ -727,7 +719,30 @@ extension PageAdjustments {
             }
         }
 
+        if let v = entry["erase"] {
+            if let list = v as? [Any], !list.isEmpty, list.allSatisfy({ $0 is [Any] }) {
+                adj.erase = list.enumerated().compactMap { i, item in box(item, path: "\(path).erase[\(i)]", problems: &problems) }
+            } else {
+                problems.append("\(path).erase: must be a list of one or more rectangles, for example [[\"3.0in\", \"8.6in\", \"4.9in\", \"9.4in\"]]")
+            }
+        }
+
         return problems.count == before ? adj : nil
+    }
+
+    /// A rectangle `[left, top, right, bottom]` of four lengths.
+    private static func box(_ value: Any, path: String, problems: inout [String]) -> BoxLengths? {
+        guard let list = value as? [Any], list.count == 4 else {
+            problems.append("\(path): must be four lengths [left, top, right, bottom], measured from the page's top-left corner")
+            return nil
+        }
+        let parsed = list.enumerated().map { i, item in length(item, path: "\(path)[\(i)]", problems: &problems) }
+        guard let l = parsed[0], let t = parsed[1], let r = parsed[2], let b = parsed[3] else { return nil }
+        guard r.pixels(atDPI: 600) > l.pixels(atDPI: 600), b.pixels(atDPI: 600) > t.pixels(atDPI: 600) else {
+            problems.append("\(path): right must be greater than left and bottom greater than top ([left, top, right, bottom])")
+            return nil
+        }
+        return BoxLengths(left: l, top: t, right: r, bottom: b)
     }
 }
 

@@ -63,6 +63,7 @@ extension ScanTailorCLI {
         if o.disableDewarp != nil { names.append("disableDewarp") }
         if o.binarizeDPI != nil { names.append("binarizeDPI") }
         if o.overrideContentBox != nil { names.append("contentBox") }
+        if o.eraseRects != nil { names.append("erase") }
         if o.overrideDestinationOrigin != nil { names.append("origin") }
         if o.destinationOffset != nil { names.append("offset") }
         if o.forcedTier != nil { names.append("tier") }
