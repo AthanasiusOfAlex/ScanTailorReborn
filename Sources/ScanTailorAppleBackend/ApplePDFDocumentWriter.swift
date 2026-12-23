@@ -190,7 +190,7 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
         pdfContext.setTextDrawingMode(.invisible)
 
         for obs in observations {
-            let trimmed = obs.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = Self.wholeWords(obs.text).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
 
             let box = obs.boundingBox
@@ -250,6 +250,14 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
         }
 
         pdfContext.restoreGState()
+    }
+
+    /// The text without what breaks its words in the PDF. Quartz writes a letter with a combining accent, a soft hyphen
+    /// and U+FFFE (no character; the Apple engine once gave it) with replacement text of their own, and an extractor
+    /// reads the word in pieces. So accents are joined to their letters (NFC) and the other two left out.
+    private static func wholeWords(_ text: String) -> String {
+        let kept = text.precomposedStringWithCanonicalMapping.unicodeScalars.filter { $0 != "\u{AD}" && $0 != "\u{FFFE}" }
+        return String(String.UnicodeScalarView(kept))
     }
 
     /// The text as a line in the base font that leaves no ink, or `nil` if nothing is left of it.

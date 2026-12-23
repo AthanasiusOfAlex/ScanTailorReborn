@@ -149,6 +149,22 @@ struct TextLayerFitTests {
         #expect(text.contains("classificatory definition of a reflex, affirmed and baffling"))
     }
 
+    /// Found by review: Quartz writes a decomposed accent, a soft hyphen and U+FFFE (which the Apple engine once gave)
+    /// with replacement text, and poppler reads the word in pieces: "caf", "é".
+    @Test("Accents and soft hyphens do not break a word", arguments: [
+        ("un cafe\u{301} noir", "un café noir"), ("\u{3B1}\u{313}\u{301}nqrwpos a\u{308}hnlich", "ἄnqrwpos ähnlich"),
+        ("a photo\u{AD}graph here", "a photograph here"), ("a photo\u{FFFE}graph here", "a photograph here"),
+    ])
+    func wordsStayWhole(text: String, written: String) throws {
+        let page = try writePage([
+            RecognizedTextObservation(text: text, confidence: 0.9, boundingBox: normalized(36, 100, 330, 12)),
+            RecognizedTextObservation(text: "\u{AD}", confidence: 0.9, boundingBox: normalized(36, 300, 60, 12)),
+        ])
+        let content = try readContent(of: page)
+        #expect(content.markedSpans == 0, "the line holds \(content.markedSpans) spans of replacement text")
+        #expect(page.string?.unicodeScalars.elementsEqual(written.unicodeScalars) == true, "the page reads \(page.string ?? "nothing")")
+    }
+
     /// What the page's content stream holds of text.
     private final class Content {
         var textObjects = 0
