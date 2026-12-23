@@ -36,6 +36,51 @@ struct TextLayerReadingOrderTests {
         }
     }
 
+    /// Found by review: a box of seven lines or more across the gutter (an ornament, a picture, a garbled read) took every
+    /// line beside it along, so a part of the page was the whole part again and the search never ended.
+    @Test("A tall box across two columns: every line once, the columns still read one after the other", arguments: [3, 6, 7, 10, 20, 40])
+    func tallBoxAcrossTheGutter(lines: Int) {
+        func column(_ x0: Double, _ x1: Double, _ tag: String) -> [RecognizedTextObservation] {
+            (0..<40).map { observation(x0, 60 + 12 * Double($0), x1, 70 + 12 * Double($0), "\(tag) line of text") }
+        }
+        let half = 6 * Double(lines)
+        let page = column(60, 290, "left") + column(305, 535, "right") + [observation(200, 300 - half, 400, 300 + half, "Death")]
+        let order = TextLayerReadingOrder.permutation(of: page, pageWidth: 600, pageHeight: 800)
+        #expect(order.sorted() == Array(page.indices))
+        let columns = order.filter { $0 < 80 }.map { $0 < 40 }
+        let changes = zip(columns, columns.dropFirst()).count { $0 != $1 }
+        #expect(changes <= 3, "above and below the box, left and right: the columns change \(changes) times")
+    }
+
+    @Test("Boxes nested in one another, and bands without end: every line once")
+    func partsThatDoNotGetSmaller() {
+        // Boxes taller than they stand apart: all share a row with all.
+        let nested = (0..<60).map { row -> RecognizedTextObservation in
+            let x = [60.0, 305, 200][row % 3], reach = 40 + 4 * Double(row)
+            return observation(x, 400 - reach, x + 230, 400 + reach, "words of a nested box")
+        }
+        // A heading after every eight rows: one gutter below the other, more of them than a page can hold.
+        var bands: [RecognizedTextObservation] = []
+        for band in 0..<150 {
+            let top = 100 * Double(band)
+            for row in 0..<8 {
+                let y = top + 12 * Double(row)
+                bands.append(observation(60, y, 290, y + 10, "left words"))
+                bands.append(observation(305, y, 535, y + 10, "right words"))
+            }
+            bands.append(observation(100, top + 96, 500, top + 99, "a heading over both columns"))
+        }
+        for page in [nested, bands] {
+            let order = TextLayerReadingOrder.permutation(of: page, pageWidth: 600, pageHeight: 15_000)
+            #expect(order.sorted() == Array(page.indices))
+        }
+    }
+
+    private func observation(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, _ text: String) -> RecognizedTextObservation {
+        // 5 pt off the corner, so that no box is taken for one relative to the page.
+        RecognizedTextObservation(text: text, confidence: 1, boundingBox: Rect2D(x: x0 + 5, y: y0 + 5, width: x1 - x0, height: y1 - y0))
+    }
+
     @Test("Roman numerals and figures are labels, words are not")
     func figureShare() {
         #expect(["xiv", "mcmlxxxiv", "ix", "iii", "c"].allSatisfy(TextLayerReadingOrder.isRomanNumeral))

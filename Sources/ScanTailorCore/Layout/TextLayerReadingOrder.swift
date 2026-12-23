@@ -84,6 +84,11 @@ public enum TextLayerReadingOrder {
         static let uprightCharacters = 4
         /// Boxes that share more than this part of the lower one's height stand on one row.
         static let rowOverlap = 0.5
+        /// A box across the gutter takes the boxes on its row along, unless it is taller than this: an ornament or a
+        /// picture stands beside many lines, and they belong to the columns.
+        static let tallestCrossingLine = 3.0
+        /// Parts within parts; the deepest stored page needs far fewer.
+        static let deepestPart = 64
     }
 
     // MARK: - Entry points
@@ -329,17 +334,30 @@ public enum TextLayerReadingOrder {
         }
 
         /// Splits the boxes at the best gutter and goes on in each part; a part without one is a leaf.
-        mutating func solve(_ boxes: [Box], slope: Double, freeLeft: Bool, freeRight: Bool, allowsFigures: Bool) {
-            guard let gutter = bestGutter(in: boxes, allowsFigures: allowsFigures) else {
+        ///
+        /// It always ends: a part is searched again only if it holds fewer boxes than the whole, and only so deep.
+        mutating func solve(_ boxes: [Box], slope: Double, freeLeft: Bool, freeRight: Bool, allowsFigures: Bool, depth: Int = 0) {
+            guard depth < Parameter.deepestPart, let gutter = bestGutter(in: boxes, allowsFigures: allowsFigures) else {
                 leaves.append(Leaf(boxes: boxes, slope: slope, freeLeft: freeLeft, freeRight: freeRight))
                 return
+            }
+            func solvePart(_ part: [Box], slope: Double, freeLeft: Bool, freeRight: Bool, allowsFigures: Bool) {
+                guard !part.isEmpty else { return }
+                if part.count < boxes.count {
+                    solve(part, slope: slope, freeLeft: freeLeft, freeRight: freeRight, allowsFigures: allowsFigures, depth: depth + 1)
+                } else {
+                    leaves.append(Leaf(boxes: part, slope: slope, freeLeft: freeLeft, freeRight: freeRight))
+                }
+            }
+            let goesWith = { [lineHeight] (box: Box, end: Box) in
+                box.index == end.index || end.height <= Parameter.tallestCrossingLine * lineHeight && box.sharesRow(with: end)
             }
             let line = gutter.line
             var above: [Box] = [], below: [Box] = [], middle: [Box] = []
             for box in boxes {
-                if let end = gutter.above, box.centerY <= end.centerY || box.sharesRow(with: end) || box.index == end.index {
+                if let end = gutter.above, box.centerY <= end.centerY || goesWith(box, end) {
                     above.append(box)
-                } else if let end = gutter.below, box.centerY >= end.centerY || box.sharesRow(with: end) || box.index == end.index {
+                } else if let end = gutter.below, box.centerY >= end.centerY || goesWith(box, end) {
                     below.append(box)
                 } else {
                     middle.append(box)
@@ -363,12 +381,12 @@ public enum TextLayerReadingOrder {
                 box.centerX - line.slope * (box.centerY - line.middleY) < line.x || gutter.merged.contains(box.index)
             }
 
-            if !above.isEmpty { solve(above, slope: slope, freeLeft: freeLeft, freeRight: freeRight, allowsFigures: allowsFigures) }
+            solvePart(above, slope: slope, freeLeft: freeLeft, freeRight: freeRight, allowsFigures: allowsFigures)
             if !top.isEmpty { leaves.append(Leaf(boxes: top, slope: 0, freeLeft: false, freeRight: false)) }
-            solve(middle.filter(isLeft), slope: line.slope, freeLeft: freeLeft, freeRight: false, allowsFigures: !gutter.isOfFigures)
-            solve(middle.filter { !isLeft($0) }, slope: line.slope, freeLeft: false, freeRight: freeRight, allowsFigures: !gutter.isOfFigures)
+            solvePart(middle.filter(isLeft), slope: line.slope, freeLeft: freeLeft, freeRight: false, allowsFigures: !gutter.isOfFigures)
+            solvePart(middle.filter { !isLeft($0) }, slope: line.slope, freeLeft: false, freeRight: freeRight, allowsFigures: !gutter.isOfFigures)
             if !bottom.isEmpty { leaves.append(Leaf(boxes: bottom, slope: 0, freeLeft: false, freeRight: false)) }
-            if !below.isEmpty { solve(below, slope: slope, freeLeft: freeLeft, freeRight: freeRight, allowsFigures: allowsFigures) }
+            solvePart(below, slope: slope, freeLeft: freeLeft, freeRight: freeRight, allowsFigures: allowsFigures)
         }
 
         // MARK: Gutter
