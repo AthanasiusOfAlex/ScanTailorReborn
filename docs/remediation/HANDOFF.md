@@ -1,10 +1,10 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-23, 23:30, **session 8 in progress** (fix 8, the text layer): the line fit, the
-type-size cap and the column order are committed on `fix/v110-findings` (`49ed380`, `e89ecbf`, `26412e0`,
-`037b9d2`); a second read of print that the Apple engine skips is being built (impl-fill, a worktree); the ring
-`fix-s8a` and a review of the diff are running. The session log's entry "Session 8" at the end of this file has
-the state and what is left; RESUME.md still holds the prompt of session 8 until the session closes.
+**Last updated:** 2026-12-24, 00:25, **session 8 in progress** (fix 8, the text layer): the line fit, the
+type-size cap, the column order, the fixes of the review and the second read of skipped print are committed on
+`fix/v110-findings` (head `d13e9bc`, fast suite green), with the changelog and the skill's paragraph; the closing
+ring `fix-s8b` is running. The session log's entry "Session 8" at the end of this file has the state and what is
+left; RESUME.md still holds the prompt of session 8 until the session closes.
 **Release v1.1.4** was made on 2026-12-23, on the user's word, after session 7: session 7 is in it (tag `v1.1.4`
 on `362434a`, `main` pushed; the Homebrew tap delivers 1.1.4, commit `2a41f12` there, built from source with
 `brew test` and `brew audit --strict` exit 0; the plugin manifest says 1.1.4). It fixes a fault of v1.1.3
@@ -538,7 +538,7 @@ stays and is listed), or left (with the reason).
 | 3.3 | The installed plugin carries the 1.0.1 text | – | 7 and the release | **Fixed** (2026-12-15, release v1.1.1): `claude plugin marketplace update scantailor-reborn`, then `claude plugin update scantailor-reborn@scantailor-reborn`, moved it from 1.0.1 to 1.1.1. The plugin does not update itself: the two commands belong to every release (session 7 adds them to "Releasing"). **At v1.1.2 (2026-12-17)** the marketplace was no longer registered and the update failed; `claude plugin marketplace add AthanasiusOfAlex/ScanTailorReborn`, then `claude plugin install scantailor-reborn@scantailor-reborn`, installed 1.1.2. "Releasing" should give both paths: check `claude plugin marketplace list` first. **Done in session 7** (`09ec9a8`, step 6 of "Releasing" in `docs/DEVELOPMENT.md`; the README names both too, `d3316a7`) |
 | 3.4 | Tool leads from the operator runs | – | 7 | **Built** (session 7): a render saves `<output-stem>-manifest.json` (`169fb00`, `--no-manifest`); the adjustments report counts each entry once and lists the `book` options (`cccfa44`, `622b6e2`); a message when hand-made boxes or erasures change the book's page (`57f6b15`, `a697cfa`); the `erase` key (`041d181`, `a46643f`); five false alarms cured (`d26c6a7` to `8b4f2be`); a page with next to no print is not rotated (`36924f3`); stored page edits matched by scan and half (`ab95210`, a fault of v1.1.3); from the retest, a page is listed when a hand-made box cuts ink or leaves print-sized ink out (`43aae97`, `475aebc`) and when an `erase` edge cuts ink (`fe1f7c8`). **Left (session 10):** print wholly inside an `erase` rectangle and a mark smaller than print outside a box give no message; stored `scans` edits by position; the double nudge with `--manifest`; `contentBox.rect` under `sN` of a split scan |
 | 2.1 | The text layer is stretched sideways | 21 of 26 outputs | 8 | **Fixed** (session 8, `49ed380`, `e89ecbf`): each line is brought to its box by the page matrix (the text matrix did not scale the advances); ligatures off; the type no taller than a quarter above what the width gives. On five fresh samples (`dev-s8-order`): 4 good by `scripts/corpus/textlayer-fit.py`, keenan.1993 at 89.5 % (slanted lines); no line at the page edge; word recall against the born-digital sources 99.0 % (pilsner.2006, 72.5 % before) and 95.9 % (timmermann.2015, 27.4 %). **Open until the ring `fix-s8a` is read:** the verdict on all 26 |
-| 2.2 | The text layer on columns, small type, other scripts | 8 findings | 8 | **Partly fixed** (session 8, `26412e0`): columns are written one after the other (`TextLayerReadingOrder`; of 111 column pages 92 right, 13 right but for a few lines, 3 arguable, 3 wrong: SLE.2 p2 a table, EN p16); SLE.2 p6 passes the assertion; the missing word spaces of keenan.1993 are the type-size cap of 2.1. **Being built:** a second read by Tesseract of print the Apple engine leaves out (13 of 26 samples: most of a column on lugo.1893 p1 and SLE.2 p12, simpson.1968 p1 and p9, lone folios). **Left:** lines the engine read across the gutter or with a side note (vasquez.1614 94 on 14 pages); Greek read as Latin letters by the default engine (EN: `--ocr-languages grc+lat`) |
+| 2.2 | The text layer on columns, small type, other scripts | 8 findings | 8 | **Partly fixed** (session 8, `26412e0`): columns are written one after the other (`TextLayerReadingOrder`; of 111 column pages 92 right, 13 right but for a few lines, 3 arguable, 3 wrong: SLE.2 p2 a table, EN p16); SLE.2 p6 passes the assertion; the missing word spaces of keenan.1993 are the type-size cap of 2.1. **Built** (`2a6f1de` to `7fc2e10`, `--no-ocr-fill`): a second read by Tesseract of print the Apple engine leaves out (13 of 26 samples: most of a column on lugo.1893 p1 and SLE.2 p12, simpson.1968 p1 and p9, lone folios): on 18 samples the uncovered runs of 16 letters or more fell from 417 to 65, 723 lines added; of 323 read against the page 245 right, 77 garbled (Greek in EN, the type of the vasquez samples), 1 junk. **Left:** lines the engine read across the gutter or with a side note (vasquez.1614 94 on 14 pages); Greek read as Latin letters by the default engine (EN: `--ocr-languages grc+lat`) |
 | B3 | Marks and dots of i erased under dither | 11 / 4 | 9 | Open |
 | B4 | A printed grey ornament lost | 8 / 3 | 9 | Open |
 | B2, 2.6 | Small shapes filled in; stroke weight | 21 / 2; 6 findings | 9 | Open |
@@ -1968,27 +1968,34 @@ equals the repository's).
 
 ### Session 8 (2026-12-23, in progress): the text layer
 
-**State at 23:30.** Branch `fix/v110-findings`, cut from `main` at `42b5f02`. Commits: `49ed380` (2.1: each line
-fits its box through the page matrix; no ligatures), `e89ecbf` (the type of a line is capped by its width),
-`26412e0` (2.2: columns one after the other; cherry-pick of `6cefb2c` from the worktree of diag-order),
-`037b9d2` (the two corpus tools, changelog). `scripts/test.sh fast` exit 0 after `e89ecbf` (649 tests); **not yet
-run after `26412e0` in the main checkout** (the implementer ran it in its worktree: exit 0). Ledger:
-`<lib>/runs/fix/STATUS.md`; agents' folders under `<lib>/runs/fix/adhoc/s8/`.
+**State at 00:25 on 2026-12-24.** Branch `fix/v110-findings`, cut from `main` at `42b5f02`, head `d13e9bc`.
+Commits: `49ed380` (2.1: each line fits its box through the page matrix; no ligatures), `e89ecbf` (the type of a
+line is capped by its width), `26412e0` (2.2: columns one after the other), `037b9d2` (the two corpus tools),
+`0b5c40b` to `e5f4971` (seven fixes after review-a: the endless recursion of the order's `solve`, its time, colour
+emoji painted, wording, tests, accents and soft hyphens), `2a6f1de` to `7fc2e10` (five commits of impl-fill:
+`GapFillingOCREngine`, `--no-ocr-fill`), `d13e9bc` (changelog, the skill's paragraph, mirrors synced).
+`scripts/test.sh fast` exit 0 on `7fc2e10` (677 tests). Ledger: `<lib>/runs/fix/STATUS.md`; agents' folders under
+`<lib>/runs/fix/adhoc/s8/`. Nothing is pushed.
 
-**Running at 23:30:** the ring `fix-s8a` (rings 1 to 3, variants, checks; binary copied to
-`adhoc/s8/bin/s8a`; log `adhoc/s8/rings-fix-s8a.log`, grep it, never print it); review-a (Opus 5.6 high, the diff
-`42b5f02..037b9d2`, report `adhoc/s8/review-a/REVIEW.md`); impl-fill (Opus 5.6 high, in a worktree:
-`GapFillingOCREngine`, a second read by Tesseract of print that no box of the Apple engine covers, flag
-`--no-ocr-fill`; report `adhoc/s8/impl-fill/REPORT.md` with "Strings for the arbiter").
+**The ring `fix-s8a`** (on `037b9d2`, before the review fixes and the fill): every page image of the 26 samples
+and 4 probes byte-identical to `fix-s7d` (`pdfimages -all`, sha1 per page; simpson.1968 p4 and p8 equal
+`fix-s7d-rerun1`), detection, placement, loss checks and flags equal; `textlayer-fit.py`: 26 good, 4 bad of 30
+(`fix-s7d`: 0 good; bad: keenan.1993 89.5 % of lines within 2 %, vasquez.1614 87.8, vasquez.1631 75.4,
+simpson.1968 70.4); `textlayer-score.py`: probes 99.2 to 99.9 % recall, pilsner.2006 99.0, timmermann.2015 95.9;
+`qpdf --check` clean on all 36 outputs (`adhoc/s8/fit.fix-s8a.txt`, `score.fix-s8a.txt`).
 
-**What is left, in order:** read `fix-s8a` (the page images must equal `fix-s7d` on every page, simpson.1968
-against `fix-s7d-rerun1`; `textlayer-fit.py --run fix-s8a` and `textlayer-score.py --run fix-s8a` on all; `qpdf
---check` on all outputs; loss checks, `check-detection`, `check-placement`, `flags-diff.py` as in the resume
-prompt); act on review-a; merge impl-fill (cherry-pick, `scripts/test.sh fast`, read its precision table, look
-at filled lines yourself); rings on the closing code (`fix-s8b`); the skill's paragraph on the text layer
-(section 6 of the plugin copy of SKILL.md, then `scripts/sync-skill.sh`) and a check of it by an operator; README
-and `usageText` for `--no-ocr-fill`; the Homebrew formula (below) at the release; ask the user about v1.2.0;
-close the session here and rewrite RESUME.md for session 9.
+**Running at 00:25:** the closing ring `fix-s8b` on `7fc2e10` (binary `adhoc/s8/bin/s8b`; log
+`adhoc/s8/rings-fix-s8b.log`, grep it; `rings.sh` now holds the lock through the variants).
+
+**What is left, in order:** read `fix-s8b` as `fix-s8a` was read (page images against `fix-s7d` by hash, simpson
+against `fix-s7d-rerun1`; `scripts/corpus/textlayer-fit.py --run fix-s8b`, `textlayer-score.py --run fix-s8b`:
+watch the precision on pilsner.2006 and timmermann.2015, which the fill could lower; `qpdf --check`;
+`check-detection.txt`, `check-placement.txt` and the loss checks against `fix-s7d`; `flags-diff.py`: the page
+sets and "Pages to check" must not change); look at a sample of filled lines yourself
+(`adhoc/s8/impl-fill/filled-lines.tsv`, REPORT.md); a second review, of the fill's diff (`e5f4971..7fc2e10`), was
+not made; an operator test of the skill's new paragraph was not made; the Homebrew formula at the release
+(finding 9); **ask the user about v1.2.0**; close the session (closure rows 2.1, 2.2, this entry, measured costs)
+and rewrite RESUME.md for session 9.
 
 **Findings so far.**
 1. **2.1, the cause:** `drawInvisibleOCRLayer` set a text matrix with the wanted scales and called `CTLineDraw`;
@@ -2037,7 +2044,22 @@ close the session here and rewrite RESUME.md for session 9.
     reach 78 % within 2 %, simpson.1968 68 %, vasquez.1614 87.5 %, keenan.1993 91.6 %: "good on all 26" may not
     be reachable with line boxes; judge those by before and after.
 
+11. **The review** (review-a, `adhoc/s8/review-a/REVIEW.md`): `solve` of the reading order recursed without end
+    when a box six or more lines tall crossed the gutter (no sample does; the Python reference had the fault
+    too, so the parity test could not see it): three guards now (a row is taken along only for a box at most 3
+    line heights tall; a part that equals its whole is a leaf; depth 16). Above 1,000 boxes a page keeps the
+    engine's order. Colour emoji in OCR text were painted despite the invisible mode (written as spaces now).
+    Lesson: parity with a prototype proves the port, not the rule; a reviewer who feeds the rule made-up
+    pages finds what the stored pages cannot.
+12. **The fill** (impl-fill, `adhoc/s8/impl-fill/REPORT.md`, `filled-lines.tsv`): thresholds for junk were set
+    on the same samples and have a narrow margin; the controls gain a few marks (pilsner.2006 11,
+    timmermann.2015 6, cajetan 3: real print, 7 of 20 misread); the folio 5 of the probe `end-folio` reads "3"
+    with `lat`, "5" with `eng`; some fills on vasquez run across both columns. Side findings, not fixed:
+    `DualOCREngine` can match lines across columns and lose one (from the code, not shown on a page); the
+    variants script takes the lock of session 6, not the session's.
+
 **Measured costs so far** (five-hour reading 11 % at 22:27, 17 % at 22:56, 23 % at 23:28; the window resets at
 01:10): diag-brew 189 thousand tokens, 10 min; diag-cases 245 thousand, 23 min; diag-order 161 thousand, 25 min,
 and 209 thousand at the end of its port (9 min); tool-fit (Sonnet 5.6 medium) 257 thousand, 33 min.
-
+diag-order turn 3 (the review's fixes) 320 thousand at the end, 37 min; review-a 197 thousand, 14 min; impl-fill
+261 thousand, 138 tool calls, 78 min. Five-hour reading 27 % at 00:23.
