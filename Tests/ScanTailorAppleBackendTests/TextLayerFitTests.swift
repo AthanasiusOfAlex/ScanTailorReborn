@@ -182,4 +182,25 @@ struct TextLayerFitTests {
         let text = try #require(PDFDocument(url: url)?.page(at: 0)?.string)
         #expect(text.contains("classificatory definition of a reflex, affirmed and baffling"))
     }
+
+    @Test("A slanted line, whose box is far taller than its type, is not set in type as tall as the box")
+    func slantedLineKeepsItsTypeSize() throws {
+        // On a camera page a line that climbs across the page has a box two or three times as tall as its type.
+        // Type as tall as that box and squeezed to the line's width has word spaces so small against its size
+        // that pdftotext -raw joins the words (keenan.1993: "whenoneactsoutofignorance").
+        let text = "when one acts out of ignorance, the ignorance causes the subsequent error"
+        func height(ofBox boxHeight: Double) throws -> (height: Double, middle: Double) {
+            let page = try writePage([
+                RecognizedTextObservation(text: text, confidence: 0.9, boundingBox: normalized(40, 200, 300, boxHeight))
+            ])
+            let found = try readBack(text, on: page)
+            #expect(abs(found.maxX - 340) <= 6, "the line ends at \(found.maxX), its box at 340")
+            return (found.maxY - found.minY, (found.minY + found.maxY) / 2)
+        }
+        let snug = try height(ofBox: 10)
+        let slanted = try height(ofBox: 30)
+        #expect(slanted.height <= 1.4 * snug.height,
+                "type \(slanted.height) pt tall in the tall box, \(snug.height) pt in the snug one")
+        #expect(abs(slanted.middle - 215) <= 5, "the line stands at \(slanted.middle), the middle of its box at 215")
+    }
 }

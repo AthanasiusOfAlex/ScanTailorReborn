@@ -178,6 +178,10 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
 
     // MARK: - Private Helpers
 
+    /// The narrowest printed type, as a share of the base font's width at the same height, that a line's box
+    /// is trusted to show. Below it the box is taken to be taller than the type (a slanted line).
+    private static let narrowestTypeAgainstBaseFont: CGFloat = 0.8
+
     private func drawInvisibleOCRLayer(
         _ observations: [RecognizedTextObservation],
         in pageBox: Rect2D
@@ -240,10 +244,15 @@ public struct ApplePDFDocumentWriter: PDFDocumentWriter, ~Copyable {
             let naturalWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
             guard naturalWidth > 0.1 else { continue }
 
+            // The type is as tall as the box allows, but no taller than a quarter above what the line's width
+            // gives: the box of a slanted line (a camera page) is two or three times as tall as its type, and
+            // type that tall, squeezed to the line's width, has word spaces so small against its size that
+            // `pdftotext -raw` joins the words. Such a line stands in the middle of its box.
             let targetHeight = CGFloat(pdfHeight) * 0.85
-            let verticalScale = max(0.1, targetHeight / 12.0)
             let horizontalScale = CGFloat(pdfWidth) / naturalWidth
-            let baselineY = CGFloat(pdfY) + max(0, descent * verticalScale)
+            let verticalScale = min(max(0.1, targetHeight / 12.0), horizontalScale / Self.narrowestTypeAgainstBaseFont)
+            let baselineY = CGFloat(pdfY) + max(0, (targetHeight - 12.0 * verticalScale) / 2)
+                + max(0, descent * verticalScale)
 
             pdfContext.saveGState()
             pdfContext.translateBy(x: CGFloat(pdfX), y: baselineY)
