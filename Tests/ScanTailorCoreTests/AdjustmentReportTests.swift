@@ -65,6 +65,28 @@ struct AdjustmentReportTests {
         #expect(second.applied.map(\.reference) == ["s3"] && second.ignored.map(\.reference) == ["s3L"])
     }
 
+    @Test("An entry that holds only a note is no edit: a blank end page leaves the book as if the entry were absent; a real key keeps it")
+    func noteOnlyEntry() async throws {
+        let pages = AdjustmentsTests.book(count: 7) + [GrayscaleBuffer(width: 600, height: 750, dpi: 300, initialValue: 235)]
+        func manifest(_ json: String) async throws -> BookProcessingManifest {
+            try await AdjustmentsTests.pipeline(adjustments: try AdjustmentsTests.adjustments(json), stopAfter: .layout)
+                .processGrayscalePages(pages, writer: NoWriter(), accelerator: PortableComputeAccelerator()).manifest
+        }
+        let without = try await manifest("{}")
+        #expect(without.pages.count == 7 && without.prunedPages.map(\.sourcePageIndex) == [7])
+
+        for entry in [#"{ "note": "back cover" }"#, #"{ "_why": "x", "comment": "y", "notes": "z" }"#, "{}", #"{ "contentBox": { "_note": "x" }, "offset": {} }"#] {
+            let noted = try await manifest(#"{ "scans": { "s8": { "note": "x" } }, "pages": { "s8": \#(entry), "8": \#(entry), "s2": \#(entry) } }"#)
+            #expect(noted.pages == without.pages && noted.prunedPages == without.prunedPages, "\(entry)")
+        }
+        let parsed = try AdjustmentsTests.adjustments(#"{ "scans": { "s8": { "note": "x" } }, "pages": { "s8": { "note": "x" } } }"#)
+        #expect(parsed.isEmpty)
+
+        let kept = try await manifest(#"{ "pages": { "s8": { "note": "the last leaf", "keep": true } } }"#)
+        #expect(kept.pages.count == 8 && kept.prunedPages.isEmpty)
+        #expect(kept.adjustments?.applied == [.init(reference: "s8", fields: ["keep"])])
+    }
+
     @Test("The report lists the book section's options, also when the file has no entries")
     func bookOptions() async throws {
         let adjustments = try AdjustmentsTests.adjustments("""

@@ -260,7 +260,7 @@ A rejected mark that stands at the same place (within 1 px) on at least four pag
 
 ### Adjustments file
 
-Strict JSON. Keys starting with `_` and the key `note` are ignored, so you can annotate freely.
+Strict JSON. Keys starting with `_` and the key `note` are ignored, so you can annotate freely; an entry that holds only a note is no edit and keeps no page in the book.
 
 ```json
 {

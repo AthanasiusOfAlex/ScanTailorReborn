@@ -453,7 +453,8 @@ extension PageAdjustments {
                         problems.append("scans.\(key): must be an object")
                         continue
                     }
-                    if let adj = scanAdjustment(entry, path: "scans.\(key)", problems: &problems) {
+                    // An entry that sets nothing (only a note) is no edit: it is left out, as if it were absent.
+                    if let adj = scanAdjustment(entry, path: "scans.\(key)", problems: &problems), adj != ScanAdjustment() {
                         result.scans[ref] = adj
                     }
                 }
@@ -473,7 +474,7 @@ extension PageAdjustments {
                         problems.append("pages.\(key): must be an object")
                         continue
                     }
-                    if let adj = pageAdjustment(entry, path: "pages.\(key)", problems: &problems) {
+                    if let adj = pageAdjustment(entry, path: "pages.\(key)", problems: &problems), adj != PageAdjustment() {
                         result.pages[ref] = adj
                     }
                 }
