@@ -57,7 +57,7 @@ Pages are processed and recognized at **600 DPI** and written at **300 DPI**. `-
 
 ## Files
 
-- **Manifest** (`BookProcessingManifest`, JSON; `--manifest`, `<stem>-layout-manifest.json` in `--diagnostics-dir`, or `<output>-manifest.json` beside the PDF of a run that has neither; only an explicit `--manifest` is read back). It holds everything the run decided:
+- **Manifest** (`BookProcessingManifest`, JSON; `--manifest`, `<stem>-layout-manifest.json` in `--diagnostics-dir`, or `<output>-manifest.json` beside the PDF of a run that has neither; only an explicit `--manifest`, or a complete manifest given to `--apply-manifest`, is read back). It holds everything the run decided:
   - per-scan geometry (`SourcePageGeometryRecord`);
   - per-page records (`PageProcessingRecord`: detection, tier, plan, anchor, registration, dimension class, border fallback, text-block scale);
   - book models (running headers, dimension consensus, vertical registration, font scale);
@@ -65,7 +65,7 @@ Pages are processed and recognized at **600 DPI** and written at **300 DPI**. `-
   - the adjustments report;
   - the run report (timings and cache counts; it changes every run, so leave it out when comparing manifests).
 
-  A complete manifest given to `--apply-manifest` is applied read-only. Its overrides are keyed by output page number, so they can land on the wrong page once the numbering changes. Prefer an adjustments file.
+  A complete manifest given to `--apply-manifest` is applied read-only. Its overrides belong to the scan and half they were stored for, so a change of the numbering does not move them; one whose scan is split differently is reported and not applied. Pages dropped by an earlier adjustments file are not stored and come back. Prefer an adjustments file.
 - **Adjustments file** ([`PageAdjustments.swift`](../Sources/ScanTailorPipeline/PageAdjustments.swift), [`AdjustmentResolver.swift`](../Sources/ScanTailorPipeline/AdjustmentResolver.swift)): a small, strict JSON file written by hand. The README gives the format.
   - Every mistake is collected and reported before any scan is processed.
   - Page names: `45` is an output page. `s12` is a source scan, counted from the start of the PDF even with `--page-range`. `s12L` and `s12R` are halves. More specific names win.

@@ -1353,7 +1353,9 @@ public struct ScanTailorCLI {
                                    --diagnostics-dir); writes layout contact sheets into the diagnostics directory
       --layout-sheets              Also write layout contact sheets on a complete run
       --manifest <path.json>       Read/write JSON processing manifest: a file that exists is read first and its
-                                   per-page overrides are applied. Without this option and --diagnostics-dir, a run
+                                   per-page overrides are applied, each to the scan it was stored for (not with an
+                                   adjustments file that nudges a box: the stored box is nudged already and would be
+                                   nudged again). Without this option and --diagnostics-dir, a run
                                    that writes a PDF saves the manifest beside it as <output>-manifest.json; that
                                    file is overwritten by each run and never read
       --no-manifest                Do not save that default manifest (no effect on --manifest or --diagnostics-dir)
@@ -1445,6 +1447,7 @@ public struct ScanTailorCLI {
       Page names: "45" is output page 45 of the run you are looking at; "s12" is scan 12 of the source PDF (counted
       from the start of the PDF, even with --page-range); "s12L" / "s12R" are the left / right half of a split scan.
       Prefer scan names: they survive changes in splitting or pruning. More specific names win ("s12L" over "s12").
+      "s12" on a split scan means both halves, each in its own frame; only erase is refused there: name the half.
       scans: split ("single"|"spread"|"auto"), splitX ("52%" or a length), disableRectification, disableDeskMask,
              disableDescreen (keep a 1-bit scan's dithered shading, e.g. for a dithered picture).
       pages: skew (degrees), disableDewarp, contentBox.rect [left, top, right, bottom], contentBox.nudge {top,left,
@@ -1459,7 +1462,8 @@ public struct ScanTailorCLI {
       margins are added: exactly the picture page-NNNN-diag.png of --diagnostics-dir, where 1 pixel is 1px.
       Lengths need a unit: in, mm, cm, pt, px (px = pixels of the 600 DPI processing raster).
       Mistakes are reported all at once, with suggestions, before any scan is processed. The run prints which
-      entries were applied and which were ignored (and why), and the book options with any that a flag on the
+      entries were applied and which were ignored (and why; a part of an entry without effect, such as a rectangle
+      without ink, has a line of its own), and the book options with any that a flag on the
       command line overrode; the manifest records the same.
     """
 }
