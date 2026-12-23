@@ -471,11 +471,11 @@ With it, Simpson 1968 lays out all 16 pages at 0.50/0.50/0.25/0.25 in.
 - Counting every half-black block as black, as 1.0.1 did, moves each edge that falls on an odd pixel outwards and thickens text by a tenth. Deciding by one fixed pixel moves all those edges the same way, so a stroke keeps its width.
 - Lines and gaps one pixel thick and at least 16 px long are kept: that rule alone would drop half of them.
 
-**Order of the hidden text.** The OCR engines list a page from top to bottom and then from left to right, which mixes two columns line by line. `TextLayerReadingOrder` puts the lines in reading order when the page goes to the PDF writer, whatever the engine; nothing else sees the new order, and the OCR cache keeps the engine's list.
+**Order of the hidden text.** The Apple engine (and the dual engine) lists a page from top to bottom and then from left to right, which mixes two columns line by line; Tesseract already lists one column after the other. `TextLayerReadingOrder` puts the lines in reading order when the page goes to the PDF writer, whatever the engine; on Tesseract's pages it only sorts the lines inside a column and moves the side notes. Nothing else sees the new order, and the OCR cache keeps the engine's list.
 
 - It looks for a gutter in the boxes: a line, slanted by up to 1 in 10, with rows of text on both sides whose starts are aligned. The page is then read above the columns, left column, right column, below them, and each part is searched again. A heading or text over the full width ends the columns; footnotes follow their own column.
 - Side notes at the outer edge of a column and stamps set upright in the margin go to the end of the page. Line, page and Bekker numbers and columns of labels (the chapter numbers of a table of contents) stay beside their line.
-- A page without a gutter keeps the engine's order, apart from its side notes and stamps.
+- A page without a gutter keeps the engine's order, apart from its side notes and stamps. So does a page with more than 1,000 boxes, where the search would take too long (the fullest page of the samples holds 242).
 - **Known cases:** a table whose two columns look like an index is read column by column (SLE.2 p. 2, a table of sigla). A line that the OCR read across the gutter stays one line and holds text of both columns (vasquez.1614, lugo.1893), and several of them together cut the columns into bands.
 
 ## 14. Vertical registration

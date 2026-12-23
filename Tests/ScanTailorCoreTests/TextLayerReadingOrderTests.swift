@@ -5,9 +5,9 @@ import ScanTailorContracts
 @testable import ScanTailorPipeline
 import ScanTailorPortableBackend
 
-/// The order of the hidden text layer (FINDINGS 2.2): the engines list the lines of a page from top to bottom, then from
-/// left to right, so two columns came out mixed line by line. Every page here is 600 x 800 pt with lines 10 pt high, 12 pt
-/// apart, written down in the order in which it should be read and handed over in the engine's order.
+/// The order of the hidden text layer (FINDINGS 2.2): the Apple engine lists the lines of a page from top to bottom, then
+/// from left to right, so two columns came out mixed line by line. Every page here is 600 x 800 pt with lines 10 pt high, 12 pt
+/// apart, written down in the order in which it should be read and handed over in that engine's order.
 @Suite("Text layer: the columns of a page are read one after the other")
 struct TextLayerReadingOrderTests {
 

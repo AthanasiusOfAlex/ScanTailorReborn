@@ -3,8 +3,10 @@ import ScanTailorContracts
 
 /// The order in which a page's OCR lines are written into the PDF's hidden text layer (FINDINGS 2.2).
 ///
-/// The OCR engines list the lines of a page from top to bottom and then from left to right, so on a page with two
-/// columns the text jumped from one column to the other at every line. This rule looks for columns in the boxes alone:
+/// The Apple engine, and the dual engine with it, list the lines of a page from top to bottom and then from left to
+/// right, so on a page with two columns the text jumped from one column to the other at every line. Tesseract lists its
+/// blocks, one column after the other; there the rule only sorts the lines inside a column and moves the side notes.
+/// The rule looks for columns in the boxes alone, whatever the engine:
 ///
 /// 1. The rows at the head and the foot of the page that stand apart from the rest are set aside.
 /// 2. A gutter is a line, slightly slanted if need be, with enough rows of text on both sides whose starts are aligned.
