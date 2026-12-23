@@ -2534,7 +2534,8 @@ public struct BookPipelineCoordinator: Sendable {
                         bitmap: finalBitmap,
                         dpi: configuration.outputDPI,
                         pageBoxPoints: pageBoxPoints,
-                        ocrLayer: ocrObservations
+                        // Only the hidden text is put in reading order; the telemetry above reads the engine's list.
+                        ocrLayer: TextLayerReadingOrder.ordered(ocrObservations, pageWidth: pageWidthPoints, pageHeight: pageHeightPoints)
                     )
                 } catch {
                     throw .pdfWriteFailed(error)
