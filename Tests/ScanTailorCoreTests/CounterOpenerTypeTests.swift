@@ -74,6 +74,7 @@ struct CounterOpenerTypeTests {
         var before: BinaryBitmap
         var after: BinaryBitmap
         var census: CounterOpener.Census
+        var apart: Int
     }
 
     static func open(_ page: Page) throws -> Result {
@@ -85,7 +86,8 @@ struct CounterOpenerTypeTests {
         let box = Rect2I(x: 0, y: 0, width: before.width, height: before.height)
         return Result(
             before: before, after: after,
-            census: CounterOpener.census(of: before, fillings: fillings, in: box, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth, dpi: 600))
+            census: CounterOpener.census(of: before, fillings: fillings, in: box, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth, dpi: 600),
+            apart: CounterOpener.piecesApart(from: before, to: after, in: box, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth, dpi: 600))
     }
 
     /// Small, bold, Greek and blackletter type has much ink that the second look takes, and no eye that is filled in.
@@ -140,5 +142,7 @@ struct CounterOpenerTypeTests {
             into[p] = run.piece
         }
         #expect(joined == 0)
+        // At the resolution of the output letters, dots and accents that had run into one another may part.
+        #expect(result.apart * 1000 < 30 * result.census.pieces, "\(result.apart) of \(result.census.pieces)")
     }
 }

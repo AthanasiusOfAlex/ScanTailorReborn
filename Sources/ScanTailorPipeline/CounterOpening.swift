@@ -55,11 +55,15 @@ public struct PageOpenings: Sendable, Equatable, Codable {
     public var isOpen: Bool
     /// The words that are solid bars of ink on the page as drawn, in the pixels of the cleaned page (`nil`: none).
     public var solidWords: [Rect2I]?
+    /// Pieces of type that are in one piece before the opening and in two or more after it, at the resolution of the
+    /// output (`nil`: the page was not opened).
+    public var piecesApart: Int?
 
-    public init(census: CounterOpener.Census, isOpen: Bool, solidWords: [Rect2I]? = nil) {
+    public init(census: CounterOpener.Census, isOpen: Bool, solidWords: [Rect2I]? = nil, piecesApart: Int? = nil) {
         self.census = census
         self.isOpen = isOpen
         self.solidWords = solidWords
+        self.piecesApart = piecesApart
     }
 }
 
@@ -128,6 +132,12 @@ struct CounterOpeningPage: Sendable {
         return CounterOpener.census(of: type(of: bitmap), fillings: filled, in: box, coreHeight: coreHeight, strokeWidth: fillings?.strokeWidth ?? 0, dpi: dpi)
     }
 
+    /// The pieces of type in the content box that are in two or more parts in `drawn`, this page as it is drawn.
+    func piecesApart(in drawn: borrowing BinaryBitmap, dpi: Int) -> Int? {
+        guard let fillings, let box = drawnBox else { return nil }
+        return CounterOpener.piecesApart(from: bitmap, to: drawn, in: box, coreHeight: coreHeight, strokeWidth: fillings.strokeWidth, dpi: dpi)
+    }
+
     /// The page with its openings open; `nil` when it stays as it is.
     func opened() -> BinaryBitmap? {
         guard let fillings, let filled = fillings.bitmap,
@@ -161,13 +171,14 @@ extension BookPipelineCoordinator {
         guard report.isOpen else { return (report, openings) }
         for start in stride(from: 0, to: count, by: batch) {
             let pages = (start..<min(count, start + batch)).map(page)
-            let opened = await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> (page: BinaryBitmap, solidWords: [Rect2I]?)? in
-                pages[i].opened().map { ($0, pages[i].solidWords(on: $0, dpi: dpi)) }
+            let opened = await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> (page: BinaryBitmap, solidWords: [Rect2I]?, apart: Int?)? in
+                pages[i].opened().map { ($0, pages[i].solidWords(on: $0, dpi: dpi), pages[i].piecesApart(in: $0, dpi: dpi)) }
             }
             for (i, result) in opened.enumerated() {
                 guard let result else { continue }
                 openings[start + i]?.isOpen = true
                 openings[start + i]?.solidWords = result.solidWords
+                openings[start + i]?.piecesApart = result.apart
                 replace(start + i, result.page)
             }
         }

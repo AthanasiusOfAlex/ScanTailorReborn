@@ -99,6 +99,21 @@ struct PageReviewLossTests {
         #expect(listed(400, of: 1000, isOpen: true) == nil)
     }
 
+    @Test("apart: a page where letters came apart when it was opened")
+    func piecesApart() throws {
+        func listed(_ apart: Int?, of pieces: Int) -> ScanTailorCLI.PageReviewFinding? {
+            Self.third(Self.book {
+                $0[2].openings = PageOpenings(census: .init(filledOpenings: 400, pieces: pieces), isOpen: true, piecesApart: apart)
+            })
+        }
+        let finding = try #require(listed(37, of: 1200))
+        #expect(finding.lossKinds == ["apart"])
+        #expect(Self.text(finding).contains("37 of 1200 pieces of type came apart") && Self.text(finding).contains("--open-counters off"),
+                "\(Self.text(finding))")
+        #expect(listed(30, of: 1000) != nil && listed(29, of: 1000) == nil && listed(nil, of: 1000) == nil)
+        #expect(listed(7, of: 60) == nil)
+    }
+
     @Test("solid: words that are bars of ink")
     func solidWords() throws {
         func listed(_ words: [Rect2I]?) -> ScanTailorCLI.PageReviewFinding? {
@@ -110,10 +125,10 @@ struct PageReviewLossTests {
         let one = try #require(listed([Rect2I(x: 900, y: 1200, width: 240, height: 48)]))
         #expect(one.lossKinds == ["solid"])
         // The page is drawn with its box where it lay on the scan.
-        #expect(Self.text(one).contains("1 word is a solid bar of ink (0.40 x 0.08 in, 1.50 in from the left and 2.00 in from the top of the page)"),
+        #expect(Self.text(one).contains("1 word or bar is solid ink (0.40 x 0.08 in, 1.50 in from the left and 2.00 in from the top of the page)"),
                 "\(Self.text(one))")
         let two = try #require(listed([Rect2I(x: 900, y: 1200, width: 240, height: 48), Rect2I(x: 900, y: 2400, width: 360, height: 48)]))
-        #expect(Self.text(two).contains("2 words are solid bars of ink (largest 0.60 x 0.08 in"), "\(Self.text(two))")
+        #expect(Self.text(two).contains("2 words or bars are solid ink (largest 0.60 x 0.08 in"), "\(Self.text(two))")
     }
 
     @Test("a clean book has nothing to check")

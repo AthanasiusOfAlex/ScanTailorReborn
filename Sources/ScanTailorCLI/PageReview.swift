@@ -59,6 +59,10 @@ extension ScanTailorCLI {
         /// a book is opened from 30 on (``CounterOpeningReport/threshold``), so a book in between is listed.
         static let filledPerThousand = 10.0
         static let filledCount = 5
+        /// Pieces of type that the opening took apart, per 1000, and their number, from which a page is listed. The pages
+        /// of the soft samples have 2 to 10: letters, dots and accents that had run into one another.
+        static let apartPerThousand = 30.0
+        static let apartCount = 8
         /// Reasons that never mark a cluster as print. The pieces of a run down the margin have a kind of their own
         /// (`run`) and a line of their own (``formatMarginRuns(_:)``).
         static let neverPrint: Set<ContentBoxDetector.RejectionReason> = [.speck, .marginRun, .blankPage, .creaseSliver, .borderLine, .edgeStack, .unspecified]
@@ -820,6 +824,12 @@ extension ScanTailorCLI {
                     + "of figures and ornaments), \(Int(rate.rounded())) for every 1000 pieces of type; compare them with the scan, "
                     + "and try --open-counters on")
             }
+            if let apart = openings.piecesApart, apart >= LossGuard.apartCount,
+               1000 * Double(apart) >= LossGuard.apartPerThousand * Double(openings.census.pieces) {
+                loss.kinds.append("apart")
+                loss.reasons.append("\(apart) of \(openings.census.pieces) pieces of type came apart when the filled-in shapes were opened: "
+                    + "letters may be broken; compare them with the scan, and try --open-counters off")
+            }
             // Where they stand on the page as drawn.
             let words = (openings.solidWords ?? []).map {
                 Rect2I(x: $0.minX + o.x - box.minX, y: $0.minY + o.y - box.minY, width: $0.width, height: $0.height)
@@ -827,7 +837,7 @@ extension ScanTailorCLI {
             if !words.isEmpty {
                 loss.kinds.append("solid")
                 let one = words.count == 1, r = largest(words)
-                loss.reasons.append("\(count(words.count, "word")) \(one ? "is a solid bar" : "are solid bars") of ink (\(one ? "" : "largest ")\(size(r)), "
+                loss.reasons.append("\(count(words.count, "word")) or \(one ? "bar is" : "bars are") solid ink (\(one ? "" : "largest ")\(size(r)), "
                     + "\(f(inches(r.minX))) in from the left and \(f(inches(r.minY))) in from the top of the page): "
                     + "\(one ? "it" : "they") cannot be read here; compare with the scan")
             }

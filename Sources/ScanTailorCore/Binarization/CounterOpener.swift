@@ -325,6 +325,31 @@ public enum CounterOpener {
         return Census(filledOpenings: filledOpenings, pieces: count)
     }
 
+    /// The pieces of type in `box` that are one piece in `page` and two or more in `opened`, at the resolution of the output
+    /// (300 DPI for a page at 600), where a wall that is too thin is lost.
+    public static func piecesApart(
+        from page: borrowing BinaryBitmap, to opened: borrowing BinaryBitmap, in box: Rect2I, coreHeight: Double, strokeWidth: Double, dpi: Int
+    ) -> Int {
+        let before = page.cropped(to: box), after = opened.cropped(to: box)
+        let halves = dpi >= 450 && before.width >= 2 && before.height >= 2
+        let first = InkRuns(halves ? BinaryDownsampler.downsample2xPreservingWeight(before) : before)
+        let second = InkRuns(halves ? BinaryDownsampler.downsample2xPreservingWeight(after) : after)
+        let factor = halves ? 0.5 : 1.0, scale = Double(dpi) * factor / 300
+        let leastPart = max(1, Int((12 * scale * scale).rounded()))    // specks that come off a letter do not count
+        var part = [Int32](repeating: -1, count: first.pieces.count)
+        var isApart = [Bool](repeating: false, count: first.pieces.count)
+        for run in second.runs where second.pieces[Int(run.piece)].ink >= leastPart {
+            for x in Int(run.start)..<Int(run.end) {
+                guard let p = first.piece(atX: x, y: Int(run.y)) else { continue }
+                if part[p] < 0 { part[p] = run.piece } else if part[p] != run.piece { isApart[p] = true }
+                break
+            }
+        }
+        return first.pieces.indices.filter {
+            isApart[$0] && isText(first.pieces[$0], coreHeight: factor * coreHeight, strokeWidth: factor * strokeWidth)
+        }.count
+    }
+
     /// The words of the part of `page` in `box` that are solid bars of ink: pieces of the height of a line of text, longer
     /// than high, that are at least 87 % ink over a band of 0.6 of the core height.
     public static func solidWords(in page: borrowing BinaryBitmap, box: Rect2I, coreHeight: Double, dpi: Int) -> [Rect2I] {
