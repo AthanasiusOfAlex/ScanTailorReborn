@@ -1460,8 +1460,8 @@ public struct ScanTailorCLI {
                                    1200 places contours more finely on difficult pages, for 1 to 2 s and 0.4 GB
                                    more per page. A single page: "binarizeDPI" in the adjustments file's "pages"
       --open-counters <mode>       Open the small shapes that fill in on a soft scan (the eyes of e and a, the insides
-                                   of figures and ornaments): auto (default: in a book with 35 or more of them filled
-                                   in per 1000 letters on the median page), on, off. With --page-range, auto measures
+                                   of figures and ornaments): auto (default: in a book with 30 or more eyes filled in
+                                   per 1000 letters on the median page), on, off. With --page-range, auto measures
                                    only those pages: give on or off to match the rest of the book
       --ocr-dpi <dpi>              Resolution of the page given to OCR: 600 (default) or 300 (faster)
       --output-dpi <dpi>           Resolution of the images in the PDF: 300 (default) or 600 (keeps the full detail

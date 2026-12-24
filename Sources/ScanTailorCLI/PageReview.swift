@@ -55,9 +55,10 @@ extension ScanTailorCLI {
         /// reports round it (singer.1994 s5's piece of a hairline is 25 px at 600 DPI, 0.042 in). A line of type is
         /// thicker.
         static let streakThickness = 0.045
-        /// Filled openings per 1000 pieces of type, and their number, from which a page is listed.
-        static let filledPerThousand = 100.0
-        static let filledCount = 8
+        /// Filled eyes per 1000 pieces of type, and their number, from which a page is listed. Pages in focus have 0 to 7;
+        /// a book is opened from 30 on (``CounterOpeningReport/threshold``), so a book in between is listed.
+        static let filledPerThousand = 10.0
+        static let filledCount = 5
         /// Reasons that never mark a cluster as print. The pieces of a run down the margin have a kind of their own
         /// (`run`) and a line of their own (``formatMarginRuns(_:)``).
         static let neverPrint: Set<ContentBoxDetector.RejectionReason> = [.speck, .marginRun, .blankPage, .creaseSliver, .borderLine, .edgeStack, .unspecified]
@@ -815,8 +816,8 @@ extension ScanTailorCLI {
             let filled = openings.census.filledOpenings, rate = openings.census.perThousand
             if !openings.isOpen, filled >= LossGuard.filledCount, rate >= LossGuard.filledPerThousand {
                 loss.kinds.append("filled")
-                loss.reasons.append("small shapes are filled in on this page: about \(filled) openings (the eyes of e and a, the insides "
-                    + "of figures and ornaments), \(Int((rate / 10).rounded())) for every 100 pieces of type; compare them with the scan, "
+                loss.reasons.append("small shapes are filled in on this page: about \(filled) (the eyes of e and a, the insides "
+                    + "of figures and ornaments), \(Int(rate.rounded())) for every 1000 pieces of type; compare them with the scan, "
                     + "and try --open-counters on")
             }
             // Where they stand on the page as drawn.

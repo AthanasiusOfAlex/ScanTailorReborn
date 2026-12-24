@@ -272,10 +272,13 @@ public enum CounterOpener {
 
     // MARK: - Measures
 
-    /// How many openings of a page are filled in: what ``open(_:removing:coreHeight:strokeWidth:)`` would open, against the
-    /// number of pieces of type.
+    /// How many eyes of a page's type are filled in, against the number of its pieces of type.
+    ///
+    /// Only what is truly filled counts: an enclosed opening of the page as ``open(_:removing:coreHeight:strokeWidth:)``
+    /// draws it that is solid ink on the page before. Ink taken from corners and from between two letters does not: small
+    /// and bold type in focus has plenty of it and no eye that is filled.
     public struct Census: Sendable, Equatable, Codable {
-        /// Openings inside the ink of pieces of the height of text.
+        /// Enclosed openings that are ink on the page.
         public var filledOpenings: Int
         /// Pieces of ink of the height of text.
         public var pieces: Int
@@ -289,30 +292,37 @@ public enum CounterOpener {
         public var perThousand: Double { 1000 * Double(filledOpenings) / Double(max(1, pieces)) }
     }
 
-    /// Counts the filled openings of the part of `page` in `box`, at the resolution of the output (300 DPI for a page at 600).
+    /// Counts the filled eyes of the part of `page` in `box`.
     public static func census(
-        of page: borrowing BinaryBitmap, fillings: borrowing BinaryBitmap, in box: Rect2I, coreHeight: Double, dpi: Int
+        of page: borrowing BinaryBitmap, fillings: borrowing BinaryBitmap, in box: Rect2I, coreHeight: Double, strokeWidth: Double, dpi: Int
     ) -> Census {
-        let before = page.cropped(to: box)
-        let after = before.subtracting(fillings.cropped(to: box))
-        let halves = dpi >= 450 && before.width >= 2 && before.height >= 2
-        let first = halves ? BinaryDownsampler.downsample2xPreservingWeight(before) : before
-        let second = halves ? BinaryDownsampler.downsample2xPreservingWeight(after) : after
-        let core = halves ? coreHeight / 2 : coreHeight
-        // The least size of a piece (12 px) and of an opening (2 px) at 300 DPI.
-        let scale = Double(halves ? dpi / 2 : dpi) / 300
-        let leastPiece = Int((12 * scale * scale).rounded()), leastOpening = Int((2 * scale * scale).rounded(.up))
-
-        let ink = InkRuns(first)
-        let isType = ink.pieces.map { Double($0.height) <= textHeight * core }
+        let before = page.cropped(to: box), filled = fillings.cropped(to: box)
+        // The least size of a piece (48 px) and of an opening (12 px) at 600 DPI.
+        let scale = Double(dpi) / 600
+        let leastPiece = max(1, Int((48 * scale * scale).rounded())), leastOpening = max(1, Int((12 * scale * scale).rounded()))
+        let ink = InkRuns(before)
+        let isType = ink.pieces.map { isText($0, coreHeight: coreHeight, strokeWidth: strokeWidth) }
         let count = ink.pieces.indices.filter { isType[$0] && ink.pieces[$0].ink >= leastPiece }.count
-        // Within the ink, not along its edge: the opening of a letter, not the thinning of its strokes.
-        let openings = InkRuns(BinaryMorphology.erodeBrick(first, width: 3, height: 3, borderFillBlack: false).subtracting(second))
-        var isCounted = [Bool](repeating: false, count: openings.pieces.count)
-        for run in openings.runs where !isCounted[Int(run.piece)] && openings.pieces[Int(run.piece)].ink >= leastOpening {
-            if let piece = ink.piece(atX: Int(run.start), y: Int(run.y)), isType[piece] { isCounted[Int(run.piece)] = true }
+        guard !filled.isEmpty else { return Census(filledOpenings: 0, pieces: count) }
+
+        let paper = InkRuns(before.subtracting(filled).inverted(), diagonal: false)
+        var wasInk = [Int](repeating: 0, count: paper.pieces.count)
+        var isInType = [Bool](repeating: false, count: paper.pieces.count)
+        before.withUnsafeWords { words in
+            for run in paper.runs {
+                let p = Int(run.piece)
+                BinaryBitmap.forEachWord(of: run, wordsPerRow: before.wordsPerRow) { wasInk[p] += (words[$0] & $1).nonzeroBitCount }
+                if !isInType[p], before[Int(run.start), Int(run.y)], let piece = ink.piece(atX: Int(run.start), y: Int(run.y)) {
+                    isInType[p] = isType[piece]
+                }
+            }
         }
-        return Census(filledOpenings: isCounted.filter { $0 }.count, pieces: count)
+        let filledOpenings = paper.pieces.indices.filter { i in
+            let piece = paper.pieces[i]
+            return isInType[i] && piece.ink >= leastOpening && 10 * wasInk[i] >= 9 * piece.ink
+                && piece.minX > 0 && piece.minY > 0 && piece.maxX < before.width && piece.maxY < before.height
+        }.count
+        return Census(filledOpenings: filledOpenings, pieces: count)
     }
 
     /// The words of the part of `page` in `box` that are solid bars of ink: pieces of the height of a line of text, longer

@@ -87,15 +87,15 @@ struct PageReviewLossTests {
                 $0[2].openings = PageOpenings(census: .init(filledOpenings: filled, pieces: pieces), isOpen: isOpen)
             })
         }
-        let finding = try #require(listed(150, of: 1000))
+        let finding = try #require(listed(45, of: 1000))
         #expect(finding.lossKinds == ["filled"])
         #expect(Self.text(finding).contains("small shapes are filled in on this page"), "\(Self.text(finding))")
-        #expect(Self.text(finding).contains("about 150") && Self.text(finding).contains("--open-counters on"))
+        #expect(Self.text(finding).contains("about 45 ") && Self.text(finding).contains("45 for every 1000 pieces") && Self.text(finding).contains("--open-counters on"))
         #expect(finding.suggestion == nil)
-        #expect(listed(99, of: 1000) == nil)
-        #expect(listed(100, of: 1000) != nil)
+        #expect(listed(9, of: 1000) == nil)
+        #expect(listed(10, of: 1000) != nil)
         // Few in number, on a page with next to no type.
-        #expect(listed(7, of: 60) == nil)
+        #expect(listed(4, of: 60) == nil)
         #expect(listed(400, of: 1000, isOpen: true) == nil)
     }
 

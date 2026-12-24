@@ -4,6 +4,7 @@ import Foundation
 import Testing
 import ScanTailorContracts
 @testable import ScanTailorCore
+@testable import ScanTailorPipeline
 import ScanTailorPortableBackend
 
 /// The opening of filled-in shapes on pages of real type, set with CoreText and scanned as a scanner would: in focus,
@@ -72,6 +73,7 @@ struct CounterOpenerTypeTests {
     struct Result {
         var before: BinaryBitmap
         var after: BinaryBitmap
+        var census: CounterOpener.Census
     }
 
     static func open(_ page: Page) throws -> Result {
@@ -80,7 +82,10 @@ struct CounterOpenerTypeTests {
         let before = try binarizer.binarize(page.scanned(), accelerator: accelerator, trace: trace)
         let fillings = try #require(CounterOpener.fillings(of: before, trace: trace, accelerator: accelerator))
         let after = CounterOpener.open(before, removing: fillings, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth)
-        return Result(before: before, after: after)
+        let box = Rect2I(x: 0, y: 0, width: before.width, height: before.height)
+        return Result(
+            before: before, after: after,
+            census: CounterOpener.census(of: before, fillings: fillings, in: box, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth, dpi: 600))
     }
 
     /// Small, bold, Greek and blackletter type has much ink that the second look takes, and no eye that is filled in.
@@ -104,6 +109,22 @@ struct CounterOpenerTypeTests {
         Page(font: "Luminari.ttf", points: 9, dpi: 200, blur: 1.2),
         Page(font: "Didot.ttc", points: 10, dpi: 200, blur: 1),
     ]
+
+    @Test("A page in focus has no filled eye, whatever its type, and does not open a book", arguments: inFocus)
+    func staysShut(page: Page) throws {
+        let result = try Self.open(page)
+        #expect(result.census.pieces > 100, "\(result.census)")
+        #expect(result.census.perThousand < 10, "\(result.census)")
+        #expect(!CounterOpeningReport.decide(.auto, pages: [result.census]).isOpen)
+    }
+
+    @Test("Small type out of focus is opened", arguments: [outOfFocus[0], outOfFocus[1]])
+    func isOpened(page: Page) throws {
+        let result = try Self.open(page)
+        #expect(result.census.perThousand > 2 * CounterOpeningReport.threshold, "\(result.census)")
+        #expect(CounterOpenerTests.holes(result.after) > CounterOpenerTests.holes(result.before) + 20,
+                "\(CounterOpenerTests.holes(result.before)) to \(CounterOpenerTests.holes(result.after))")
+    }
 
     @Test("The opening breaks no wall: no piece of type vanishes or comes apart, and every eye stays closed off", arguments: inFocus + outOfFocus)
     func breaksNoWall(page: Page) throws {

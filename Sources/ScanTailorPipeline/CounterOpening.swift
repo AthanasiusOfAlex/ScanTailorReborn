@@ -12,9 +12,10 @@ public enum CounterOpeningMode: String, Sendable, Equatable, Codable, CaseIterab
 
 /// The decision of a run about opening filled-in shapes, and the measure behind it (``CounterOpener``).
 public struct CounterOpeningReport: Sendable, Equatable, Codable {
-    /// Where ``CounterOpeningMode/auto`` starts to open: filled openings per 1000 pieces of type on the median page. The
-    /// soft samples have 54 and more, the others 20 and less.
-    public static let threshold = 35.0
+    /// Where ``CounterOpeningMode/auto`` starts to open: filled eyes per 1000 pieces of type on the median page. The soft
+    /// samples have 64 to 188, the others 11 and less, and made-up pages of small, bold, Greek and blackletter type in
+    /// focus have 0.
+    public static let threshold = 30.0
     /// Pages with fewer pieces of type say nothing about the book.
     static let leastPieces = 50
 
@@ -124,7 +125,7 @@ struct CounterOpeningPage: Sendable {
     func census(dpi: Int) -> CounterOpener.Census? {
         guard let box = drawnBox, let filled = fillings?.bitmap,
               filled.width == bitmap.width, filled.height == bitmap.height else { return nil }
-        return CounterOpener.census(of: type(of: bitmap), fillings: filled, in: box, coreHeight: coreHeight, dpi: dpi)
+        return CounterOpener.census(of: type(of: bitmap), fillings: filled, in: box, coreHeight: coreHeight, strokeWidth: fillings?.strokeWidth ?? 0, dpi: dpi)
     }
 
     /// The page with its openings open; `nil` when it stays as it is.

@@ -122,7 +122,7 @@ struct CounterOpenerTests {
         let result = try Self.open(page)
         #expect(Self.holes(result.before) == 6)
         let box = Rect2I(x: 0, y: 0, width: page.width, height: page.height)
-        let census = CounterOpener.census(of: result.before, fillings: result.fillings, in: box, coreHeight: Self.core, dpi: 600)
+        let census = CounterOpener.census(of: result.before, fillings: result.fillings, in: box, coreHeight: Self.core, strokeWidth: Double(Self.stroke), dpi: 600)
         #expect(census.filledOpenings == 0 && census.pieces == 5, "\(census)")
         #expect(Self.compare(result.before, result.after) == (0, 0))
     }
@@ -288,7 +288,7 @@ struct CounterOpenerTests {
         let softBook = [page(70, 1000), page(400, 1000), page(60, 1000), page(0, 10), nil]
         #expect(CounterOpeningReport.decide(.auto, pages: softBook) == .init(mode: .auto, isOpen: true, medianPerThousand: 70, pagesMeasured: 3))
         // The stamps of one page do not switch a crisp book.
-        let crispBook = [page(2000, 1000), page(20, 1000), page(10, 1000)]
+        let crispBook = [page(2000, 1000), page(12, 1000), page(10, 1000)]
         #expect(!CounterOpeningReport.decide(.auto, pages: crispBook).isOpen)
         #expect(!CounterOpeningReport.decide(.off, pages: softBook).isOpen)
         #expect(CounterOpeningReport.decide(.on, pages: crispBook).isOpen)
@@ -350,7 +350,7 @@ struct CounterOpenerTests {
         #expect(auto.manifest.counterOpening?.isOpen == false)
         #expect(auto.outputBitmapsAtOutputDPI == off.outputBitmapsAtOutputDPI)
         #expect(auto.cleanedBitmapsAtProcessingDPI == off.cleanedBitmapsAtProcessingDPI)
-        #expect(ScanTailorCLI.formatOpeningLine(auto.manifest)?.contains("drawn as found (about 0 filled in") == true)
+        #expect(ScanTailorCLI.formatOpeningLine(auto.manifest)?.contains("drawn as found (about 0 eyes filled in") == true)
     }
 
     @Test("The switch changes no cached page: a run from the cache draws the same with either setting")
