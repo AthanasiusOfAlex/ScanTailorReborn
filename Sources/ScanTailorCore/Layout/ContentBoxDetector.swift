@@ -1201,6 +1201,28 @@ public struct ContentBoxDetector: Sendable {
             }
         }
 
+        // Print cut off by a gap inside the final box. Step 4 drops a column group behind an empty gap for its little
+        // ink. On a page of few lines the word gaps of the full lines can fall under the gap after a number at the
+        // left (pellegrino.1988 p4, "xii" and "14."); the full lines keep the box wide, so the number would be erased
+        // inside it. Such a cluster that is like type is kept. "Inside" allows 0.01 in: the numeral can stand a pixel
+        // higher than the line beside it, and the box takes it in whole.
+        let boxSlack = Int((6.0 * scale).rounded())
+        var typeInside: [Cluster] = []
+        for item in rejected where item.reason == .isolatedColumn && item.passesPositionalTests != false {
+            let box = item.box
+            guard box.minX >= finalContentBox.minX - boxSlack, box.maxX <= finalContentBox.maxX + boxSlack,
+                  box.minY >= finalContentBox.minY - boxSlack, box.maxY <= finalContentBox.maxY + boxSlack,
+                  let cluster = allClusters.first(where: { $0.exactBounds == box }),
+                  Self.isGlyphLike(cluster, scale: scale) else { continue }
+            typeInside.append(cluster)
+        }
+        if !typeInside.isEmpty {
+            let boxes = Set(typeInside.map(\.exactBounds))
+            rejected.removeAll { $0.reason == .isolatedColumn && boxes.contains($0.box) }
+            retainedAll += typeInside
+            finalContentBox = typeInside.reduce(finalContentBox) { $0.union($1.exactBounds) }
+        }
+
         // A mark at a line end hangs with its line. A full stop after a raised footnote figure, a closing quotation
         // mark or a hanging hyphen can stand farther from the last letter than the closing brick reaches and is
         // then a speck by its size. Outside the box, level with a retained cluster and within 0.2 in of its side,
