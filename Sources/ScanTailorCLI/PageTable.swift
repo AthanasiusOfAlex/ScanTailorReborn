@@ -188,6 +188,7 @@ extension ScanTailorCLI {
         lines.append(formatScaleLine(manifest))
         lines.append(formatReview(reviewFindings(manifest), pageSizeChange: manifest.adjustments?.pageSizeChange))
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
+        if let marks = formatLeftOutMarks(manifest) { lines.append(marks) }
         return lines.joined(separator: "\n")
     }
 

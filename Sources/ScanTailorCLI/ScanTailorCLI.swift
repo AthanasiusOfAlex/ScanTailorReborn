@@ -981,6 +981,7 @@ public struct ScanTailorCLI {
         }
         if let pageSizeChange { lines.append("  " + formatPageSizeChange(pageSizeChange)) }
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
+        if let marks = formatLeftOutMarks(manifest) { lines.append(marks) }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 

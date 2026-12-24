@@ -427,6 +427,19 @@ extension ScanTailorCLI {
             + "If one of them is print, set contentBox on those pages."
     }
 
+    /// One line on the light marks left out of the book (`nil` when there are none).
+    public static func formatLeftOutMarks(_ manifest: BookProcessingManifest) -> String? {
+        let marks = manifest.leftOutMarks ?? []
+        let parts = [(LeftOutMark.Edge.head, "head"), (.foot, "foot")].compactMap { edge, name -> String? in
+            let here = marks.filter { $0.edge == edge }
+            guard !here.isEmpty else { return nil }
+            let scans = Set(here.flatMap(\.scans)).count
+            return (here.count == 1 ? "a light mark that recurs" : "\(here.count) light marks that recur")
+                + " at the \(name) of \(scans) scan\(scans == 1 ? "" : "s")"
+        }
+        return parts.isEmpty ? nil : "Left out: " + parts.joined(separator: ", and ") + " (a watermark?)"
+    }
+
     /// The loss guard on one page: see ``reviewFindings(_:)``.
     static func pageLoss(
         _ record: PageProcessingRecord, manifest: BookProcessingManifest, stamps: Set<Rect2I>, maskedFraction: Double

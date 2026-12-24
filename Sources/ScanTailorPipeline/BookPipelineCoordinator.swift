@@ -230,6 +230,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     public var handMadeBoxInk: HandMadeBoxInk?
     /// The ink that the edges of this page's `erase` rectangles cut (`nil` on a page without them and in older manifests).
     public var eraseEdgeInk: EraseEdgeInk?
+    /// Where the light marks left out of the book (``BookProcessingManifest/leftOutMarks``) stood on this page, in the
+    /// frame of ``layoutPlan`` (`nil` on a page without one and in older manifests).
+    public var leftOutMarkBoxes: [Rect2I]?
 
     public init(
         outputPageIndex: Int,
@@ -256,8 +259,10 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         textBlockScale: Size2D? = nil,
         blankEvidence: BlankEvidence? = nil,
         handMadeBoxInk: HandMadeBoxInk? = nil,
-        eraseEdgeInk: EraseEdgeInk? = nil
+        eraseEdgeInk: EraseEdgeInk? = nil,
+        leftOutMarkBoxes: [Rect2I]? = nil
     ) {
+        self.leftOutMarkBoxes = leftOutMarkBoxes
         self.blankEvidence = blankEvidence
         self.handMadeBoxInk = handMadeBoxInk
         self.eraseEdgeInk = eraseEdgeInk
@@ -426,6 +431,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     public var coverHandling: String?
     /// Whether the run left out blank pages at the ends (`nil` for manifests written before it was recorded).
     public var autoPruneBlankPages: Bool?
+    /// The light marks that recur at one place of the scans and were left out of the book (watermarks; `nil` when there
+    /// are none and for manifests written before they were looked for).
+    public var leftOutMarks: [LeftOutMark]?
 
     /// Scan number of the scan a page came from.
     public func scanNumber(of record: PageProcessingRecord) -> Int {
@@ -526,6 +534,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case scope
         case coverHandling
         case autoPruneBlankPages
+        case leftOutMarks
     }
 
     public init(from decoder: Decoder) throws {
@@ -564,6 +573,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
         self.coverHandling = try container.decodeIfPresent(String.self, forKey: .coverHandling)
         self.autoPruneBlankPages = try container.decodeIfPresent(Bool.self, forKey: .autoPruneBlankPages)
+        self.leftOutMarks = try container.decodeIfPresent([LeftOutMark].self, forKey: .leftOutMarks)
     }
 }
 
@@ -1169,7 +1179,8 @@ public struct BookPipelineCoordinator: Sendable {
                         let layers = descreen ? descreener.analyze(native) : nil
                         return LoadedScan(
                             buffer: BilevelPageRenderer.render(native, layers: layers, to: target, dpi: processingDPI),
-                            descreen: layers.map { DescreenRecord(ditherFraction: $0.ditherFraction, nativeDPI: native.dpi) }
+                            descreen: layers.map { DescreenRecord(ditherFraction: $0.ditherFraction, nativeDPI: native.dpi) },
+                            isBilevel: true
                         )
                     }
                 }
@@ -1941,6 +1952,10 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
 
+        // 1b-ii. Light marks that recur at one place of the scans (a watermark at the foot) leave the book before anything
+        // else measures its pages.
+        let lightMarks = await leaveOutLightMarks(of: &scanResults, scanNumbers: scanNumbers, context: context, jobs: jobCount)
+
         // 1b-iii. A blank page that is kept (between pages, or at an end without pruning) is laid out blank: the
         // fibres, specks, streaks and leaf edges the detector found on it would otherwise be drawn, and make a text
         // block, a skew and an own canvas of their own (ruling R5). An edited content box keeps the page as content.
@@ -1996,6 +2011,9 @@ public struct BookPipelineCoordinator: Sendable {
                 for (n, rect) in rects.enumerated() {
                     let onPage = rect.clamped(to: bounds).flatMap { $0.isEmpty ? nil : $0 }
                     if let onPage, slice.cleaned.cropped(to: onPage).countBlackPixels() > 0 { continue }
+                    // A rectangle drawn round a light mark that is left out by itself finds nothing left to erase.
+                    if let onPage, lightMarks.places[.init(scan: page.sourceIndex, side: slice.side)]?
+                        .contains(where: { $0.intersection(onPage) != nil }) == true { continue }
                     resolver.note(
                         page: page.outputIndex, ignored: "erase",
                         reason: onPage == nil ? "rectangle \(n + 1) lies off the page" : "no ink in rectangle \(n + 1)"
@@ -2625,6 +2643,11 @@ public struct BookPipelineCoordinator: Sendable {
                     eraseEdgeInk: piecesCutByErasure[idx].map { boxes in
                         EraseEdgeInk(cutting: boxes, core: PrintSize.coreHeight(
                             of: runningHeaderModel, side: p1.bookSide, dpi: configuration.processingDPI))
+                    },
+                    leftOutMarkBoxes: lightMarks.places[.init(scan: p1.sourcePageIndex, side: p1.splitSide)]?.map { box in
+                        p1.textBlockScale.map {
+                            TextBlockScaleNormalizer.scaled(box, by: $0, within: Size2I(width: p1.cleanedBitmap.width, height: p1.cleanedBitmap.height))
+                        } ?? box
                     }
                 )
             )
@@ -2730,6 +2753,7 @@ public struct BookPipelineCoordinator: Sendable {
         manifest.coverHandling = configuration.coverHandling.rawValue
         manifest.autoPruneBlankPages = configuration.autoPruneBlankPages
         manifest.marginaliaModel = marginaliaModel
+        manifest.leftOutMarks = lightMarks.marks.isEmpty ? nil : lightMarks.marks
         manifest.versoSourceFrame = bookLayout.versoSourceFrame
         manifest.rectoSourceFrame = bookLayout.rectoSourceFrame
         manifest.placementSnapPixels = bookLayout.placementSnapPixels

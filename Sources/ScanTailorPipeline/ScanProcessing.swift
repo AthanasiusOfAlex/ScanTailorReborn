@@ -47,6 +47,8 @@ struct LoadedScan: Sendable {
     let buffer: GrayscaleBuffer
     /// Set when the scan was a dithered bilevel image and its dither was turned back into gray.
     let descreen: DescreenRecord?
+    /// Whether the scan is a 1-bit image: its greys come from the resampling, not from the scan.
+    var isBilevel = false
 }
 
 /// What pass 1 is asked to do with one scan.
@@ -142,11 +144,14 @@ struct SliceOutcome: Sendable, Codable {
     var blankEvidence: BlankEvidence? = nil
     /// The blank check's OCR threw, so the verdict came from the evidence alone (review B D3).
     var ocrFailed: Bool = false
+    /// How dark the ink near the head and the foot is in the scan (`nil` for a 1-bit scan, a cover drawn whole, and in
+    /// results cached before it was measured). Dropped once the book's light marks are known.
+    var edgeGrey: EdgeInkGrey? = nil
 
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
-        case drawnWhole, blankEvidence, ocrFailed
+        case drawnWhole, blankEvidence, ocrFailed, edgeGrey
     }
 
     init(
@@ -194,6 +199,7 @@ struct SliceOutcome: Sendable, Codable {
         drawnWhole = try c.decodeIfPresent(Bool.self, forKey: .drawnWhole) ?? false
         blankEvidence = try c.decodeIfPresent(BlankEvidence.self, forKey: .blankEvidence)
         ocrFailed = try c.decodeIfPresent(Bool.self, forKey: .ocrFailed) ?? false
+        edgeGrey = try c.decodeIfPresent(EdgeInkGrey.self, forKey: .edgeGrey)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -215,6 +221,7 @@ struct SliceOutcome: Sendable, Codable {
         try c.encode(drawnWhole, forKey: .drawnWhole)
         try c.encodeIfPresent(blankEvidence, forKey: .blankEvidence)
         if ocrFailed { try c.encode(ocrFailed, forKey: .ocrFailed) }
+        try c.encodeIfPresent(edgeGrey, forKey: .edgeGrey)
     }
 }
 
@@ -286,7 +293,7 @@ extension BookPipelineCoordinator {
             "rectify=\(c.enablePerspectiveRectification);flatCopy=1",
             String(reflecting: c.quadDetectorConfiguration),
             String(reflecting: c.rectifierConfiguration),
-            "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=1",
+            "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=1;edgeGrey=1",
             String(reflecting: c.deskMaskerConfiguration),
             "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence);depth=sustained",
             "pageSize=\(String(reflecting: effectivePageSize))",
@@ -441,6 +448,7 @@ extension BookPipelineCoordinator {
                 edits: job.edits(for: slice.side),
                 geometry: geometry,
                 drawWhole: job.drawsWhole(slice.side),
+                measuresGrey: !loaded.isBilevel,
                 context: context,
                 clock: &clock
             )
@@ -481,6 +489,7 @@ extension BookPipelineCoordinator {
         edits: HeavyPageEdits,
         geometry: SourcePageGeometryRecord,
         drawWhole: Bool = false,
+        measuresGrey: Bool = true,
         context: Pass1Context,
         clock: inout StageClock
     ) async throws(PipelineError) -> SliceOutcome {
@@ -513,6 +522,7 @@ extension BookPipelineCoordinator {
         let pageSize = Size2I(width: deskewedGray.width, height: deskewedGray.height)
 
         var finalCleaned = initialCleaned
+        var finalGray = deskewedGray
         var dewarpApplied = false
         var verticalSagPixels = 0.0
         var coveredSagPixels = 0.0
@@ -550,6 +560,7 @@ extension BookPipelineCoordinator {
                         context.cleaner.clean(dewarpedBinary, fallback: fallbackContext)
                     }
                     finalCleaned = dewarpedCleaned
+                    finalGray = dewarpedGray
                     borderFallbackResult = dewarpedFallback
                     dewarpApplied = true
                 }
@@ -576,11 +587,16 @@ extension BookPipelineCoordinator {
         )
         outcome.blankEvidence = measured.blankEvidence
         outcome.ocrFailed = measured.ocrFailed
+        if measuresGrey {
+            outcome.edgeGrey = clock.measure("pass1.edgeGrey") {
+                EdgeInkGrey.measure(finalCleaned, gray: finalGray, dpi: configuration.processingDPI)
+            }
+        }
         return outcome
     }
 
     /// What pass 1 measures on a cleaned page.
-    private struct PageMeasurement {
+    struct PageMeasurement {
         var detection: ContentBoxDetector.DetectionResult
         var inkDensity: Double
         var isBlank: Bool?
@@ -589,7 +605,7 @@ extension BookPipelineCoordinator {
     }
 
     /// The content box and the blank check of one cleaned page.
-    private func measureCleanedPage(
+    func measureCleanedPage(
         _ cleaned: BinaryBitmap, side: PageSide, geometry: SourcePageGeometryRecord, context: Pass1Context, clock: inout StageClock
     ) async -> PageMeasurement {
         // 1c. Automatic content box detection (edits from the adjustments file are applied later).
