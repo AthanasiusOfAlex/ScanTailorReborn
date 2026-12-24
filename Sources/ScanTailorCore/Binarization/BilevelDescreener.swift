@@ -57,6 +57,17 @@ public struct BilevelDescreener: Sendable {
         /// `largeMarkPixels` (0.6, 1.0): a full stop stands close, a guillemet or a letter one word space away.
         public var smallMarkGap: Double
         public var largeMarkGap: Double
+        /// Most other marks that may stand within `markFieldRadius` pixels of a mark: of those under
+        /// `firmMarkPixels` round one of that size, and of those under `largeMarkPixels` round one of that size
+        /// (3, 5; radius 14). Marks of type stand alone or by twos and threes; a scan enlarged without
+        /// interpolation has some of its dither's dots doubled into solid clumps, and those come as a field. A mark
+        /// beside one with too many neighbours is of the same field.
+        public var smallMarkNeighbours: Int
+        public var markNeighbours: Int
+        public var markFieldRadius: Int
+        /// How many times the marks just kept may serve as letters for the next ones (default 3): two reach the
+        /// last mark of every line measured ("L. 5"), and clumps in a row must not lead away from the type.
+        public var markRounds: Int
         /// How far text grows from its seeds through weaker structures (default 8).
         public var textGrowthSteps: Int
         /// Shade at which text stops being trusted, and the width of the transition below it (0.70, 0.10).
@@ -85,6 +96,10 @@ public struct BilevelDescreener: Sendable {
             markShadeLimit: Double = 0.50,
             smallMarkGap: Double = 0.6,
             largeMarkGap: Double = 1.0,
+            smallMarkNeighbours: Int = 3,
+            markNeighbours: Int = 5,
+            markFieldRadius: Int = 14,
+            markRounds: Int = 3,
             textGrowthSteps: Int = 8,
             darkShadeLimit: Double = 0.70,
             darkShadeTransition: Double = 0.10,
@@ -106,6 +121,10 @@ public struct BilevelDescreener: Sendable {
             self.markShadeLimit = markShadeLimit
             self.smallMarkGap = smallMarkGap
             self.largeMarkGap = largeMarkGap
+            self.smallMarkNeighbours = max(0, smallMarkNeighbours)
+            self.markNeighbours = max(0, markNeighbours)
+            self.markFieldRadius = max(1, markFieldRadius)
+            self.markRounds = max(1, markRounds)
             self.textGrowthSteps = max(0, textGrowthSteps)
             self.darkShadeLimit = darkShadeLimit
             self.darkShadeTransition = max(0.001, darkShadeTransition)
@@ -291,6 +310,10 @@ public struct BilevelDescreener: Sendable {
     /// it in its line, which a gutter shadow or a page edge does not have. And where the dither is lighter than
     /// `markShadeLimit`, its dots stay single, so that a solid structure there is not its own work.
     ///
+    /// That last point fails where the scan was enlarged without interpolation: some dots are doubled into solid
+    /// clumps, which the shade does not count. They come as a field, and a small structure with many of its like
+    /// around it is left to the dither.
+    ///
     /// Accepted structures count as letters and rules for the next round: in "L. 5" the figure is reached
     /// through the L.
     private func addingMarksOfType(
@@ -315,6 +338,7 @@ public struct BilevelDescreener: Sendable {
             return Double(sum) / Double(box.width * box.height)
         }
 
+        var dither = Set<Point2I>()
         var open = ConnectedComponentAnalyzer.extractComponents(from: candidates).filter { mark in
             let box = mark.boundingBox
             guard mark.pixelCount >= configuration.minimumMarkPixels,
@@ -326,10 +350,15 @@ public struct BilevelDescreener: Sendable {
                 ? configuration.smallMarkShadeLimit : configuration.markShadeLimit
             return shade(in: box) <= limit
         }
+        for (size, most) in [(configuration.firmMarkPixels, configuration.smallMarkNeighbours),
+                             (configuration.largeMarkPixels, configuration.markNeighbours)] {
+            let marks = open.filter { $0.pixelCount < size }
+            dither.formUnion(Self.field(of: marks, radius: configuration.markFieldRadius, most: most))
+        }
+        open.removeAll { dither.contains($0.seedPoint) }
         var result = copy text
         var marks: [Rect2I] = []
-        // Three rounds reach the last mark of every line measured; the bound only keeps the loop finite.
-        for _ in 0..<8 where !open.isEmpty {
+        for _ in 0..<configuration.markRounds where !open.isEmpty {
             let letters = LetterIndex(ConnectedComponentAnalyzer.extractComponents(from: result))
             var accepted = Set<Point2I>()
             open.removeAll { mark in
@@ -346,6 +375,33 @@ public struct BilevelDescreener: Sendable {
             result.formBitwiseOr(ConnectedComponentAnalyzer.filterComponents(in: candidates) { accepted.contains($0.seedPoint) })
         }
         for mark in marks { Self.joinWornStem(at: mark, in: &result, ink: ink) }
+        return result
+    }
+
+    /// The seed points of the marks that belong to a field: those with more than `most` others of `marks` within
+    /// `radius` pixels each way, and those that have such a mark within `radius` (the edge of the field).
+    private static func field(of marks: [ConnectedComponent], radius: Int, most: Int) -> Set<Point2I> {
+        let corners = marks.map { Point2I(x: $0.boundingBox.minX, y: $0.boundingBox.minY) }
+        let tiles = Dictionary(grouping: marks.indices) { Point2I(x: corners[$0].x / radius, y: corners[$0].y / radius) }
+        func near(_ mark: Int) -> [Int] {
+            let corner = corners[mark]
+            var result: [Int] = []
+            for ty in (corner.y / radius - 1)...(corner.y / radius + 1) {
+                for tx in (corner.x / radius - 1)...(corner.x / radius + 1) {
+                    result += (tiles[Point2I(x: tx, y: ty)] ?? []).filter {
+                        $0 != mark && abs(corners[$0].x - corner.x) <= radius && abs(corners[$0].y - corner.y) <= radius
+                    }
+                }
+            }
+            return result
+        }
+        var result = Set<Point2I>()
+        for mark in marks.indices {
+            let others = near(mark)
+            guard others.count > most else { continue }
+            result.insert(marks[mark].seedPoint)
+            for other in others { result.insert(marks[other].seedPoint) }
+        }
         return result
     }
 

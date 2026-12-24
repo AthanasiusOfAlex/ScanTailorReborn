@@ -293,7 +293,7 @@ extension BookPipelineCoordinator {
             "rectify=\(c.enablePerspectiveRectification);flatCopy=1",
             String(reflecting: c.quadDetectorConfiguration),
             String(reflecting: c.rectifierConfiguration),
-            "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=1;edgeGrey=1",
+            "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=marksOfType;edgeGrey=1",
             String(reflecting: c.deskMaskerConfiguration),
             "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence);depth=sustained",
             "pageSize=\(String(reflecting: effectivePageSize))",

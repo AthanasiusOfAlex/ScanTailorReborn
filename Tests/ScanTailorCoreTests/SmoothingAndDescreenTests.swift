@@ -400,14 +400,20 @@ struct SmoothingAndDescreenTests {
 
     /// `text` as a 200 DPI scan with the shaded left band of ``ditheredPage(bandWidth:)`` laid over it.
     static func dithered(_ text: BinaryBitmap, bandWidth: Int = 110) -> GrayscaleBuffer {
+        gray(from: diffused(text) { x in 0.5 * (1 - Double(x) / Double(bandWidth)) }, dpi: 200)
+    }
+
+    /// `text` with a shade laid over it by error diffusion, given per column; columns without shade stay as they
+    /// are. `noise` is the width of the random part a scanner adds to each pixel before it decides.
+    static func diffused(_ text: BinaryBitmap, noise: Double = 0, shade: (Int) -> Double) -> BinaryBitmap {
         let width = text.width
-        let height = text.height
         var ink = text
-        var error = [Double](repeating: 0, count: (width + 2) * (height + 1))
-        for y in 0..<height {
-            for x in 0..<bandWidth {
+        var random = Random(state: 0xD1B54A32D192ED03)
+        var error = [Double](repeating: 0, count: (width + 2) * (text.height + 1))
+        for y in 0..<text.height {
+            for x in 0..<width where shade(x) > 0 {
                 let index = y * (width + 2) + x + 1
-                let wanted = 0.5 * (1 - Double(x) / Double(bandWidth)) + error[index]
+                let wanted = shade(x) + (noise > 0 ? noise * (random.next() - 0.5) : 0) + error[index]
                 let isBlack = wanted >= 0.5
                 if isBlack { ink[x, y] = true }
                 let residue = wanted - (isBlack ? 1 : 0)
@@ -417,7 +423,7 @@ struct SmoothingAndDescreenTests {
                 error[index + (width + 2) + 1] += residue * 1 / 16
             }
         }
-        return gray(from: ink, dpi: 200)
+        return ink
     }
 
     @Test("A page without dither, and a page that is not bilevel, are left alone")
@@ -628,6 +634,97 @@ struct SmoothingAndDescreenTests {
             let missing = (top..<(top + 10)).filter { layers.text[$0 * 400 + 52] != 255 }
             #expect(missing.isEmpty, "the stem at row \(top) is broken at rows \(missing)")
         }
+    }
+
+    /// Ordered dither (4x4 matrix) of one shade over the whole of `text`.
+    static func ordered(_ text: BinaryBitmap, shade: Double) -> BinaryBitmap {
+        let matrix = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+        var ink = text
+        for y in 0..<ink.height {
+            for x in 0..<ink.width where shade > (Double(matrix[(y % 4) * 4 + x % 4]) + 0.5) / 16 { ink[x, y] = true }
+        }
+        return ink
+    }
+
+    /// Enlargement by `to`/`from` without interpolation: some rows and columns are doubled.
+    static func enlarged(_ bitmap: BinaryBitmap, from: Int, to: Int) -> BinaryBitmap {
+        var out = BinaryBitmap(width: bitmap.width * to / from, height: bitmap.height * to / from)
+        for y in 0..<out.height {
+            for x in 0..<out.width where bitmap[x * from / to, y * from / to] { out[x, y] = true }
+        }
+        return out
+    }
+
+    /// The pieces of the text mask that touch no letter of `type`, and their pixels.
+    static func strayPieces(in layers: BilevelDescreener.Layers, type: BinaryBitmap) -> (count: Int, pixels: Int) {
+        var kept = BinaryBitmap(width: layers.width, height: layers.height)
+        for i in layers.text.indices where layers.text[i] == 255 { kept[i % layers.width, i / layers.width] = true }
+        let near = BinaryMorphology.dilateBrick(type, width: 5, height: 5)
+        let stray = ConnectedComponentAnalyzer.extractComponents(from: kept).filter { piece in
+            let box = piece.boundingBox
+            return !(box.minY..<box.maxY).contains { y in (box.minX..<box.maxX).contains { near[$0, y] } }
+        }
+        return (stray.count, stray.reduce(0) { $0 + $1.pixelCount })
+    }
+
+    /// A dithered scan enlarged without interpolation, which doubles some of its dots into solid clumps.
+    enum EnlargedScan: String, CaseIterable, Sendable {
+        case orderedByFiveFourths, diffusedByFourThirds, diffusedByThreeHalves
+
+        var page: (scan: BinaryBitmap, type: BinaryBitmap) {
+            let text = SmoothingAndDescreenTests.blockText(width: 400, height: 400)
+            let (ink, from, to) = switch self {
+            case .orderedByFiveFourths: (SmoothingAndDescreenTests.ordered(text, shade: 0.3), 4, 5)
+            case .diffusedByFourThirds: (SmoothingAndDescreenTests.diffused(text) { _ in 0.4 }, 3, 4)
+            case .diffusedByThreeHalves: (SmoothingAndDescreenTests.diffused(text) { _ in 0.3 }, 2, 3)
+            }
+            return (
+                SmoothingAndDescreenTests.enlarged(ink, from: from, to: to),
+                SmoothingAndDescreenTests.enlarged(text, from: from, to: to)
+            )
+        }
+    }
+
+    @Test("In a scan enlarged without interpolation the doubled dots of the dither are not marks of type", arguments: EnlargedScan.allCases)
+    func doubledDotsAreDither(_ example: EnlargedScan) throws {
+        let page = example.page
+        let layers = try #require(BilevelDescreener().analyze(Self.gray(from: page.scan, dpi: 300)))
+        // What the seeds alone keep of such dither is not the business of this test.
+        var seedsOnly = BilevelDescreener.Configuration()
+        seedsOnly.minimumMarkPixels = .max
+        let before = try #require(BilevelDescreener(configuration: seedsOnly).analyze(Self.gray(from: page.scan, dpi: 300)))
+        let added = Self.strayPieces(in: layers, type: page.type).count - Self.strayPieces(in: before, type: page.type).count
+        #expect(added <= 20, "\(added) dots of dither kept as marks of type")
+    }
+
+    @Test("Clumps of dither in a row do not lead away from the type one after the other")
+    func clumpsDoNotChain() throws {
+        // Upright clumps of 12 pixels, tall enough to count as letters, every 6 columns left of a line of type.
+        var text = BinaryBitmap(width: 600, height: 300)
+        for top in [80, 140, 200] {
+            for x in stride(from: 400, to: 560, by: 12) { Self.fill(&text, x0: x, y0: top, x1: x + 6, y1: top + 10) }
+        }
+        var ink = Self.diffused(text) { _ in 0.3 }
+        for x in stride(from: 20, to: 396, by: 6) {
+            Self.fill(&ink, x0: x - 1, y0: 141, x1: x + 3, y1: 149, black: false)
+            Self.fill(&ink, x0: x, y0: 142, x1: x + 2, y1: 148)
+        }
+        let layers = try #require(BilevelDescreener().analyze(Self.gray(from: ink, dpi: 200)))
+        let kept = (0..<400).filter { x in (142..<148).contains { y in layers.text[y * 600 + x] == 255 } }
+        let first = kept.min() ?? 400
+        #expect(400 - first <= 24, "clumps kept up to \(400 - first) pixels from the type")
+    }
+
+    /// Noise makes clumps as large as marks and as sparse, in dither of the same shade: nothing tells the ones
+    /// beside a letter from its dots. They are kept, as print would be; this holds their number down.
+    @Test("In noisy dither few clumps pass for marks of type")
+    func noisyDitherKeepsFewClumps() throws {
+        let text = Self.blockText(width: 400, height: 400)
+        let scan = Self.diffused(text, noise: 0.6) { _ in 0.4 }
+        let layers = try #require(BilevelDescreener().analyze(Self.gray(from: scan, dpi: 200)))
+        let stray = Self.strayPieces(in: layers, type: text).pixels
+        let dither = scan.countBlackPixels() - text.countBlackPixels()
+        #expect(stray * 50 <= dither, "\(stray) of \(dither) pixels of dither kept as text")
     }
 
     // MARK: - Thresholding at double resolution
