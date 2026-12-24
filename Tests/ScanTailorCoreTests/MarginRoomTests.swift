@@ -118,6 +118,63 @@ struct MarginRoomTests {
         #expect(Self.plan([Self.mark(out: 270, y: 2600, width: 34, height: 56, left: true), small]).marginalFitShiftPixels == nil)
     }
 
+    /// The page of ``page(_:bodyPieces:)`` with its body in lines 40 px tall, 100 px apart (the first at y = 600).
+    static func linedPlan(_ mark: Cluster) -> MarginHarmonizer.PageLayoutPlan {
+        let lines = (0..<48).map {
+            Cluster(exactBounds: Rect2I(x: 600, y: 600 + 100 * $0, width: 3000, height: 40), foregroundPixels: 50_000,
+                    largestComponentPixels: 900, pieceCount: 100, pieceHeight: 40, pieceWidth: 24)
+        }
+        let pages = (0..<6).map { k -> MarginHarmonizer.PageInput in
+            let marks = k == 2 ? [mark] : []
+            return MarginHarmonizer.PageInput(
+                pageIndex: k, side: .single, pageSize: Size2I(width: 4200, height: 6000), dpi: 600,
+                detection: Detection(
+                    contentBox: marks.reduce(block) { $0.union($1.exactBounds) }, mainBodyBox: block, retainedClusters: lines + marks,
+                    rejectedClusters: [], textBlockBox: block, marginaliaBoxes: marks.map(\.exactBounds), confidence: 0.95))
+        }
+        return MarginHarmonizer(configuration: .init()).harmonizeBook(pages: pages).pagePlans[2]
+    }
+
+    @Test("A lone figure of the body's size, level with a line, claims room; between two lines it does not")
+    func lonelyFigureLevelWithALine() {
+        let level = Self.mark(y: 2000, width: 26, height: 42)
+        #expect(Self.linedPlan(level).marginalFitShiftPixels == -90)
+        #expect(Self.linedPlan(level).marksWithoutRoom == nil)
+        let between = Self.mark(y: 2050, width: 26, height: 42)
+        #expect(Self.linedPlan(between).marginalFitShiftPixels == nil)
+        #expect(Self.linedPlan(between).marksWithoutRoom == [between.exactBounds])
+        let eleven = Self.mark(y: 2000, width: 42, height: 42, pieces: 2)
+        #expect(Self.linedPlan(eleven).marginalFitShiftPixels == -90)
+    }
+
+    @Test("Junk of a figure's height, level with a line, claims no room: a scratch of little ink, a blot, a square chip, a piece lower than the type", arguments: [
+        mark(width: 26, height: 42, fill: 0.2), mark(width: 32, height: 40, fill: 0.9), mark(width: 41, height: 42),
+        mark(width: 26, height: 34),
+    ])
+    func junkLevelWithALine(junk: Cluster) {
+        let plan = Self.linedPlan(junk)
+        #expect(plan.marginalFitShiftPixels == nil && plan.marksWithoutRoom == [junk.exactBounds])
+    }
+
+    @Test("Small print alone 0.6 in out in the margin: which moves the text, and that every other is listed")
+    func smallPrintAlone() {
+        // name, width, height, pieces, piece height, fill, moves the text (type 40 px tall; review B of session 9)
+        let cases: [(String, Int, Int, Int, Int, Double, Bool)] = [
+            ("dagger", 26, 58, 1, 58, 0.35, true), ("section sign", 32, 62, 1, 62, 0.4, true), ("brace", 30, 180, 1, 180, 0.2, true),
+            ("small 12", 54, 42, 2, 42, 0.4, true), ("small 11", 42, 42, 2, 42, 0.4, true), ("small figure 5", 26, 42, 1, 42, 0.45, true),
+            // Not told from chips of the paper's edge of the same size, shape and ink (hofstadter.1970, vasquez.1631).
+            ("asterisk", 30, 28, 1, 28, 0.45, false), ("note letter a", 24, 26, 1, 26, 0.45, false),
+            ("Greek alpha", 40, 38, 1, 38, 0.4, false), ("Hebrew aleph", 46, 44, 1, 44, 0.4, false),
+            ("note word at half size", 90, 26, 4, 20, 0.35, false), ("short rule", 200, 6, 1, 6, 1.0, false),
+            ("lone 1", 12, 54, 1, 54, 0.9, false), ("light italic word", 120, 60, 3, 50, 0.11, false),
+        ]
+        for (name, width, height, pieces, pieceHeight, fill, moves) in cases {
+            let mark = Self.mark(width: width, height: height, pieces: pieces, pieceHeight: pieceHeight, fill: fill)
+            #expect((Self.plan([mark]).marginalFitShiftPixels != nil) == moves, "\(name)")
+            #expect(moves || Self.finding([mark])?.lossKinds == ["marks"], "\(name) is listed")
+        }
+    }
+
     @Test("A mark inside the book's zone claims room")
     func markInsideTheZone() {
         // On a page of a fixed size the margins do not follow the zone, so the mark has to move the text.

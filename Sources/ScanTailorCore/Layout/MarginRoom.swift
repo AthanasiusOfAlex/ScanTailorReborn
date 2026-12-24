@@ -30,16 +30,20 @@ extension MarginHarmonizer {
     /// 3. it is glyph-like, its ink fills at least 12 % of its box, and it is a word (two pieces or more, at least 1.2
     ///    times as wide as tall, its pieces at least 0.55 of the type height) or its pieces are at least 1.15 times the
     ///    type height (a figure standing alone);
+    ///    So does a figure of the body's size: one row of up to three pieces, at least 0.9 of the type height and
+    ///    narrower than tall (at most 0.9), that fill at least 30 % of the box, level with a line of the body;
     /// 4. it is glyph-like and its left or right end lies within 0.05 in of that of a cluster on its side that claims
     ///    room by 1 to 3 (a small figure in a column of numbers).
     ///
-    /// A small mark of real print that stands alone outside any zone (an asterisk, a dagger) fails all four.
+    /// A smaller mark of real print that stands alone outside any zone (an asterisk, a one-letter note, a lone 1) fails
+    /// all four: chips of the paper's edge have the same size, shape and ink (hofstadter.1970 p. 11, vasquez.1631 p. 7).
     static func marksWithoutRoom(
         on page: ContentBoxDetector.DetectionResult, typeHeight: Double?, zones: ContentBoxDetector.MarginaliaModel?, scale: Double
     ) -> [Rect2I] {
         guard let typeHeight, let block = page.textBlockBox, !page.marginaliaBoxes.isEmpty else { return [] }
         let inch = 600.0 * scale
         let marginal = Set(page.marginaliaBoxes)
+        let lines = page.retainedClusters.filter { ($0.pieceCount ?? 0) >= 5 && !marginal.contains($0.exactBounds) }.map(\.exactBounds)
         var claiming: [(left: Bool, box: Rect2I)] = []
         var others: [(left: Bool, cluster: ContentBoxDetector.Cluster)] = []
         for cluster in page.retainedClusters where marginal.contains(cluster.exactBounds) {
@@ -50,7 +54,8 @@ extension MarginHarmonizer {
             let large = cluster.ruleChain == true || ContentBoxDetector.isRunDownTheMargin(cluster, scale: scale)
                 || Double(max(box.width, box.height)) > 0.4 * inch
                 || (cluster.pieceHeight.map { Double($0) > 0.2 * inch } ?? true)
-            if large || (zone.map { far <= $0.toInches } ?? false) || looksLikeType(cluster, typeHeight: typeHeight, scale: scale) {
+            if large || (zone.map { far <= $0.toInches } ?? false) || looksLikeType(cluster, typeHeight: typeHeight, scale: scale)
+                || looksLikeFigure(cluster, typeHeight: typeHeight, levelWith: lines, scale: scale) {
                 claiming.append((left, box))
             } else {
                 others.append((left, cluster))
@@ -80,6 +85,21 @@ extension MarginHarmonizer {
         let isWord = (cluster.pieceCount ?? 0) >= 2
             && Double(cluster.exactBounds.width) >= 1.2 * Double(cluster.exactBounds.height) && pieceHeight >= 0.55 * typeHeight
         return isWord || pieceHeight >= 1.15 * typeHeight
+    }
+
+    /// Condition 3 of ``marksWithoutRoom(on:typeHeight:zones:scale:)`` for figures of the body's size: the middle of the
+    /// mark lies in the rows of a cluster of the body (`lines`). On the test corpus, with the zones switched off, five
+    /// marks pass that nothing else takes for type, all printed numbers, and no junk.
+    private static func looksLikeFigure(
+        _ cluster: ContentBoxDetector.Cluster, typeHeight: Double, levelWith lines: [Rect2I], scale: Double
+    ) -> Bool {
+        guard let pieces = cluster.pieceCount, (1...3).contains(pieces),
+              let pieceHeight = cluster.pieceHeight.map(Double.init), let pieceWidth = cluster.pieceWidth.map(Double.init),
+              ContentBoxDetector.isGlyphLike(cluster, scale: scale) else { return false }
+        let box = cluster.exactBounds, middle = (box.minY + box.maxY) / 2
+        return pieceHeight >= 0.9 * typeHeight && pieceWidth <= 0.9 * pieceHeight && Double(box.height) <= 1.3 * pieceHeight
+            && Double(cluster.foregroundPixels) >= 0.3 * Double(box.area)
+            && lines.contains { $0.minY <= middle && middle < $0.maxY }
     }
 }
 
