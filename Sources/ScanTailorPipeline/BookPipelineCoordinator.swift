@@ -248,9 +248,11 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// Tints found and left white, in the same frame: every one with `--tint off`, one that holds print with
     /// `--tint solid` (`nil` on a page without them and in older manifests).
     public var undrawnTintBoxes: [Rect2I]?
-    /// Flat grey areas left white with every setting, in the same frame: they may be paper or a shadow, or dots would
-    /// bury the print on them (`nil` on a page without them and in older manifests).
+    /// Grey areas left white with every setting, in the same frame: they may be paper or a shadow, hold several greys, or
+    /// dots would bury the print on them (`nil` on a page without them and in older manifests).
     public var doubtfulTintBoxes: [Rect2I]?
+    /// `true` on a cover drawn as a picture in dots (`--tint halftone`); `nil` on other pages and in older manifests.
+    public var isPicture: Bool?
 
     public init(
         outputPageIndex: Int,
@@ -1999,6 +2001,9 @@ public struct BookPipelineCoordinator: Sendable {
                             reason += "; that ink was taken for the edges of the leaves under the page: look at the scan "
                                 + "(if it holds print, contentBox draws it; keep alone can leave the page blank)"
                         }
+                        if slice.doubtfulTints?.isEmpty == false || slice.undrawnTints?.isEmpty == false {
+                            reason += "; a grey area on it that may be a printed tint is left out with it: look at the scan"
+                        }
                     }
                     prunedPages.append(
                         PrunedPageRecord(
@@ -2868,6 +2873,7 @@ public struct BookPipelineCoordinator: Sendable {
             records[records.count - 1].tints = p1.tint?.regions
             records[records.count - 1].undrawnTintBoxes = inPlanFrame(p1.undrawnTints, of: p1)
             records[records.count - 1].doubtfulTintBoxes = inPlanFrame(p1.doubtfulTints, of: p1)
+            records[records.count - 1].isPicture = p1.picture == nil ? nil : true
             if let renderedBitmap { outputBitmaps.append(renderedBitmap) }
             cleanedBitmaps.append(p1.cleanedBitmap)
         }

@@ -192,6 +192,7 @@ extension ScanTailorCLI {
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
         if let marks = formatLeftOutMarks(manifest) { lines.append(marks) }
         if let kept = formatKeptLightMarks(manifest) { lines.append(kept) }
+        if let tints = formatDrawnTints(manifest) { lines.append(tints) }
         if let tints = formatUndrawnTints(manifest) { lines.append(tints) }
         return lines.joined(separator: "\n")
     }

@@ -1029,6 +1029,7 @@ public struct ScanTailorCLI {
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
         if let marks = formatLeftOutMarks(manifest) { lines.append(marks) }
         if let kept = formatKeptLightMarks(manifest) { lines.append(kept) }
+        if let tints = formatDrawnTints(manifest) { lines.append(tints) }
         if let tints = formatUndrawnTints(manifest) { lines.append(tints) }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
@@ -1265,10 +1266,8 @@ public struct ScanTailorCLI {
             if finer > 0 { line += " | \(finer) page(s) with their own binarizeDPI" }
             lines.append(line)
         }
-        if let tint = manifest.tint, tint != TintRendering.off.rawValue {
-            let tinted = manifest.pages.filter { $0.tints?.isEmpty == false }
-            lines.append("Printed tints (\(tint)): \(tinted.reduce(0) { $0 + ($1.tints?.count ?? 0) }) on \(tinted.count) page(s)")
-        }
+        if let tints = formatDrawnTints(manifest) { lines.append(tints) }
+        if let tints = formatUndrawnTints(manifest) { lines.append(tints) }
         let fallbackRecords = manifest.pages.compactMap(\.borderFallback)
         if !fallbackRecords.isEmpty {
             let excised = fallbackRecords.filter(\.didExcise).count

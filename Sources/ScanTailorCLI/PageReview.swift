@@ -542,19 +542,34 @@ extension ScanTailorCLI {
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
-    /// A line on the printed tints that the setting leaves white, and one on the flat grey areas that no setting draws
+    /// "on 2 pages: [1, 16]", the pages of which `holds` is true (`nil` when there are none).
+    private static func on(_ manifest: BookProcessingManifest, _ holds: (PageProcessingRecord) -> Bool) -> String? {
+        let pages = manifest.pages.filter(holds).map { String($0.outputPageIndex + 1) }
+        return pages.isEmpty ? nil : "on \(pages.count) page\(pages.count == 1 ? "" : "s"): [\(pages.joined(separator: ", "))]"
+    }
+
+    /// A line on the printed tints that were drawn, and one on the covers drawn as pictures (`nil` when there are none):
+    /// the reader learns that a rule changed the page, and how to do without it.
+    public static func formatDrawnTints(_ manifest: BookProcessingManifest) -> String? {
+        var lines: [String] = []
+        if let tint = manifest.tint, let pages = on(manifest, { $0.tints?.isEmpty == false }) {
+            lines.append("Printed tints drawn \(tint == TintRendering.solid.rawValue ? "black" : "in dots") \(pages). --tint off leaves them white.")
+        }
+        if let pages = on(manifest, { $0.isPicture == true }) {
+            lines.append("Covers drawn as pictures in dots \(pages). --tint off thresholds them.")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    /// A line on the printed tints that the setting leaves white, and one on the grey areas that no setting draws
     /// (`nil` when there are none).
     public static func formatUndrawnTints(_ manifest: BookProcessingManifest) -> String? {
-        func on(_ boxes: (PageProcessingRecord) -> [Rect2I]?) -> String? {
-            let pages = manifest.pages.filter { boxes($0)?.isEmpty == false }.map { String($0.outputPageIndex + 1) }
-            return pages.isEmpty ? nil : "on \(pages.count) page\(pages.count == 1 ? "" : "s"): [\(pages.joined(separator: ", "))]"
-        }
         var lines: [String] = []
-        if let tint = manifest.tint, let pages = on(\.undrawnTintBoxes) {
+        if let tint = manifest.tint, let pages = on(manifest, { $0.undrawnTintBoxes?.isEmpty == false }) {
             lines.append("Printed tints left white (--tint \(tint)\(tint == TintRendering.solid.rawValue ? ", print lies on them" : "")) \(pages). To draw them, give --tint halftone.")
         }
-        if let pages = on(\.doubtfulTintBoxes) {
-            lines.append("Printed tints left white (they may be paper or a shadow, or too dark for the print on them) \(pages). The print on them is kept. Compare these pages with the scans.")
+        if let pages = on(manifest, { $0.doubtfulTintBoxes?.isEmpty == false }) {
+            lines.append("Grey areas left white (a tint of several greys, a picture, paper or a shadow, or too dark for the print on them) \(pages). The print on them is kept. Compare these pages with the scans.")
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }

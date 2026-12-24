@@ -157,7 +157,7 @@ struct TintReviewTests {
             #expect(T.samePages(off, half), "\(name)")
             let record = half.manifest.pages[0]
             #expect(record.tints == nil && record.undrawnTintBoxes == nil && record.doubtfulTintBoxes?.count == 1, "\(name)")
-            let line = "Printed tints left white (they may be paper or a shadow, or too dark for the print on them) on 1 page: [1]. The print on them is kept. Compare these pages with the scans."
+            let line = "Grey areas left white (a tint of several greys, a picture, paper or a shadow, or too dark for the print on them) on 1 page: [1]. The print on them is kept. Compare these pages with the scans."
             #expect(ScanTailorCLI.formatUndrawnTints(half.manifest) == line, "\(name)")
             #expect(ScanTailorCLI.formatUndrawnTints(off.manifest) == line, "\(name)")
             let stored = try JSONDecoder().decode(BookProcessingManifest.self, from: JSONEncoder().encode(half.manifest))
