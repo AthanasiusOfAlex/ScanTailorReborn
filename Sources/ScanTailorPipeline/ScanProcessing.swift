@@ -927,7 +927,7 @@ extension BookPipelineCoordinator {
             isBlank: false
         )
         outcome.drawnWhole = true
-        if asPicture { outcome.picture = TintScreen.picture(of: gray, outputDPI: configuration.outputDPI) }
+        if asPicture { outcome.picture = TintScreen.picture(of: gray, ink: cleaned, outputDPI: configuration.outputDPI) }
         return outcome
     }
 }

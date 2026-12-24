@@ -370,7 +370,7 @@ struct TintTests {
         var cover = Self.page(width: 1200, height: 1600, paper: 90)
         Self.fill(&cover, Rect2I(x: 200, y: 200, width: 600, height: 100), 240)
         Self.fill(&cover, Rect2I(x: 300, y: 230, width: 40, height: 40), 10)
-        let picture = TintScreen.picture(of: cover, outputDPI: 300)
+        let picture = TintScreen.picture(of: cover, ink: Self.threshold(cover), outputDPI: 300)
         #expect(picture.width == 1200 && picture.height == 1600)
         #expect(picture.cropped(to: Rect2I(x: 400, y: 200, width: 400, height: 100)).countBlackPixels() == 0)
         #expect(Self.share(picture, Rect2I(x: 300, y: 230, width: 40, height: 40)) == 1)
@@ -386,7 +386,8 @@ struct TintTests {
 
     @Test("A cover without anything light stays dark")
     func keepsABlackCoverBlack() {
-        let picture = TintScreen.picture(of: Self.page(width: 600, height: 600, paper: 30), outputDPI: 300)
+        let cover = Self.page(width: 600, height: 600, paper: 30)
+        let picture = TintScreen.picture(of: cover, ink: Self.threshold(cover), outputDPI: 300)
         #expect(picture.countBlackPixels() > 600 * 600 * 8 / 10)
     }
 

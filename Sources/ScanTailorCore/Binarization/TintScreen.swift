@@ -32,12 +32,17 @@ public enum TintScreen {
 
     // MARK: - A whole picture
 
-    /// A grey page drawn as dots: every output pixel is black when its grey is darker than its place in the cell. Black
-    /// type stays solid and the lightest ground stays paper, so that only what lies between turns into dots.
+    /// A grey page drawn as dots: every output pixel is black when its grey is darker than its place in the cell. The
+    /// lightest ground stays paper, so that only what lies between turns into dots.
+    ///
+    /// Type stays type. A stroke of `ink`, the page's thresholded bitmap, that is clearly darker than a lighter ground is
+    /// solid, and a nearly white stroke on a darker ground is white, each up to its edge: the grey of the blurred edge
+    /// becomes the ground's, not a fringe of dots. See ``strokes(levels:ink:width:height:dpi:)``.
     ///
     /// The bitmap has the size of `gray`. For an output of half its resolution it is made of blocks of 2×2 pixels, which
     /// ``halvingBlocks(of:)`` reads back exactly wherever the page was placed on its canvas.
-    public static func picture(of gray: borrowing GrayscaleBuffer, outputDPI: Int) -> BinaryBitmap {
+    public static func picture(of gray: borrowing GrayscaleBuffer, ink: borrowing BinaryBitmap, outputDPI: Int) -> BinaryBitmap {
+        precondition(ink.width == gray.width && ink.height == gray.height, "the bitmap must be the page's own")
         let block = max(1, gray.dpi / max(1, outputDPI))
         let width = (gray.width + block - 1) / block, height = (gray.height + block - 1) / block
         var levels = [UInt8](repeating: 255, count: width * height)
@@ -56,6 +61,13 @@ public enum TintScreen {
         // White is the lightest hundredth of the page, but never darker than a mid grey: a black cover stays black.
         var white = 255, seen = 0
         while white > 110, seen + histogram[white] < width * height / 100 { seen += histogram[white]; white -= 1 }
+        for i in levels.indices { levels[i] = UInt8(min(255, Int(levels[i]) * 255 / white)) }
+
+        // The ink as an output without dots would show it.
+        var reduced = BinaryBitmap(width: width, height: height, initialBlack: false)
+        reduced.blit(from: block == 2 ? BinaryDownsampler.downsample2xPreservingWeight(ink) : copy ink, at: Point2I(x: 0, y: 0))
+        let (solid, open) = strokes(levels: &levels, ink: reduced, width: width, height: height, dpi: outputDPI)
+
         let paper = 0.90, black = 0.12
         let cell = cell(dpi: outputDPI)
         let ranks = ranks(cell: cell)
@@ -64,11 +76,142 @@ public enum TintScreen {
             let by = y / block
             for x in 0..<gray.width {
                 let bx = x / block
-                let light = (Double(levels[by * width + bx]) / Double(white) - black) / (paper - black)
+                if solid[bx, by] { picture[x, y] = true; continue }
+                if open[bx, by] { continue }
+                let light = (Double(levels[by * width + bx]) / 255 - black) / (paper - black)
                 if (Double(ranks[by % cell * cell + bx % cell]) + 0.5) / Double(cell * cell) < 1 - light { picture[x, y] = true }
             }
         }
         return picture
+    }
+
+    /// The strokes of print on a cover: `solid` are black, `open` white. In `levels` (255 is white) the blurred edge
+    /// beside them takes the level of the ground.
+    ///
+    /// The ground of a pixel is the page without what is darker (or lighter) and narrower than 0.15 in, by a closing (an
+    /// opening). A pixel darker than that ground is print only where the ground is what fills the half inch round it (its
+    /// median lies nearer to the ground than to the pixel); otherwise it is the dark ground between white letters.
+    /// - `solid`: black in `ink`, and darker than the ground by a quarter of the white level, or by an eighth in a
+    ///   hairline (narrower than 0.03 in), or within 0.007 in of such a pixel (its blurred edge). The blots that the
+    ///   threshold makes of a dark ground are not: they are as dark as their surroundings, or wider than 0.15 in.
+    /// - `open`: nearer to the lightest level within 0.02 in than to the ground, where that level is at least 0.75 of white
+    ///   and a quarter lighter than the ground. Fainter letters stay grey, as they are, but on a black ground (a median of
+    ///   0.14 of white or less, most of which the dots draw black) they would break up and lose their stops: there what is
+    ///   white in `ink`, narrower than 0.083 in and a tenth lighter than the ground is white where it stands in a row of
+    ///   type. Creases and scuffs of a black cover do not stand in rows; they stay as dark as they are.
+    private static func strokes(
+        levels: inout [UInt8], ink: borrowing BinaryBitmap, width: Int, height: Int, dpi: Int
+    ) -> (solid: BinaryBitmap, open: BinaryBitmap) {
+        func odd(_ inches: Double) -> Int { max(3, 2 * Int((inches * Double(dpi) / 2).rounded(.down)) + 1) }
+        let wide = odd(0.15)
+        let above = GreyMorphology.close(levels, width: width, height: height, side: wide)
+        let narrow = GreyMorphology.close(levels, width: width, height: height, side: odd(0.03))
+        let below = GreyMorphology.open(levels, width: width, height: height, side: wide)
+        let lightest = GreyMorphology.dilate(levels, width: width, height: height, side: odd(0.04))
+        let faintGround = GreyMorphology.open(levels, width: width, height: height, side: odd(0.083))
+        let tile = max(1, dpi / 75)
+        let median = medians(of: levels, width: width, height: height, tile: tile, reach: 19)
+        let across = (width + tile - 1) / tile
+
+        var core = BinaryBitmap(width: width, height: height, initialBlack: false), open = core, onLight = core, onDark = core, faint = core
+        for y in 0..<height {
+            for x in 0..<width {
+                let i = y * width + x
+                let v = Int(levels[i]), a = Int(above[i]), b = Int(below[i]), m = Int(median[y / tile * across + x / tile])
+                if 2 * m >= a + v {
+                    onLight[x, y] = true
+                    if a - v >= 64 || Int(narrow[i]) - v >= 31, ink[x, y] { core[x, y] = true }
+                }
+                if 2 * m <= b + v {
+                    onDark[x, y] = true
+                    if lightest[i] >= 191, v - b >= 64, 2 * v >= Int(lightest[i]) + b { open[x, y] = true }
+                }
+                let g = Int(faintGround[i])
+                if m <= 36, !ink[x, y], Int(lightest[i]) - g >= 26, v - g >= 13, 2 * v >= Int(lightest[i]) + g { faint[x, y] = true }
+            }
+        }
+        faint = rowsOfType(in: faint, dpi: dpi)
+        open.formBitwiseOr(faint)
+        onDark.formBitwiseOr(faint)
+        let rim = odd(0.017)
+        let solid = BinaryMorphology.dilateBrick(core, width: rim, height: rim).bitwiseAnd(ink)
+        let besideSolid = BinaryMorphology.dilateBrick(solid, width: rim, height: rim).bitwiseAnd(onLight).subtracting(solid)
+        let besideOpen = BinaryMorphology.dilateBrick(open, width: rim, height: rim).bitwiseAnd(onDark).subtracting(open)
+        for y in 0..<height {
+            for x in 0..<width {
+                if besideSolid[x, y] { levels[y * width + x] = above[y * width + x] }
+                if besideOpen[x, y] { levels[y * width + x] = below[y * width + x] }
+            }
+        }
+        return (solid, open)
+    }
+
+    /// The pieces of `marks` that stand in a row of type: five or more letters 0.04 to 0.25 in tall, at most 0.1 in apart
+    /// and of about one height, and what is smaller and lies beside one of them (a stop, the dot of an i).
+    private static func rowsOfType(in marks: borrowing BinaryBitmap, dpi: Int) -> BinaryBitmap {
+        let inch = Double(dpi)
+        func px(_ inches: Double) -> Int { Int((inches * inch).rounded()) }
+        let pieces = ConnectedComponentAnalyzer.extractComponentsWithMasks(from: marks).sorted { $0.component.boundingBox.minX < $1.component.boundingBox.minX }
+        let boxes = pieces.map(\.component.boundingBox)
+        let letters = boxes.indices.filter { i in
+            (px(0.04)...px(0.25)).contains(boxes[i].height) && boxes[i].width <= px(0.4)
+                && Double(pieces[i].component.pixelCount) >= 0.00033 * inch * inch
+        }
+        var parent = Array(boxes.indices)
+        func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
+        for (k, i) in letters.enumerated() {
+            for j in letters[(k + 1)...] {
+                if boxes[j].minX - boxes[i].maxX > px(0.1) { break }
+                let tall = max(boxes[i].height, boxes[j].height), short = min(boxes[i].height, boxes[j].height)
+                let overlap = min(boxes[i].maxY, boxes[j].maxY) - max(boxes[i].minY, boxes[j].minY)
+                if 5 * overlap >= 3 * tall, tall <= 2 * short { parent[root(j)] = root(i) }
+            }
+        }
+        var count: [Int: Int] = [:]
+        for i in letters { count[root(i), default: 0] += 1 }
+        let inRows = letters.filter { count[root($0), default: 0] >= 5 }
+        var isKept = [Bool](repeating: false, count: boxes.count)
+        for i in inRows { isKept[i] = true }
+        let gap = px(0.05)
+        for i in inRows {
+            let b = boxes[i], h = b.height
+            // The first piece that can reach the letter: none that is kept is wider than the letter is tall.
+            var low = 0, high = boxes.count
+            while low < high { let mid = (low + high) / 2; if boxes[mid].minX < b.minX - gap - h { low = mid + 1 } else { high = mid } }
+            while low < boxes.count, boxes[low].minX <= b.maxX + gap {
+                let c = boxes[low]
+                if c.maxX >= b.minX - gap, c.minY >= b.minY - h / 2, c.maxY <= b.maxY + h / 2, c.width <= h, c.height <= h { isKept[low] = true }
+                low += 1
+            }
+        }
+        var kept = BinaryBitmap(width: marks.width, height: marks.height, initialBlack: false)
+        for i in boxes.indices where isKept[i] { kept.blit(from: pieces[i].mask, at: Point2I(x: boxes[i].minX, y: boxes[i].minY), blendMode: .or) }
+        return kept
+    }
+
+    /// The median level of the tiles of `tile` × `tile` pixels within `reach` tiles of each tile.
+    private static func medians(of levels: [UInt8], width: Int, height: Int, tile: Int, reach: Int) -> [UInt8] {
+        let across = (width + tile - 1) / tile, down = (height + tile - 1) / tile
+        // One pixel for a tile, from its middle.
+        var small = [UInt8](repeating: 0, count: across * down)
+        for ty in 0..<down { for tx in 0..<across {
+            small[ty * across + tx] = levels[min(height - 1, ty * tile + tile / 2) * width + min(width - 1, tx * tile + tile / 2)]
+        } }
+        var out = small
+        for ty in 0..<down {
+            var bins = [Int](repeating: 0, count: 256), count = 0
+            let rows = max(0, ty - reach)...min(down - 1, ty + reach)
+            func change(_ tx: Int, by n: Int) { for y in rows { bins[Int(small[y * across + tx])] += n; count += n } }
+            for tx in 0...min(across - 1, reach) { change(tx, by: 1) }
+            for tx in 0..<across {
+                var sum = 0, level = 0
+                while level < 255 { sum += bins[level]; if 2 * sum >= count { break }; level += 1 }
+                out[ty * across + tx] = UInt8(level)
+                if tx + reach + 1 < across { change(tx + reach + 1, by: 1) }
+                if tx - reach >= 0 { change(tx - reach, by: -1) }
+            }
+        }
+        return out
     }
 
     /// Half the size of `picture`, by one pixel of every 2×2 block. Counting the pixels of a block instead would blur

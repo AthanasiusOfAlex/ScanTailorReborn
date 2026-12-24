@@ -229,7 +229,7 @@ struct TintReviewTests {
         T.fill(&cover, Rect2I(x: 200, y: 200, width: stroke, height: 300), 240)
         T.fill(&cover, Rect2I(x: 0, y: 700, width: 1200, height: 500), 240)
         T.fill(&cover, Rect2I(x: 200, y: 800, width: stroke, height: 300), 20)
-        let picture = TintScreen.picture(of: cover, outputDPI: 300)
+        let picture = TintScreen.picture(of: cover, ink: T.threshold(cover), outputDPI: 300)
         #expect(T.share(picture, Rect2I(x: 200, y: 200, width: stroke, height: 300)) == 0)
         #expect(T.share(picture, Rect2I(x: 200, y: 800, width: stroke, height: 300)) == 1)
     }
