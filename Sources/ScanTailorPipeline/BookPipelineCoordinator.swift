@@ -663,6 +663,8 @@ public struct BookPipelineCoordinator: Sendable {
         public var scope: BookScope? = nil
         /// Whether the small shapes that fill in on a soft scan are opened again (`--open-counters`).
         public var openCounters: CounterOpeningMode = .auto
+        /// Whether ``openCounters`` is the decision in the existing manifest, which is then recorded as it stands there.
+        public var takesOpenCountersFromManifest = false
         /// Whether light marks that recur at the foot of the scans stay in the book (`--keep-light-marks`).
         public var keepsLightMarks = false
         /// Maximum foreground ink density threshold (fraction in `[0, 1]`) to qualify as a blank page candidate (default: `0.020`, i.e. 2.0%).
@@ -2549,11 +2551,12 @@ public struct BookPipelineCoordinator: Sendable {
 
         // The small openings of the type that filled in on a soft scan. The layout above was measured with them filled.
         let openingStart = ContinuousClock.now
-        let openings = await openCounters(count: pass1Pages.count) { k in
+        let openings = await openCounters(count: pass1Pages.count, book: existingManifest) { k, isOfBook in
             let p = pass1Pages[k]
+            let model = isOfBook ? existingManifest?.runningHeaderModel ?? runningHeaderModel : runningHeaderModel
             return CounterOpeningPage(
                 bitmap: p.cleanedBitmap, fillings: p.fillings, contentBox: finalPlans[k].sourceContentBox,
-                coreHeight: PrintSize.coreHeight(of: runningHeaderModel, side: p.bookSide, dpi: configuration.processingDPI),
+                coreHeight: PrintSize.coreHeight(of: model, side: p.bookSide, dpi: configuration.processingDPI),
                 tint: p.tint?.mask)
         } replace: { k, bitmap in
             pass1Pages[k].cleanedBitmap = bitmap

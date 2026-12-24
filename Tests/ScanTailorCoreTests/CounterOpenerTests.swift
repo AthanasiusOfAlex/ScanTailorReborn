@@ -308,15 +308,20 @@ struct CounterOpenerTests {
         return scanned(page)
     }
 
-    static func run(_ pages: [GrayscaleBuffer], _ mode: CounterOpeningMode, cache: PipelineCacheOptions? = nil) async throws -> BookPipelineCoordinator.PipelineOutput {
+    static func run(
+        _ pages: [GrayscaleBuffer], _ mode: CounterOpeningMode, range: ClosedRange<Int>? = nil, book: BookProcessingManifest? = nil,
+        applies: Bool = false, cache: PipelineCacheOptions? = nil
+    ) async throws -> BookPipelineCoordinator.PipelineOutput {
         var configuration = BookPipelineCoordinator.Configuration(
             processingDPI: 600, outputDPI: 300, splitMode: .singlePage,
             enableDewarp: false, enableAutomaticFontScaleCalibration: false,
             enablePerspectiveRectification: false, enableDeskMasking: false, cache: cache
         )
         configuration.openCounters = mode
+        configuration.takesOpenCountersFromManifest = applies
+        configuration.pageRange = range
         return try await BookPipelineCoordinator(configuration: configuration)
-            .processGrayscalePages(pages, writer: DiscardingWriter(), accelerator: PortableComputeAccelerator())
+            .processGrayscalePages(pages, writer: DiscardingWriter(), accelerator: PortableComputeAccelerator(), existingManifest: book)
     }
 
     @Test("A soft book is opened by auto, laid out as without the opening, and the manifest says why")
@@ -341,6 +346,33 @@ struct CounterOpenerTests {
         #expect(line.contains("opened, because the scan is soft"))
         #expect(ScanTailorCLI.formatManifestSummary(auto.manifest).contains(line))
         #expect(ScanTailorCLI.formatOpeningLine(off.manifest)?.contains("as asked (--open-counters off") == true)
+    }
+
+    @Test("A page drawn again comes out as in the whole book when the book's manifest is given; without it the run says so")
+    func partOfABook() async throws {
+        // Two soft pages and a crisp one, which on its own would stay as it is.
+        let pages = [Self.textPage(opening: Self.soft), Self.textPage(opening: Self.soft), Self.textPage(opening: Self.paper)]
+        let whole = try await Self.run(pages, .auto)
+        #expect(whole.manifest.counterOpening?.isOpen == true && whole.manifest.counterOpening?.sawPartOfBook == nil)
+
+        let alone = try await Self.run([pages[2]], .auto, range: 1...1)
+        let report = try #require(alone.manifest.counterOpening)
+        #expect(!report.isOpen && report.sawPartOfBook == true && report.isFromManifest == nil, "\(report)")
+        let line = try #require(ScanTailorCLI.formatOpeningLine(alone.manifest))
+        #expect(line.contains("judged from the pages of this run alone") && line.contains("--apply-manifest"), "\(line)")
+
+        // --manifest (auto, with the stored manifest) and --apply-manifest (its decision).
+        for (mode, applies) in [(CounterOpeningMode.auto, false), (.on, true)] {
+            let again = try await Self.run([pages[2]], mode, range: 1...1, book: whole.manifest, applies: applies)
+            let taken = try #require(again.manifest.counterOpening)
+            #expect(taken.isOpen && taken.isFromManifest == true && taken.pagesMeasured == 3, "\(taken)")
+            #expect(taken.medianPerThousand == whole.manifest.counterOpening?.medianPerThousand)
+            #expect(again.cleanedBitmapsAtProcessingDPI == [whole.cleanedBitmapsAtProcessingDPI[2]])
+            #expect(ScanTailorCLI.formatOpeningLine(again.manifest)?.contains("as in the book whose manifest was given") == true)
+        }
+        // The command line has the last word, and a new run of the whole book is measured anew.
+        #expect(try await Self.run([pages[2]], .off, range: 1...1, book: whole.manifest).manifest.counterOpening?.isOpen == false)
+        #expect(try await Self.run(pages, .auto, book: whole.manifest).manifest.counterOpening?.isFromManifest == nil)
     }
 
     @Test("A crisp book is not switched, and its pages are the same to the pixel")

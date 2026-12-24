@@ -119,6 +119,10 @@ public struct ScanTailorCLI {
         public var smoothing: EdgeSmoothing = .both
         /// Whether small shapes that filled in on a soft scan are opened (`--open-counters`).
         public var openCounters: CounterOpeningMode = .auto
+        /// Whether `--open-counters` was given on the command line.
+        public var explicitOpenCounters = false
+        /// Whether ``openCounters`` is the decision of the book whose manifest was given to `--apply-manifest`.
+        public var takesOpenCountersFromManifest = false
         /// Resolution at which pages are smoothed and thresholded (`--binarize-dpi`): 600 or 1200.
         public var binarizeDPI: Int = 600
         /// Resolution of the bitmap given to the OCR engine (`--ocr-dpi`): 600 or 300.
@@ -226,6 +230,7 @@ public struct ScanTailorCLI {
         var binarizeMethod: AdaptiveBinarizer.Method = .wolfJolion
         var smoothing: EdgeSmoothing = .both
         var openCounters: CounterOpeningMode = .auto
+        var explicitOpenCounters = false
         var binarizeDPI = 600
         var ocrDPI = 600
         var outputDPI = 300
@@ -412,6 +417,7 @@ public struct ScanTailorCLI {
                     throw .invalidOptionValue(flag: arg, value: args[i + 1])
                 }
                 openCounters = mode
+                explicitOpenCounters = true
                 i += 2
             case "--binarize-dpi":
                 guard i + 1 < args.count else { throw .missingValue(flag: arg) }
@@ -630,6 +636,7 @@ public struct ScanTailorCLI {
         opts.binarizationMethod = binarizeMethod
         opts.smoothing = smoothing
         opts.openCounters = openCounters
+        opts.explicitOpenCounters = explicitOpenCounters
         opts.binarizeDPI = binarizeDPI
         opts.ocrDPI = ocrDPI
         opts.outputDPI = outputDPI
@@ -845,6 +852,7 @@ public struct ScanTailorCLI {
         pipeConfig.keepsLightMarks = options.keepsLightMarks
         pipeConfig.openCounters = options.openCounters
         pipeConfig.tint = options.tint
+        pipeConfig.takesOpenCountersFromManifest = options.takesOpenCountersFromManifest
 
         let coordinator = BookPipelineCoordinator(configuration: pipeConfig)
         print("Processing '\(inputURL.lastPathComponent)' (\(reader.pageCount) source page(s))...")
@@ -1071,6 +1079,11 @@ public struct ScanTailorCLI {
             if root["keepsLightMarks"] as? Bool == true { updated.keepsLightMarks = true }
             // A manifest from before tints were drawn has no such setting: its pages are those of `off`.
             if !options.explicitTint { updated.tint = (root["tint"] as? String).flatMap(TintRendering.init(rawValue:)) ?? .off }
+            // The book's decision, so that a few pages drawn again look like the rest of it.
+            if !options.explicitOpenCounters, let isOpen = (root["counterOpening"] as? [String: Any])?["isOpen"] as? Bool {
+                updated.openCounters = isOpen ? .on : .off
+                updated.takesOpenCountersFromManifest = true
+            }
             // The manifest's scope, cover mode and pruning reproduce its pages, unless the command line names them
             // (review B5); a scope on the command line sets both of the others it does not name.
             if !options.explicitScope {
@@ -1461,8 +1474,8 @@ public struct ScanTailorCLI {
                                    more per page. A single page: "binarizeDPI" in the adjustments file's "pages"
       --open-counters <mode>       Open the small shapes that fill in on a soft scan (the eyes of e and a, the insides
                                    of figures and ornaments): auto (default: in a book with 30 or more eyes filled in
-                                   per 1000 letters on the median page), on, off. With --page-range, auto measures
-                                   only those pages: give on or off to match the rest of the book
+                                   per 1000 letters on the median page), on, off. With --page-range, auto measures only
+                                   those pages: to match the rest of the book, give its manifest with --apply-manifest
       --ocr-dpi <dpi>              Resolution of the page given to OCR: 600 (default) or 300 (faster)
       --output-dpi <dpi>           Resolution of the images in the PDF: 300 (default) or 600 (keeps the full detail
                                    of the smoothed page; larger files)

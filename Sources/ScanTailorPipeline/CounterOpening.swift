@@ -26,6 +26,10 @@ public struct CounterOpeningReport: Sendable, Equatable, Codable {
     public var medianPerThousand: Double?
     /// The pages behind the median.
     public var pagesMeasured: Int
+    /// `true` when the decision was taken from the manifest of the book instead of from the pages of this run.
+    public var isFromManifest: Bool?
+    /// `true` when ``CounterOpeningMode/auto`` had only a part of the book to measure (`--page-range`).
+    public var sawPartOfBook: Bool?
 
     public init(mode: CounterOpeningMode, isOpen: Bool, medianPerThousand: Double?, pagesMeasured: Int) {
         self.mode = mode
@@ -153,24 +157,44 @@ extension BookPipelineCoordinator {
     ///
     /// It runs when the layout is settled, so that a book is laid out the same with and without it. Pages are taken a
     /// few at a time: the book is never held twice.
+    ///
+    /// The pages of a part of the book come out as in the whole of it when its manifest is at hand: they follow its
+    /// decision, and are measured with the size of its type (`isOfBook`).
+    /// - Parameters:
+    ///   - book: The manifest given to the run, if any.
+    ///   - page: Page `k`; `isOfBook` when the size of the type is to be that of `book`.
     func openCounters(
-        count: Int, page: (Int) -> CounterOpeningPage, replace: (Int, BinaryBitmap) -> Void
+        count: Int, book: BookProcessingManifest?, page: (_ k: Int, _ isOfBook: Bool) -> CounterOpeningPage, replace: (Int, BinaryBitmap) -> Void
     ) async -> (report: CounterOpeningReport, pages: [PageOpenings?]) {
         let dpi = configuration.processingDPI
         let batch = 4 * configuration.jobs
-        var openings: [PageOpenings?] = []
-        for start in stride(from: 0, to: count, by: batch) {
-            let pages = (start..<min(count, start + batch)).map(page)
-            openings += await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> PageOpenings? in
-                pages[i].census(dpi: dpi).map {
-                    PageOpenings(census: $0, isOpen: false, solidWords: pages[i].solidWords(on: pages[i].bitmap, dpi: dpi))
+        func measured(isOfBook: Bool) async -> [PageOpenings?] {
+            var openings: [PageOpenings?] = []
+            for start in stride(from: 0, to: count, by: batch) {
+                let pages = (start..<min(count, start + batch)).map { page($0, isOfBook) }
+                openings += await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> PageOpenings? in
+                    pages[i].census(dpi: dpi).map {
+                        PageOpenings(census: $0, isOpen: false, solidWords: pages[i].solidWords(on: pages[i].bitmap, dpi: dpi))
+                    }
                 }
             }
+            return openings
         }
-        let report = CounterOpeningReport.decide(configuration.openCounters, pages: openings.map { $0?.census })
+        var isOfBook = configuration.takesOpenCountersFromManifest
+        var openings = await measured(isOfBook: isOfBook)
+        var report = CounterOpeningReport.decide(configuration.openCounters, pages: openings.map { $0?.census })
+        if let whole = book?.counterOpening,
+           isOfBook || configuration.openCounters == .auto && whole.pagesMeasured > report.pagesMeasured {
+            if !isOfBook { openings = await measured(isOfBook: true) }
+            isOfBook = true
+            report = whole
+            report.isFromManifest = true
+        } else if configuration.openCounters == .auto, configuration.pageRange != nil {
+            report.sawPartOfBook = true
+        }
         guard report.isOpen else { return (report, openings) }
         for start in stride(from: 0, to: count, by: batch) {
-            let pages = (start..<min(count, start + batch)).map(page)
+            let pages = (start..<min(count, start + batch)).map { page($0, isOfBook) }
             let opened = await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> (page: BinaryBitmap, solidWords: [Rect2I]?, apart: Int?)? in
                 pages[i].opened().map { ($0, pages[i].solidWords(on: $0, dpi: dpi), pages[i].piecesApart(in: $0, dpi: dpi)) }
             }

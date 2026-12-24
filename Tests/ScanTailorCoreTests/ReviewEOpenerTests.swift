@@ -1,7 +1,9 @@
 import Foundation
 import Testing
+import ScanTailorCLI
 import ScanTailorContracts
 @testable import ScanTailorCore
+@testable import ScanTailorPipeline
 import ScanTailorPortableBackend
 
 /// Findings of review-e (session 9) on the opening of filled-in shapes.
@@ -44,5 +46,21 @@ struct ReviewEOpenerTests {
         let fillings = try #require(CounterOpener.fillings(of: before, trace: trace, accelerator: accelerator))
         let after = CounterOpener.open(before, removing: fillings, coreHeight: 41, strokeWidth: trace.strokeWidth)
         #expect(Self.eyes(after) >= Self.eyes(before), "\(Self.eyes(before)) eyes of 16 letters before, \(Self.eyes(after)) after")
+    }
+
+    /// Fault 2: a page drawn again with the manifest of its book is measured on its own and can come out otherwise.
+    @Test("--apply-manifest takes the book's decision from the manifest; the command line wins", arguments: [true, false])
+    func decisionFromTheManifest(isOpen: Bool) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("reve-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let report = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            CounterOpeningReport(mode: .auto, isOpen: isOpen, medianPerThousand: isOpen ? 60 : 10, pagesMeasured: 200)))
+        try JSONSerialization.data(withJSONObject: ["processingDPI": 600, "pages": [Any](), "counterOpening": report]).write(to: url)
+        func mode(_ more: [String]) throws -> CounterOpeningMode {
+            let args = ["in.pdf", "-o", "out.pdf", "--page-range", "5", "--apply-manifest", url.path] + more
+            return try ScanTailorCLI.loadAdjustments(into: ScanTailorCLI.parseProcessOptions(args), arguments: args).openCounters
+        }
+        #expect(try mode([]) == (isOpen ? .on : .off))
+        #expect(try mode(["--open-counters", isOpen ? "off" : "on"]) == (isOpen ? .off : .on))
     }
 }

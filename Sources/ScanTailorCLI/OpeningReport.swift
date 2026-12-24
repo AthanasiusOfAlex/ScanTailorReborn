@@ -9,13 +9,19 @@ extension ScanTailorCLI {
         let measure = report.medianPerThousand.map {
             "about \(Int($0.rounded())) eyes filled in per 1000 letters on the median page"
         } ?? "no page has enough type to measure"
-        let limit = Int(CounterOpeningReport.threshold)
+        let limit = "from \(Int(CounterOpeningReport.threshold)) on they are opened"
+        if report.isFromManifest == true {
+            return what + "\(report.isOpen ? "opened" : "drawn as found"), as in the book whose manifest was given (\(measure))."
+        }
         switch (report.mode, report.isOpen) {
+        case (.auto, _) where report.sawPartOfBook == true:
+            return what + "\(report.isOpen ? "opened" : "drawn as found"), judged from the pages of this run alone (\(measure); \(limit)). "
+                + "The whole book may be judged otherwise: to match it, give its manifest with --apply-manifest, or --open-counters on or off."
         case (.auto, true):
-            return what + "opened, because the scan is soft (\(measure); from \(limit) on they are opened). "
+            return what + "opened, because the scan is soft (\(measure); \(limit)). "
                 + "--open-counters off draws the pages without this."
         case (.auto, false):
-            return what + "drawn as found (\(measure); from \(limit) on they are opened)."
+            return what + "drawn as found (\(measure); \(limit))."
         case (_, true):
             return what + "opened, as asked (--open-counters on; \(measure))."
         case (_, false):
