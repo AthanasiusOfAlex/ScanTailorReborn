@@ -233,6 +233,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// Where the light marks left out of the book (``BookProcessingManifest/leftOutMarks``) stood on this page, in the
     /// frame of ``layoutPlan`` (`nil` on a page without one and in older manifests).
     public var leftOutMarkBoxes: [Rect2I]?
+    /// Pen strokes left at the place of such a mark, in the same frame: they do not count for the layout, and are drawn
+    /// where they stand as far as the page reaches (`nil` on a page without one and in older manifests).
+    public var strokesAtMarkBoxes: [Rect2I]?
 
     public init(
         outputPageIndex: Int,
@@ -260,8 +263,10 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         blankEvidence: BlankEvidence? = nil,
         handMadeBoxInk: HandMadeBoxInk? = nil,
         eraseEdgeInk: EraseEdgeInk? = nil,
-        leftOutMarkBoxes: [Rect2I]? = nil
+        leftOutMarkBoxes: [Rect2I]? = nil,
+        strokesAtMarkBoxes: [Rect2I]? = nil
     ) {
+        self.strokesAtMarkBoxes = strokesAtMarkBoxes
         self.leftOutMarkBoxes = leftOutMarkBoxes
         self.blankEvidence = blankEvidence
         self.handMadeBoxInk = handMadeBoxInk
@@ -1954,7 +1959,7 @@ public struct BookPipelineCoordinator: Sendable {
 
         // 1b-ii. Light marks that recur at one place of the scans (a watermark at the foot) leave the book before anything
         // else measures its pages.
-        let lightMarks = await leaveOutLightMarks(of: &scanResults, scanNumbers: scanNumbers, context: context, jobs: jobCount)
+        var lightMarks = await leaveOutLightMarks(of: &scanResults, scanNumbers: scanNumbers, context: context, jobs: jobCount)
 
         // 1b-iii. A blank page that is kept (between pages, or at an end without pruning) is laid out blank: the
         // fibres, specks, streaks and leaf edges the detector found on it would otherwise be drawn, and make a text
@@ -2028,6 +2033,8 @@ public struct BookPipelineCoordinator: Sendable {
                 detectionsBeforeErasure[k] = (automaticDetection(of: numbered[k], edited: true), automaticDetection(of: numbered[k], edited: false))
                 scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex] = erased[i].slice
                 scanResults[numbered[k].sourceIndex].clock.merge(erased[i].clock)
+                // The page was measured again with every stroke left on it.
+                lightMarks.strokes[.init(scan: numbered[k].sourceIndex, side: erased[i].slice.side)] = nil
                 let size = Size2I(width: erased[i].slice.cleaned.width, height: erased[i].slice.cleaned.height)
                 piecesCutByErasure[k] = erased[i].cutPieces.map { box in
                     textBlockScales[k].map {
@@ -2339,7 +2346,17 @@ public struct BookPipelineCoordinator: Sendable {
 
         // Apply manual overrides to the harmonizer's plans, then register full-body pages vertically.
         var overriddenPlans = bookLayout.pagePlans
+        /// The boxes of a page of the cached stage in the frame of its layout plan.
+        func inPlanFrame(_ boxes: [Rect2I]?, of p1: Pass1Page) -> [Rect2I]? {
+            guard let scale = p1.textBlockScale else { return boxes }
+            let size = Size2I(width: p1.cleanedBitmap.width, height: p1.cleanedBitmap.height)
+            return boxes?.map { TextBlockScaleNormalizer.scaled($0, by: scale, within: size) }
+        }
         for (idx, p1) in pass1Pages.enumerated() {
+            // Pen strokes at the place of a light mark claim no room: they join the plan once the layout stands.
+            if let strokes = inPlanFrame(lightMarks.strokes[.init(scan: p1.sourcePageIndex, side: p1.splitSide)], of: p1) {
+                overriddenPlans[idx].hangingMarkBoxes = (overriddenPlans[idx].hangingMarkBoxes ?? []) + strokes
+            }
             if let customOrigin = p1.manualOverride?.overrideDestinationOrigin {
                 overriddenPlans[idx].destinationOrigin = customOrigin
                 overriddenPlans[idx].marginalFitShiftPixels = nil
@@ -2644,11 +2661,9 @@ public struct BookPipelineCoordinator: Sendable {
                         EraseEdgeInk(cutting: boxes, core: PrintSize.coreHeight(
                             of: runningHeaderModel, side: p1.bookSide, dpi: configuration.processingDPI))
                     },
-                    leftOutMarkBoxes: lightMarks.places[.init(scan: p1.sourcePageIndex, side: p1.splitSide)]?.map { box in
-                        p1.textBlockScale.map {
-                            TextBlockScaleNormalizer.scaled(box, by: $0, within: Size2I(width: p1.cleanedBitmap.width, height: p1.cleanedBitmap.height))
-                        } ?? box
-                    }
+                    leftOutMarkBoxes: inPlanFrame(lightMarks.places[.init(scan: p1.sourcePageIndex, side: p1.splitSide)], of: p1),
+                    strokesAtMarkBoxes: p1.manualOverride?.overrideContentBox != nil
+                        ? nil : inPlanFrame(lightMarks.strokes[.init(scan: p1.sourcePageIndex, side: p1.splitSide)], of: p1)
                 )
             )
             if let renderedBitmap { outputBitmaps.append(renderedBitmap) }

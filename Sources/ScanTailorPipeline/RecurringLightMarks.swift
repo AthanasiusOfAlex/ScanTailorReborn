@@ -274,6 +274,29 @@ enum RecurringLightMarks {
             maxY: min(page.size.height, Int(corners.map(\.y).max()!.rounded(.up))))
     }
 
+    /// Whether the ink in `box` is one stroke of a pen: wider than tall, thin for its box, and met once by nearly every
+    /// row and every column. No letter or figure is (an upright "1" or "l" is taller than wide, a dash fills its box,
+    /// every other one is met twice somewhere); a printed rule is longer.
+    static func isPenStroke(_ box: Rect2I, in cleaned: borrowing BinaryBitmap, dpi: Int) -> Bool {
+        let inch = Double(max(72, dpi)), w = Double(box.width), h = Double(box.height)
+        guard h >= 0.04 * inch, w >= 1.25 * h, w <= min(4 * h, 0.5 * inch) else { return false }
+        let piece = cleaned.cropped(to: box)
+        guard Double(piece.countBlackPixels()) < 0.5 * w * h else { return false }
+        func metOnce(_ lines: Int, _ length: Int, _ ink: (Int, Int) -> Bool) -> Bool {
+            let once = (0..<lines).filter { line in
+                var runs = 0, before = false
+                for k in 0..<length {
+                    let black = ink(line, k)
+                    if black && !before { runs += 1 }
+                    before = black
+                }
+                return runs == 1
+            }
+            return Double(once.count) >= 0.85 * Double(lines)
+        }
+        return metOnce(piece.height, piece.width) { piece[$1, $0] } && metOnce(piece.width, piece.height) { piece[$0, $1] }
+    }
+
     /// Erases `mark` at `centre` from `cleaned`: the ink within ``reach`` blocks of the mark's own ink that is light
     /// (``lightestInk``), or no darker than the mark is there. Darker ink stays, with the block of pixels around it that
     /// holds its soft edge.
@@ -331,6 +354,8 @@ extension BookPipelineCoordinator {
         var marks: [LeftOutMark] = []
         /// Where they stood on each page, by scan index and half, in the page's pixels.
         var places: [PageKey: [Rect2I]] = [:]
+        /// Pen strokes at those places, still on the page but in none of its measurements.
+        var strokes: [PageKey: [Rect2I]] = [:]
 
         struct PageKey: Hashable {
             var scan: Int
@@ -340,7 +365,8 @@ extension BookPipelineCoordinator {
 
     /// Learns the light marks that recur at the head or the foot of the scans, erases them, and measures the pages they
     /// stood on again, as ``erasing(_:from:geometry:context:)`` does. It works on the results of the cached stage, which keep
-    /// the marks. A 1-bit scan has no grey to judge, and a cover drawn whole keeps all its ink.
+    /// the marks. A stroke of a pen left at the place of a mark (padded by 0.2 in) does not count when the page is
+    /// measured, so it neither extends the box nor claims room. A 1-bit scan has no grey to judge, and a cover drawn whole keeps all its ink.
     func leaveOutLightMarks(
         of results: inout [ScanResult], scanNumbers: [Int], context: Pass1Context, jobs: Int
     ) async -> LeftOutMarks {
@@ -367,7 +393,7 @@ extension BookPipelineCoordinator {
         guard !marks.isEmpty else { return LeftOutMarks() }
 
         let inputs = tasks.map { (page: $0.page, slice: results[$0.scan].slices[$0.slice], geometry: results[$0.scan].header.geometry) }
-        let done = await BoundedParallel.map(count: inputs.count, jobs: jobs) { (i: Int) async -> (slice: SliceOutcome, boxes: [Rect2I?], clock: StageClock) in
+        let done = await BoundedParallel.map(count: inputs.count, jobs: jobs) { (i: Int) async -> (slice: SliceOutcome, boxes: [Rect2I?], strokes: [Rect2I], clock: StageClock) in
             var slice = inputs[i].slice
             var clock = StageClock()
             var boxes = [Rect2I?](repeating: nil, count: marks.count)
@@ -376,7 +402,7 @@ extension BookPipelineCoordinator {
                 RecurringLightMarks.erase(mark, at: centre, on: inputs[i].page, from: &slice.cleaned)
                 boxes[m] = RecurringLightMarks.box(of: mark, at: centre, on: inputs[i].page)
             }
-            guard slice.cleaned != inputs[i].slice.cleaned else { return (slice, boxes, clock) }
+            guard slice.cleaned != inputs[i].slice.cleaned else { return (slice, boxes, [], clock) }
             slice.tracedLines.removeAll { line in
                 boxes.contains { box in
                     guard let r = box else { return false }
@@ -388,19 +414,34 @@ extension BookPipelineCoordinator {
                     return within.count * 4 >= line.points.count * 3
                 }
             }
-            let measured = await self.measureCleanedPage(slice.cleaned, side: slice.side, geometry: inputs[i].geometry, context: context, clock: &clock)
+            var measured = await self.measureCleanedPage(slice.cleaned, side: slice.side, geometry: inputs[i].geometry, context: context, clock: &clock)
+            let around = Int((0.2 * Double(dpi)).rounded())
+            var strokes = measured.detection.retainedClusters.map(\.exactBounds).filter { ink in
+                boxes.contains { box in
+                    guard let r = box else { return false }
+                    return ink.minX >= r.minX - around && ink.maxX <= r.maxX + around && ink.minY >= r.minY - around && ink.maxY <= r.maxY + around
+                } && RecurringLightMarks.isPenStroke(ink, in: slice.cleaned, dpi: dpi)
+            }
+            if !strokes.isEmpty {
+                var without = slice.cleaned
+                for stroke in strokes { without.clear(stroke) }
+                let rest = await self.measureCleanedPage(without, side: slice.side, geometry: inputs[i].geometry, context: context, clock: &clock)
+                // A page that holds nothing else keeps it as its content.
+                if rest.detection.contentBox != nil { measured = rest } else { strokes = [] }
+            }
             slice.detection = measured.detection
             slice.inkDensity = measured.inkDensity
             slice.isBlank = measured.isBlank
             slice.blankEvidence = measured.blankEvidence
             slice.ocrFailed = measured.ocrFailed
-            return (slice, boxes, clock)
+            return (slice, boxes, strokes, clock)
         }
         var leftOut = LeftOutMarks()
         for (task, result) in zip(tasks, done) where result.boxes.contains(where: { $0 != nil }) {
             results[task.scan].slices[task.slice] = result.slice
             results[task.scan].clock.merge(result.clock)
             leftOut.places[.init(scan: task.scan, side: task.page.side)] = result.boxes.compactMap { $0 }
+            if !result.strokes.isEmpty { leftOut.strokes[.init(scan: task.scan, side: task.page.side)] = result.strokes }
         }
         leftOut.marks = marks.indices.compactMap { m in
             let scans = Set(zip(tasks, done).filter { $0.1.boxes[m] != nil }.map { scanNumbers[$0.0.scan] }).sorted()

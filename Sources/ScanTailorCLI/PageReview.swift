@@ -14,7 +14,7 @@ extension ScanTailorCLI {
         /// An adjustments-file entry for `pages` that fixes the box; edit the numbers after looking at the page.
         public var suggestion: String?
         /// What the page may have lost, in this order: `desk`, `blank`, `cut`, `outside` of a hand-made box, `eraseCut`,
-        /// `outside`, `trim`, `erased`, `gutter`, `crease`, `overflow`, `marks`, `flush`, `hang` (empty when the loss guard found nothing).
+        /// `outside`, `trim`, `erased`, `gutter`, `crease`, `overflow`, `marks`, `flush`, `stroke`, `hang` (empty when the loss guard found nothing).
         public var lossKinds: [String] = []
 
         enum CodingKeys: String, CodingKey { case page, scan, reasons, suggestion, lossKinds }
@@ -287,7 +287,7 @@ extension ScanTailorCLI {
     struct PageLoss {
         var kinds: [String] = []
         var reasons: [String] = []
-        /// The box joined with every piece left out of it (`nil` unless `outside` or `trim` fired).
+        /// The box joined with every piece left out of it (`nil` unless `outside`, `trim` or `stroke` fired).
         var widenedBox: Rect2I?
         /// Whether a kind fired that the current box should be looked at for (`erased`, `gutter`, `overflow`, `marks`, `flush`).
         var boxKinds = false
@@ -710,18 +710,28 @@ extension ScanTailorCLI {
             ].compactMap { $0 }.joined(separator: " and ")
             loss.reasons.append("the text block \(place) of the page: it may have been pushed in to fit")
         }
-        let fallingOff = (plan.hangingMarkBoxes ?? []).filter { r in
+        func fallsOff(_ r: Rect2I) -> Bool {
             let x0 = o.x + r.minX - box.minX, y0 = o.y + r.minY - box.minY
             return x0 < 0 || y0 < 0 || x0 + r.width > canvas.width || y0 + r.height > canvas.height
         }
+        let strokes = record.strokesAtMarkBoxes ?? []
+        if !strokes.isEmpty {
+            loss.kinds.append("stroke")
+            let one = strokes.count == 1
+            loss.reasons.append("\(count(strokes.count, "pen stroke")) (\(one ? "" : "largest ")\(size(largest(strokes)))) at the place of the light mark left out: "
+                + "\(one ? "it does" : "they do") not count for the layout"
+                + (strokes.contains(where: fallsOff) ? ", and what lies past the page's edge is cut off" : "")
+                + "; if \(one ? "it is" : "they are") print, set contentBox")
+        }
+        let fallingOff = (plan.hangingMarkBoxes ?? []).filter { !strokes.contains($0) && fallsOff($0) }
         if !fallingOff.isEmpty {
             loss.kinds.append("hang")
             let n = fallingOff.count
             loss.reasons.append("\(count(n, "mark")) at a line end \(n == 1 ? "falls" : "fall") off the page")
         }
 
-        if !outside.isEmpty || !trimmed.isEmpty {
-            loss.widenedBox = (outside + trimmed).reduce(box) { $0.union($1) }
+        if !outside.isEmpty || !trimmed.isEmpty || !strokes.isEmpty {
+            loss.widenedBox = (outside + trimmed + strokes).reduce(box) { $0.union($1) }
         }
         loss.boxKinds = !erased.isEmpty || gutter.count >= LossGuard.gutterCount || !over.isEmpty || !offPage.isEmpty || !flush.isEmpty
         return loss

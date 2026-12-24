@@ -146,6 +146,18 @@ struct RecurringLightMarksTests {
         #expect(ScanTailorCLI.formatLeftOutMarks(foot.manifest) == nil)
     }
 
+    @Test("A book of 1-bit scans is untouched: a mark in it is as black as the print")
+    func keepsEverythingInOneBitScans() async throws {
+        let pages = (0..<10).map { _ -> GrayscaleBuffer in
+            var page = Self.page(Self.marked())
+            for i in page.pixels.indices { page.pixels[i] = page.pixels[i] > 200 ? 255 : 0 }
+            return page
+        }
+        let run = try await Self.run(pages)
+        #expect(run.manifest.leftOutMarks == nil)
+        for page in 1...10 { #expect(run.ink(page, Self.around) > 3000, "page \(page)") }
+    }
+
     @Test("In a book printed pale a running foot as pale as the print stays")
     func keepsPalePrint() async throws {
         let run = try await Self.run((0..<10).map { _ in Self.page(Self.marked(125), print: 120) })
@@ -160,6 +172,83 @@ struct RecurringLightMarksTests {
         let run = try await Self.run((0..<10).map { Self.page($0 == 4 ? word : Self.marked()) })
         #expect(run.ink(5, Self.around) >= 300)
         #expect(run.manifest.leftOutMarks?.first?.scans == [1, 2, 3, 4, 6, 7, 8, 9, 10])
+    }
+
+    /// A slanting pen stroke, 44 x 30 px, just above the end of the mark; with it, one page of ten.
+    static let slant = (0..<11).map { Rect2I(x: 990 + $0 * 4, y: 1412 - $0 * 5 / 2, width: 5, height: 5) }
+    static let slantBox = Rect2I(x: 990, y: 1387, width: 45, height: 30)
+
+    @Test("A pen stroke at the place of the mark sets no box and no page size, and its page is listed; a figure there does")
+    func strokeAtThePlace() async throws {
+        let plain = try await Self.run((0..<10).map { _ in Self.page(Self.marked()) })
+        let stroke: [(Rect2I, UInt8)] = Self.slant.map { ($0, 20) }
+        let run = try await Self.run((0..<10).map { Self.page(Self.marked() + ($0 == 6 ? stroke : [])) })
+        #expect(run.box(7) == plain.box(7))
+        #expect(run.manifest.canonicalCanvasSizeAtProcessingDPI == plain.manifest.canonicalCanvasSizeAtProcessingDPI)
+        #expect(run.manifest.pages[6].layoutPlan.destinationOrigin == plain.manifest.pages[6].layoutPlan.destinationOrigin)
+        #expect(run.ink(7, Self.slantBox) > 100, "the stroke stays on the page")
+        #expect(run.manifest.pages[6].strokesAtMarkBoxes?.count == 1)
+        #expect(plain.manifest.pages.allSatisfy { $0.strokesAtMarkBoxes == nil })
+        let findings = ScanTailorCLI.reviewFindings(run.manifest)
+        let reasons: String = findings.first { $0.page == 7 }?.reasons.joined(separator: "; ") ?? ""
+        #expect(reasons.contains("1 pen stroke (0.1"), "\(reasons)")
+        #expect(reasons.contains("at the place of the light mark left out: it does not count for the layout"), "\(reasons)")
+        #expect(!reasons.contains("at a line end"), "\(reasons)")
+
+        // A box set by hand on that page is the operator's: nothing outside it is drawn or listed.
+        let byHand = try await Self.run(
+            (0..<10).map { Self.page(Self.marked() + ($0 == 6 ? stroke : [])) },
+            json: #"{ "pages": { "s7": { "contentBox": { "rect": ["380px","300px","2040px","2600px"] } } } }"#)
+        #expect(byHand.manifest.pages[6].strokesAtMarkBoxes == nil)
+        #expect(byHand.manifest.pages[6].layoutPlan.hangingMarkBoxes == nil)
+
+        // Two figures of the size of the type at the same place are print: the box holds them, as it did.
+        var figures: [(Rect2I, UInt8)] = []
+        for x in [980, 1004] {
+            figures.append((Rect2I(x: x, y: 1385, width: 4, height: 28), 20))
+            figures.append((Rect2I(x: x + 14, y: 1385, width: 4, height: 28), 20))
+            figures.append((Rect2I(x: x, y: 1385, width: 18, height: 4), 20))
+            figures.append((Rect2I(x: x, y: 1409, width: 18, height: 4), 20))
+        }
+        let number = try await Self.run((0..<10).map { Self.page(Self.marked() + ($0 == 6 ? figures : [])) })
+        let foot: Int = number.box(7)?.maxY ?? 0
+        #expect(foot >= 1412)
+        #expect(number.manifest.pages[6].strokesAtMarkBoxes == nil)
+    }
+
+    @Test("What is one stroke of a pen, and what is not")
+    func penStroke() {
+        func bitmap(_ rects: [Rect2I]) -> BinaryBitmap {
+            var page = BinaryBitmap(width: 400, height: 200, initialBlack: false)
+            for r in rects { for y in r.minY..<r.maxY { for x in r.minX..<r.maxX { page.setPixel(x: x, y: y, isBlack: true) } } }
+            return page
+        }
+        func stroke(_ rects: [Rect2I]) -> Bool {
+            RecurringLightMarks.isPenStroke(rects.dropFirst().reduce(rects[0]) { $0.union($1) }, in: bitmap(rects), dpi: 600)
+        }
+        var slant: [Rect2I] = [], upright: [Rect2I] = [], a: [Rect2I] = []
+        var m: [Rect2I] = [Rect2I(x: 20, y: 40, width: 8, height: 50), Rect2I(x: 76, y: 40, width: 8, height: 50)]
+        for k in 0..<20 {
+            slant.append(Rect2I(x: 20 + k * 4, y: 100 - k * 2, width: 8, height: 12))
+            upright.append(Rect2I(x: 100 - k * 2, y: 20 + k * 4, width: 12, height: 8))
+        }
+        for k in 0..<14 {
+            m.append(Rect2I(x: 28 + k * 2, y: 40 + k * 3, width: 6, height: 5))
+            m.append(Rect2I(x: 74 - k * 2, y: 40 + k * 3, width: 6, height: 5))
+        }
+        for k in 0..<25 {
+            a.append(Rect2I(x: 62 - k * 3 / 2, y: 40 + k * 2, width: 6, height: 2))
+            a.append(Rect2I(x: 64 + k * 3 / 2, y: 40 + k * 2, width: 6, height: 2))
+        }
+        let dash = [Rect2I(x: 20, y: 60, width: 60, height: 26)], rule = [Rect2I(x: 20, y: 60, width: 300, height: 6)]
+        let isSlant = stroke(slant), isUpright = stroke(upright), isDash = stroke(dash), isRule = stroke(rule)
+        let isM = stroke(m), isA = stroke(a)
+        #expect(isSlant)
+        #expect(!isUpright, "upright, like a 1 or an l")
+        #expect(!isDash)
+        #expect(!isRule)
+        #expect(!isM)
+        #expect(!isA)
     }
 
     @Test("A rectangle of `erase` round a mark that goes by itself is no error, and the cache keeps the marks apart")
