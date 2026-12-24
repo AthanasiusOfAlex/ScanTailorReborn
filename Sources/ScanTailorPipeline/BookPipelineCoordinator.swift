@@ -1987,7 +1987,7 @@ public struct BookPipelineCoordinator: Sendable {
 
         // 1b-ii. Light marks that recur at one place at the foot of the scans (a watermark) leave the book before anything
         // else measures its pages.
-        var lightMarks = await leaveOutLightMarks(of: &scanResults, scanNumbers: scanNumbers, context: context, jobs: jobCount)
+        var lightMarks = await leaveOutLightMarks(of: &scanResults, scanNumbers: scanNumbers, isPart: scanNumbers.count < sourceScanCount, context: context, jobs: jobCount)
 
         // 1b-iii. A blank page that is kept (between pages, or at an end without pruning) is laid out blank: the
         // fibres, specks, streaks and leaf edges the detector found on it would otherwise be drawn, and make a text

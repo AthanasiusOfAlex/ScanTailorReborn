@@ -187,6 +187,43 @@ struct LightPrintAtTheEdgeTests {
         #expect(erased.ink(2, Self.foot) > 2000)
     }
 
+    @Test("In a run of a part of the book a light line on two scans of eight is reported; in the whole book it is not")
+    func partOfTheBook() throws {
+        typealias T = RecurringLightMarksTests
+        let pages = (0..<8).map { i -> RecurringLightMarks.Page in
+            let gray = T.page(i < 2 ? T.marked() : [], dx: T.shift(i))
+            var cleaned = BinaryBitmap(width: T.width, height: T.height, initialBlack: false)
+            for y in 0..<T.height { for x in 0..<T.width where gray.pixels[y * T.width + x] < 190 { cleaned.setPixel(x: x, y: y, isBlack: true) } }
+            return RecurringLightMarks.Page(
+                side: .single, size: Size2I(width: T.width, height: T.height), skewDegrees: 0, clusters: i < 2 ? [T.mark] : [], cleaned: cleaned,
+                grey: EdgeInkGrey.measure(cleaned, gray: gray, dpi: 300)!, foot: ScanFoot.measure(gray, dpi: 300)!,
+                textBlock: Rect2I(x: 200 + T.shift(i), y: 160, width: 800, height: 1120), content: [])
+        }
+        let part = RecurringLightMarks.learn(from: pages, dpi: 300, isPart: true)
+        #expect(part.marks.isEmpty)
+        #expect(part.kept.map(\.reason) == [.tooFewScans])
+        #expect(part.kept.first?.places.map(\.page) == [0, 1])
+        let whole = RecurringLightMarks.learn(from: pages, dpi: 300, isPart: false)
+        #expect(whole.marks.isEmpty && whole.kept.isEmpty)
+    }
+
+    @Test("Of too few scans nothing is learned, and the run says so; the switch says nothing", arguments: [1, 2, 4])
+    func tooFewScans(scans: Int) async throws {
+        var mark = L(text: "Digitized by Google", x: 1050, top: 2470, pt: 12, ink: 0.5, font: "Helvetica")
+        mark.onPage = false
+        let pages = (0..<scans).map { TypePage.render(TypePage.body($0) + [mark], shift: TypePage.shift($0)) }
+        let run = try await RecurringLightMarksTests.run(pages)
+        #expect(run.manifest.leftOutMarks == nil)
+        for page in 1...scans { #expect(run.ink(page, Self.foot) > 2000) }
+        #expect(run.manifest.keptLightMarks?.first?.reason == .tooFewScans)
+        let line: String = ScanTailorCLI.formatKeptLightMarks(run.manifest) ?? ""
+        #expect(line.contains("too few scans"), "\(line)")
+        let told = try await RecurringLightMarksTests.run(pages, keeps: true)
+        #expect(told.manifest.keptLightMarks == nil)
+        let plain = try await RecurringLightMarksTests.run((0..<scans).map { TypePage.render(TypePage.body($0)) })
+        #expect(plain.manifest.keptLightMarks == nil)
+    }
+
     @Test("A pale book with a dark engraving on every page: the head is as pale as the text")
     func paleBookWithEngravings() async throws {
         let lines = (0..<160).map { (Rect2I(x: 300 + $0 * 7, y: 400, width: 3, height: 1300), UInt8(20)) }

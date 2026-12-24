@@ -245,8 +245,9 @@ enum RecurringLightMarks {
         var up: Double
     }
 
-    /// Learns the book's light marks.
-    static func learn(from pages: [Page], dpi: Int) -> (marks: [Mark], kept: [Kept]) {
+    /// Learns the book's light marks. `isPart`: the run holds only some of the book's scans, so a light line it cannot
+    /// judge is reported, as a run of the whole book may leave it out.
+    static func learn(from pages: [Page], dpi: Int, isPart: Bool) -> (marks: [Mark], kept: [Kept]) {
         let scale = Double(max(72, dpi)) / 600
         let prints = pages.compactMap(\.grey.typicalInk).sorted()
         guard !prints.isEmpty else { return ([], []) }
@@ -333,6 +334,14 @@ enum RecurringLightMarks {
                 kept.append(Kept(reason: footing == .unknown ? .tooFewScans : .pageStandsStill, size: size, places: members.compactMap { k in
                     find(mark, on: pages[k], dpi: dpi).map { (k, box(of: mark, at: $0, on: pages[k])) }
                 }))
+            }
+            // What is left recurs on too few of these scans. In the whole book that is the answer; here nobody knows.
+            guard isPart || members.count < fewestPages else { continue }
+            candidates.removeAll { $0.darkness < gate }
+            while let seed = candidates.first {
+                let group = alike(seed, .left)
+                forget(group)
+                kept.append(Kept(reason: .tooFewScans, size: seed.box.size, places: group.map { ($0.page, $0.box) }))
             }
         }
         return (marks, kept)
@@ -582,9 +591,9 @@ extension BookPipelineCoordinator {
     /// stood on again, as ``erasing(_:from:geometry:context:)`` does. It works on the results of the cached stage, which keep
     /// the marks. A stroke of a pen left at the place of a mark (padded by 0.2 in) does not count when the page is
     /// measured, so it neither extends the box nor claims room. A 1-bit scan has no grey to judge, and a cover drawn whole keeps all its ink.
-    /// With `--keep-light-marks` nothing is looked for.
+    /// With `--keep-light-marks` nothing is looked for. `isPart`: the run holds only some of the book's scans.
     func leaveOutLightMarks(
-        of results: inout [ScanResult], scanNumbers: [Int], context: Pass1Context, jobs: Int
+        of results: inout [ScanResult], scanNumbers: [Int], isPart: Bool, context: Pass1Context, jobs: Int
     ) async -> LeftOutMarks {
         if configuration.keepsLightMarks {
             // The grey and the picture of the foot have no other use.
@@ -613,7 +622,7 @@ extension BookPipelineCoordinator {
             }
         }
         let dpi = configuration.processingDPI
-        let (marks, kept) = RecurringLightMarks.learn(from: tasks.map(\.page), dpi: dpi)
+        let (marks, kept) = RecurringLightMarks.learn(from: tasks.map(\.page), dpi: dpi, isPart: isPart)
         var leftOut = LeftOutMarks()
         let room = Int((0.03 * Double(dpi)).rounded())
         leftOut.kept = kept.compactMap { line in
