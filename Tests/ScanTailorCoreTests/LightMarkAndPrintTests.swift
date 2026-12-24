@@ -1,0 +1,117 @@
+import CoreGraphics
+import CoreText
+import Foundation
+import Testing
+import ScanTailorContracts
+@testable import ScanTailorCore
+@testable import ScanTailorPipeline
+@testable import ScanTailorCLI
+
+/// Pages of real type (CoreText), 6 x 9 in at 300 dpi, paper 235.
+private enum Sheet {
+    static let width = 1800, height = 2700, paper = 235.0
+    struct Line {
+        var text: String; var x: Double; var top: Double; var pt: Double; var ink: Double
+        var to: Double? = nil; var font = "Times New Roman"
+        /// Whether it moves with the paper.
+        var onPage = true
+        /// 0: `x` is its left end, 0.5 its middle, 1 its right end.
+        var anchor = 0.0
+    }
+
+    /// Words of random length, the same on every run.
+    struct Words {
+        private var state: UInt64
+        init(_ seed: Int) { state = UInt64(truncatingIfNeeded: seed &* 6364136223846793005 &+ 1442695040888963407) }
+        mutating func number(_ n: Int) -> Int { state = state &* 6364136223846793005 &+ 1442695040888963407; return Int((state >> 33) % UInt64(n)) }
+        mutating func words(_ n: Int) -> String {
+            (0..<n).map { _ in String((0..<(2 + number(9))).map { _ in Array("aeioutnrsldcmpvbgh")[number(18)] }) }.joined(separator: " ")
+        }
+    }
+
+    /// How far the paper of scan `i` lies to the right of where it should: no two of twelve agree.
+    static func shift(_ i: Int) -> Double { [0, 14, -10, 22, 6, -18, 30, -26, 10, -4, 18, -14][i % 12] }
+
+    static func render(_ lines: [Line], shift: Double = 0) -> GrayscaleBuffer {
+        var px = [UInt8](repeating: 0, count: width * height)
+        px.withUnsafeMutableBytes { raw in
+            let c = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+            c.setFillColor(gray: paper / 255, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            c.setBlendMode(.darken)
+            for l in lines {
+                let f = CTFontCreateWithName(l.font as CFString, l.pt * 300 / 72, nil)
+                let a = NSAttributedString(string: l.text, attributes: [.init(kCTFontAttributeName as String): f, .init(kCTForegroundColorAttributeName as String): CGColor(gray: l.ink * paper / 255, alpha: 1)])
+                var line = CTLineCreateWithAttributedString(a)
+                if let to = l.to { line = CTLineCreateJustifiedLine(line, 1, to - l.x) ?? line }
+                let wide = CTLineGetTypographicBounds(line, nil, nil, nil)
+                c.textPosition = CGPoint(x: l.x - l.anchor * wide + (l.onPage ? shift : 0), y: Double(height) - l.top - l.pt * 300 / 72 * 0.8)
+                CTLineDraw(line, c)
+            }
+        }
+        var g = GrayscaleBuffer(width: width, height: height, dpi: 300, initialValue: 235)
+        for i in px.indices { g.pixels[i] = px[i] }
+        return g
+    }
+
+    static func body(_ page: Int, ink: Double = 0.1) -> [Line] {
+        var random = Words(page)
+        return (0..<35).map { Line(text: random.words(9), x: 250, top: 330 + Double($0) * 58, pt: 11, ink: ink, to: 1550) }
+    }
+    static func mark(_ ink: Double = 0.5) -> Line { Line(text: "Digitized by Google", x: 1050, top: 2470, pt: 12, ink: ink, font: "Helvetica", onPage: false) }
+}
+
+/// Light marks and print that the rule must tell apart (review H of session 9). Darkness as the rule measures it: an ink of
+/// 0.35 is 0.43, 0.40 is 0.48, 0.45 is 0.53, 0.5 is 0.58.
+@Suite("A light mark at the foot, and print on it or in its stead")
+struct LightMarkAndPrintTests {
+    private typealias T = RecurringLightMarksTests
+
+    @Test("Light print that lies on the mark stays whole: red ink, a pale page number, a footnote as pale as the mark", arguments: [
+        (0.32, 0.1, 0.5), (0.35, 0.1, 0.5), (0.45, 0.1, 0.5), (0.5, 0.1, 0.5), (0.35, 0.35, 0.6),
+    ])
+    func printOnTheMark(ink: Double, body: Double, mark: Double) async throws {
+        var random = Sheet.Words(77)
+        let number = Sheet.Line(text: "117", x: 1200, top: 2470, pt: 12, ink: ink)
+        let note = Sheet.Line(text: random.words(13), x: 250, top: 2474, pt: 8, ink: ink, to: 1550)
+        let above = Sheet.Line(text: "quippe propter gypsum physicum quaeque pagina reperitur", x: 250, top: 2440, pt: 9, ink: ink, to: 1550)
+        func page(_ i: Int, marked: Bool) -> GrayscaleBuffer {
+            Sheet.render(Sheet.body(i, ink: body) + (marked ? [Sheet.mark(mark)] : []) + ([2: [above], 4: [number], 7: [note]][i] ?? []), shift: Sheet.shift(i))
+        }
+        let pages = (0..<10).map { page($0, marked: true) }
+        let run = try await T.run(pages), bare = try await T.run((0..<10).map { page($0, marked: false) }, keeps: true), all = try await T.run(pages, keeps: true)
+        let foot = Rect2I(x: 0, y: 2420, width: Sheet.width, height: 280)
+        for n in 1...10 {
+            let left = run.output.cleanedBitmapsAtProcessingDPI[n - 1].cropped(to: foot), print = bare.output.cleanedBitmapsAtProcessingDPI[n - 1].cropped(to: foot)
+            if [3, 5, 8].contains(n) {
+                let was = all.output.cleanedBitmapsAtProcessingDPI[n - 1].cropped(to: foot)
+                let kept = print.bitwiseAnd(left).countBlackPixels(), there = print.bitwiseAnd(was).countBlackPixels()
+                #expect(there > 400)
+                #expect(kept == there, "page \(n): \(kept) of \(there) pixels of print left")
+            } else {
+                #expect(left.countBlackPixels() == 0, "page \(n): the mark is gone")
+            }
+        }
+        // The scans that kept the mark for the sake of the print are named.
+        #expect(run.manifest.leftOutMarks?.map(\.scans) == [[1, 2, 4, 6, 7, 9, 10]])
+        #expect(run.manifest.keptLightMarks?.map(\.scans) == [[3, 5, 8]])
+        let line: String = ScanTailorCLI.formatKeptLightMarks(run.manifest) ?? ""
+        #expect(line.hasPrefix("Kept: the light mark at the foot of scans 3, 5, 8. Other light ink runs into it there"), "\(line)")
+        #expect(ScanTailorCLI.formatReviewSummary(run.manifest)?.contains(line) == true)
+    }
+
+    @Test("A pencil line across the mark, as light as the mark, stays whole")
+    func pencilLine() async throws {
+        let line = Sheet.Line(text: "\u{2014}\u{2014}\u{2014}\u{2014}\u{2014}\u{2014}", x: 1000, top: 2438, pt: 24, ink: 0.45)
+        func pages(_ marked: Bool) -> [GrayscaleBuffer] {
+            (0..<10).map { Sheet.render(Sheet.body($0) + (marked ? [Sheet.mark()] : []) + ($0 == 6 ? [line] : []), shift: Sheet.shift($0)) }
+        }
+        let run = try await T.run(pages(true)), bare = try await T.run(pages(false), keeps: true)
+        let foot = Rect2I(x: 0, y: 2420, width: Sheet.width, height: 280)
+        let print = bare.output.cleanedBitmapsAtProcessingDPI[6].cropped(to: foot)
+        let kept = print.bitwiseAnd(run.output.cleanedBitmapsAtProcessingDPI[6].cropped(to: foot)).countBlackPixels()
+        #expect(print.countBlackPixels() > 2000)
+        #expect(kept >= print.countBlackPixels() - 10, "\(kept) of \(print.countBlackPixels())")
+        #expect(run.ink(6, foot) == 0)
+        #expect(run.manifest.keptLightMarks?.map(\.scans) == [[7]])
+    }
+}

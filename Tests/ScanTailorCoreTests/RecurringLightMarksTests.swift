@@ -194,6 +194,16 @@ struct RecurringLightMarksTests {
         #expect(run.manifest.leftOutMarks?.first?.scans == [1, 2, 3, 4, 6, 7, 8, 9, 10])
     }
 
+    @Test("A light speck close to the mark stays whole, and the mark goes")
+    func speckBesideTheMark() async throws {
+        let speck = Rect2I(x: 900, y: 1455, width: 12, height: 14)
+        let run = try await Self.run((0..<10).map { Self.page(Self.marked() + ($0 == 6 ? [(speck, UInt8(150))] : []), dx: Self.shift($0)) })
+        #expect(run.manifest.leftOutMarks?.map(\.scans) == [Array(1...10)])
+        #expect(run.ink(7, speck) == speck.width * speck.height)
+        #expect(run.ink(7, Self.mark) == 0)
+        #expect(run.manifest.keptLightMarks == nil)
+    }
+
     /// A slanting pen stroke, 44 x 30 px, just above the end of the mark; with it, one page of ten.
     static let slant = (0..<11).map { Rect2I(x: 990 + $0 * 4, y: 1412 - $0 * 5 / 2, width: 5, height: 5) }
     static let slantBox = Rect2I(x: 990, y: 1387, width: 45, height: 30)

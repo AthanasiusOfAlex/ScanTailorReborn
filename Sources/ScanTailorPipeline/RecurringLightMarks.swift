@@ -34,6 +34,9 @@ public struct KeptLightMark: Sendable, Equatable, Codable {
         case pageStandsStill
         /// The run has too few scans to learn from (a page range, a short file).
         case tooFewScans
+        /// The mark was left out of other scans, but on these light ink that is not its own runs into it (red ink, a pencil
+        /// note, pale print, a stain): nothing tells the two apart, and taking the mark would cut the print.
+        case inkRunsIn
     }
     public var reason: Reason
     /// Width and height of the line in pixels at the processing resolution (of the first one where there are several).
@@ -94,6 +97,11 @@ enum RecurringLightMarks {
     static let lighterThanPrint = 0.20
     /// Ink darker than the mark at its place by more than this is not the mark's.
     static let darkerThanMark = 0.08
+    /// The mark's own light ink lies within this many blocks of the ink of its model. A piece with more than this many pixels
+    /// farther out (`most`, or `least` and a quarter of the piece) is not the mark's, or not the mark's alone. On the samples
+    /// the letters of the marks have up to 147 px and a fifth there.
+    static let ownReach = 1
+    static let strangeInk = (least: 80.0, most: 240.0)
     /// How far from its predicted place a mark is looked for on the turned and flattened page.
     static let search = 24.0
 
@@ -203,6 +211,17 @@ enum RecurringLightMarks {
             Point2D(
                 x: across.place(x, width: page.size.width, typical: typicalWidth),
                 y: Double(page.size.height) - y)
+        }
+
+        /// Whether the mark, laid with its centre at `centre`, has ink within ``ownReach`` blocks of a point of the scan.
+        func hasInk(at p: Point2D, centre: Point2D) -> Bool {
+            let u = Int(((p.x - centre.x) / Double(block) + Double(columns) / 2).rounded(.down))
+            let v = Int(((p.y - centre.y) / Double(block) + Double(rows) / 2).rounded(.down))
+            guard u >= 0, u < columns, v >= 0, v < rows else { return false }
+            for r in max(0, v - ownReach)...min(rows - 1, v + ownReach) {
+                for c in max(0, u - ownReach)...min(columns - 1, u + ownReach) where levels[r * columns + c] != EdgeInkGrey.noInk { return true }
+            }
+            return false
         }
     }
 
@@ -534,7 +553,15 @@ enum RecurringLightMarks {
     /// Erases `mark` at `centre` from `cleaned`: the ink within ``reach`` blocks of the mark's own ink that is light
     /// (``lightestInk``), or no darker than the mark is there. Darker ink stays, with the block of pixels around it that
     /// holds its soft edge.
-    static func erase(_ mark: Mark, at centre: Point2D, on page: Page, from cleaned: inout BinaryBitmap) {
+    ///
+    /// Light ink that is not the mark's cannot be told from it by its grey: red ink, a pencil note, a pale page number or a
+    /// footnote as pale as the mark. Where such ink runs into the mark, or stands close by in two pieces or more, taking the
+    /// letters of the mark would cut the print, and a small letter that lies on them would go whole. Nothing is erased
+    /// then, and the answer is `false`. A single piece that stands clear of the letters (a speck) stays, and the mark goes.
+    /// `others`: the other marks on the page, whose ink is no stranger.
+    static func erase(
+        _ mark: Mark, at centre: Point2D, others: [(mark: Mark, centre: Point2D)] = [], on page: Page, from cleaned: inout BinaryBitmap
+    ) -> Bool {
         // The darkest the mark is within `reach` blocks (``EdgeInkGrey/noInk`` where it has no ink).
         var darkest = [UInt8](repeating: EdgeInkGrey.noInk, count: mark.levels.count)
         for row in 0..<mark.rows {
@@ -548,11 +575,12 @@ enum RecurringLightMarks {
         }
         let light = EdgeInkGrey.level(lightestInk), step = EdgeInkGrey.level(darkerThanMark), block = mark.block
         let area = box(of: mark, at: centre, on: page, room: (reach + 1) * block)
-        guard !area.isEmpty else { return }
+        guard !area.isEmpty else { return true }
         let columns = (area.minX / block)...((area.maxX - 1) / block), rows = (area.minY / block)...((area.maxY - 1) / block)
         // For each block of the page: whether its ink is the mark's by its grey, and whether it is darker.
         var isMark = [Bool](repeating: false, count: columns.count * rows.count)
-        var isDark = isMark
+        var isDark = isMark, isOwn = isMark
+        let all = [(mark: mark, centre: centre)] + others
         for row in rows {
             for column in columns {
                 let level = page.grey.level(column: column, row: row)
@@ -566,19 +594,59 @@ enum RecurringLightMarks {
                 let limit = own == EdgeInkGrey.noInk ? light : min(light, Int(own) - step)
                 isDark[k] = Int(level) < limit
                 isMark[k] = own != EdgeInkGrey.noInk && !isDark[k]
+                isOwn[k] = all.contains { $0.mark.hasInk(at: p, centre: $0.centre) }
             }
         }
-        for row in rows {
-            for column in columns {
-                let r = row - rows.lowerBound, c = column - columns.lowerBound
-                guard isMark[r * columns.count + c] else { continue }
-                var besideDark = false
+        // Darker ink, and the blocks beside it that hold its soft edge.
+        var staysDark = isDark
+        for r in 0..<rows.count {
+            for c in 0..<columns.count where isDark[r * columns.count + c] {
                 for y in max(0, r - 1)...min(rows.count - 1, r + 1) {
-                    for x in max(0, c - 1)...min(columns.count - 1, c + 1) where isDark[y * columns.count + x] { besideDark = true }
+                    for x in max(0, c - 1)...min(columns.count - 1, c + 1) { staysDark[y * columns.count + x] = true }
                 }
-                if !besideDark { cleaned.clear(Rect2I(x: column * block, y: row * block, width: block, height: block)) }
             }
         }
+        // The light ink, piece by piece.
+        let frame = Rect2I(
+            minX: columns.lowerBound * block, minY: rows.lowerBound * block,
+            maxX: min(cleaned.width, (columns.upperBound + 1) * block), maxY: min(cleaned.height, (rows.upperBound + 1) * block))
+        var lightInk = page.cleaned.cropped(to: frame)
+        for r in 0..<rows.count {
+            for c in 0..<columns.count where staysDark[r * columns.count + c] {
+                lightInk.clear(Rect2I(x: c * block, y: r * block, width: block, height: block))
+            }
+        }
+        let pixel = Double(block * block) / 16
+        var stranger: ConnectedComponentWithMask? = nil
+        for piece in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: lightInk) where Double(piece.component.pixelCount) > strangeInk.least * pixel {
+            let box = piece.component.boundingBox
+            var out = 0, touches = false
+            for y in 0..<piece.mask.height {
+                for x in 0..<piece.mask.width where piece.mask[x, y] {
+                    let k = (box.minY + y) / block * columns.count + (box.minX + x) / block
+                    if !isOwn[k] { out += 1 }
+                    if isMark[k] { touches = true }
+                }
+            }
+            let strange = Double(out)
+            guard touches, strange > strangeInk.most * pixel || (strange > strangeInk.least * pixel && strange * 4 > Double(piece.component.pixelCount)) else { continue }
+            guard out == piece.component.pixelCount, stranger == nil else { return false }
+            stranger = piece
+        }
+        for r in 0..<rows.count {
+            for c in 0..<columns.count where isMark[r * columns.count + c] && !staysDark[r * columns.count + c] {
+                cleaned.clear(Rect2I(x: (c + columns.lowerBound) * block, y: (r + rows.lowerBound) * block, width: block, height: block))
+            }
+        }
+        if let stranger {
+            let box = stranger.component.boundingBox
+            for y in 0..<stranger.mask.height {
+                for x in 0..<stranger.mask.width where stranger.mask[x, y] {
+                    cleaned.setPixel(x: frame.minX + box.minX + x, y: frame.minY + box.minY + y, isBlack: true)
+                }
+            }
+        }
+        return true
     }
 }
 
@@ -718,10 +786,12 @@ extension BookPipelineCoordinator {
         }
         let dpi = configuration.processingDPI
         let marks: [RecurringLightMarks.Mark]
-        let kept: [(reason: KeptLightMark.Reason, size: Size2I, places: [KeptLightMark.Place])]
+        typealias KeptLine = (reason: KeptLightMark.Reason, size: Size2I, places: [KeptLightMark.Place])
+        let kept: [KeptLine]
         if let decision = book?.lightMarkDecision {
             marks = decision.marks
-            kept = decision.kept.map { ($0.reason, $0.size, $0.places ?? []) }
+            // Where the marks are at hand, each scan tells again what runs into them.
+            kept = decision.kept.filter { marks.isEmpty || $0.reason != .inkRunsIn }.map { ($0.reason, $0.size, $0.places ?? []) }
         } else {
             let learned = RecurringLightMarks.learn(from: tasks.map(\.page), dpi: dpi, isPart: isPart)
             marks = learned.marks
@@ -731,7 +801,8 @@ extension BookPipelineCoordinator {
         }
         var leftOut = LeftOutMarks()
         let room = Int((0.03 * Double(dpi)).rounded())
-        leftOut.kept = kept.compactMap { line in
+        /// The line as the manifest names it, for the scans of this run.
+        func named(_ line: KeptLine) -> KeptLightMark? {
             func page(of place: KeptLightMark.Place) -> RecurringLightMarks.Page? {
                 tasks.first { scanNumbers[$0.scan] == place.scan && $0.page.side == place.side }?.page
             }
@@ -746,19 +817,26 @@ extension BookPipelineCoordinator {
             named.places = places
             return named
         }
+        leftOut.kept = kept.compactMap(named)
         guard !marks.isEmpty else { return leftOut }
 
         let inputs = tasks.map { (page: $0.page, slice: results[$0.scan].slices[$0.slice], geometry: results[$0.scan].header.geometry) }
-        let done = await BoundedParallel.map(count: inputs.count, jobs: jobs) { (i: Int) async -> (slice: SliceOutcome, boxes: [Rect2I?], strokes: [Rect2I], clock: StageClock) in
+        let done = await BoundedParallel.map(count: inputs.count, jobs: jobs) { (i: Int) async -> (slice: SliceOutcome, boxes: [Rect2I?], crossed: [Rect2I?], strokes: [Rect2I], clock: StageClock) in
             var slice = inputs[i].slice
             var clock = StageClock()
-            var boxes = [Rect2I?](repeating: nil, count: marks.count)
+            var boxes = [Rect2I?](repeating: nil, count: marks.count), crossed = boxes
+            let centres = marks.map { RecurringLightMarks.find($0, on: inputs[i].page, dpi: dpi) }
             for (m, mark) in marks.enumerated() {
-                guard let centre = RecurringLightMarks.find(mark, on: inputs[i].page, dpi: dpi) else { continue }
-                RecurringLightMarks.erase(mark, at: centre, on: inputs[i].page, from: &slice.cleaned)
-                boxes[m] = RecurringLightMarks.box(of: mark, at: centre, on: inputs[i].page)
+                guard let centre = centres[m] else { continue }
+                let others = marks.indices.compactMap { n in n == m ? nil : centres[n].map { (mark: marks[n], centre: $0) } }
+                let box = RecurringLightMarks.box(of: mark, at: centre, on: inputs[i].page)
+                if RecurringLightMarks.erase(mark, at: centre, others: others, on: inputs[i].page, from: &slice.cleaned) {
+                    boxes[m] = box
+                } else {
+                    crossed[m] = box
+                }
             }
-            guard slice.cleaned != inputs[i].slice.cleaned else { return (slice, boxes, [], clock) }
+            guard slice.cleaned != inputs[i].slice.cleaned else { return (slice, boxes, crossed, [], clock) }
             slice.tracedLines.removeAll { line in
                 boxes.contains { box in
                     guard let r = box else { return false }
@@ -790,7 +868,7 @@ extension BookPipelineCoordinator {
             slice.isBlank = measured.isBlank
             slice.blankEvidence = measured.blankEvidence
             slice.ocrFailed = measured.ocrFailed
-            return (slice, boxes, strokes, clock)
+            return (slice, boxes, crossed, strokes, clock)
         }
         for (task, result) in zip(tasks, done) where result.boxes.contains(where: { $0 != nil }) {
             results[task.scan].slices[task.slice] = result.slice
@@ -804,6 +882,11 @@ extension BookPipelineCoordinator {
             var mark = LeftOutMark(edge: .foot, size: marks[m].size, darkness: marks[m].darkness, scans: scans)
             mark.model = marks[m]
             return mark
+        }
+        leftOut.kept += marks.indices.compactMap { m in
+            named((.inkRunsIn, marks[m].size, zip(tasks, done).compactMap { task, result in
+                result.crossed[m].map { .init(scan: scanNumbers[task.scan], side: task.page.side, box: $0) }
+            }))
         }
         return leftOut
     }

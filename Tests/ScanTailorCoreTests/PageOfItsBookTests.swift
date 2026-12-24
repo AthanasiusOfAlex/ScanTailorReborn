@@ -143,6 +143,26 @@ struct PageOfItsBookTests {
         #expect(try await Self.run(rare, range: 1...1, book: quiet.manifest).manifest.keptLightMarks == nil)
     }
 
+    @Test("A scan that kept the mark because pale print runs into it keeps it when it is drawn again, and says so each time")
+    func printOnTheMark() async throws {
+        // Pale letters between and over those of the mark, and past its end.
+        let word: [(Rect2I, UInt8)] = (0..<8).map { (Rect2I(x: 900 + $0 * 22, y: 1410, width: 9, height: 34), UInt8(120)) }
+        let reader = ScanReader(scans: (0..<10).map { Marks.page(Marks.marked() + ($0 == 5 ? word : []), dx: Marks.shift($0)) })
+        let book = try await Self.run(reader)
+        #expect(book.manifest.leftOutMarks?.map(\.scans) == [[1, 2, 3, 4, 5, 7, 8, 9, 10]])
+        #expect(book.manifest.keptLightMarks?.map(\.scans) == [[6]])
+        let again = try await Self.run(reader, range: 5...6, book: book.manifest)
+        #expect(again.output.cleanedBitmapsAtProcessingDPI == Array(book.output.cleanedBitmapsAtProcessingDPI[4...5]))
+        #expect(again.manifest.leftOutMarks?.map(\.scans) == [[5]] && again.manifest.keptLightMarks == book.manifest.keptLightMarks)
+        // Alone, no mark is left out of the run: its manifest still tells why the mark stands there.
+        let alone = try await Self.run(reader, range: 6...6, book: book.manifest)
+        let third = try await Self.run(reader, range: 6...6, book: alone.manifest)
+        for run in [alone, third] {
+            #expect(run.output.cleanedBitmapsAtProcessingDPI[0] == book.output.cleanedBitmapsAtProcessingDPI[5])
+            #expect(run.manifest.leftOutMarks == nil && run.manifest.keptLightMarks == book.manifest.keptLightMarks)
+        }
+    }
+
     // MARK: - The text blocks and the zones of a tight book with side notes
 
     /// Six scans of a book whose paragraphs fuse with the notes beside them, at 600 dpi.

@@ -499,26 +499,38 @@ extension ScanTailorCLI {
         return parts.isEmpty ? nil : "Left out: " + parts.joined(separator: ", and ") + " (a watermark?). To keep \(marks.count == 1 ? "it" : "them"), give --keep-light-marks."
     }
 
-    /// One line on the light lines at the foot that may be a watermark or print and were kept (`nil` when there are none),
-    /// with the entry of the adjustments file that erases the first of them.
+    /// The lines on the light marks at the foot that were kept (`nil` when there are none), a line for each reason, with the
+    /// entry of the adjustments file that erases the first of them where it would take no print.
     public static func formatKeptLightMarks(_ manifest: BookProcessingManifest) -> String? {
         let lines = manifest.keptLightMarks ?? []
-        guard let first = lines.first else { return nil }
         let dpi = Double(max(1, manifest.processingDPI))
-        let scans = Set(lines.flatMap(\.scans)).sorted(), one = lines.count == 1
-        let what: String
-        if lines.contains(where: { $0.reason == .pageStandsStill }) {
-            what = (one ? "a light line recurs" : "\(lines.count) light lines recur") + " at the foot of \(scans.count) scan\(scans.count == 1 ? "" : "s"). "
-                + "\(one ? "It" : "They") may be a watermark or print: the page lies at the same place under \(one ? "it" : "them") on scan after scan, so the tool cannot tell. "
-        } else {
-            what = "a light line at the foot of \(scans.count == 1 ? "scan" : "scans") \(pageRanges(scans)). "
-                + "It may be a watermark or print: this run has too few scans to tell, and a run of the whole book may leave it out. "
+        func text(_ lines: [KeptLightMark], _ what: (_ scans: [Int], _ one: Bool) -> String, erase condition: String?) -> String? {
+            guard let first = lines.first else { return nil }
+            let said = "Kept: " + what(Set(lines.flatMap(\.scans)).sorted(), lines.count == 1)
+            guard let condition else { return said }
+            let name = "s\(first.scans.first ?? 1)" + (first.firstSide == .leftVerso ? "L" : first.firstSide == .rightRecto ? "R" : "")
+            let box = first.firstBox
+            let edges = [box.minX, box.minY, box.maxX, box.maxY].map { String(format: "\"%.2fin\"", Double($0) / dpi) }.joined(separator: ", ")
+            return said + " \(condition) an erase rectangle under \"pages\" in the adjustments file takes it off, scan by scan: "
+                + "\"\(name)\": { \"erase\": [[\(edges)]] }"
         }
-        let name = "s\(first.scans.first ?? 1)" + (first.firstSide == .leftVerso ? "L" : first.firstSide == .rightRecto ? "R" : "")
-        let box = first.firstBox
-        let edges = [box.minX, box.minY, box.maxX, box.maxY].map { String(format: "\"%.2fin\"", Double($0) / dpi) }.joined(separator: ", ")
-        return "Kept: " + what + "If it is a mark, an erase rectangle under \"pages\" in the adjustments file takes it off, scan by scan: "
-            + "\"\(name)\": { \"erase\": [[\(edges)]] }"
+        func on(_ scans: [Int]) -> String { "\(scans.count == 1 ? "scan" : "scans") \(pageRanges(scans))" }
+        // What the run could not judge is one line, whatever kept it from judging.
+        let doubtful = lines.filter { $0.reason == .pageStandsStill || $0.reason == .tooFewScans }
+        let parts = [
+            text(doubtful, { scans, one in
+                if doubtful.contains(where: { $0.reason == .pageStandsStill }) {
+                    return (one ? "a light line recurs" : "\(doubtful.count) light lines recur") + " at the foot of \(scans.count) scan\(scans.count == 1 ? "" : "s"). "
+                        + "\(one ? "It" : "They") may be a watermark or print: the page lies at the same place under \(one ? "it" : "them") on scan after scan, so the tool cannot tell."
+                }
+                return "a light line at the foot of \(on(scans)). "
+                    + "It may be a watermark or print: this run has too few scans to tell, and a run of the whole book may leave it out."
+            }, erase: "If it is a mark,"),
+            text(lines.filter { $0.reason == .inkRunsIn }, { scans, one in
+                "the light mark\(one ? "" : "s") at the foot of \(on(scans)). Other light ink runs into \(one ? "it" : "them") there (print, a note or a stain), and to erase the mark would cut that ink."
+            }, erase: nil),
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
     /// A line on the printed tints that the setting leaves white, and one on the flat grey areas that no setting draws
