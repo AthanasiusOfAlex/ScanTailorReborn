@@ -268,6 +268,26 @@ struct FontScaleAnalyzerTests {
         #expect(!decision.wasAntiBillboardClamped && !decision.isPhysicalScaleAmbiguous)
     }
 
+    @Test("The ceiling on a scan sheet judged from the type grows with the body size, so 11 pt is not held back where 10 pt was not")
+    func sheetCeilingFollowsTheBodySize() {
+        // simpson.1968: photographed spreads of 4032 x 2268 pt with a body of 24.61 pt. At 11 pt half the sheet (the
+        // page with the desk round it) is 12.5 x 14.1 in: over 11.5 x 14 in, which was set when the body came to 10 pt.
+        let probe = FontScaleAnalyzer.PageGlyphMetrics(
+            xHeightPixels: 11.8, capHeightPixels: 17.5, inferredEmHeightPixels: 24.61, strokeWidthPixels: 3,
+            baselineSpacingPixels: 30, declaredDPI: 72, declaredBodyPointSize: 24.61, inferredOpticalDPI: 177,
+            sampledGlyphCount: 250, chainedLineCount: 30, isBimodal: true, ocrLineCount: 0, confidence: 0.95
+        )
+        let sheet = [Size2D(width: 4032.0 / 72, height: 2268.0 / 72)]
+        let decision = FontScaleAnalyzer().estimatePreRasterScale(from: [probe], declaredPageSizesInches: sheet)
+        #expect(abs(24.61 * decision.scaleCorrectionFactor - 11) < 1e-9)
+        #expect(!decision.wasAntiBillboardClamped && !decision.isPhysicalScaleAmbiguous)
+        // The ceiling itself still holds: a sheet a quarter larger again is held back and said to be in doubt.
+        let larger = [Size2D(width: 1.25 * 4032.0 / 72, height: 1.25 * 2268.0 / 72)]
+        let held = FontScaleAnalyzer().estimatePreRasterScale(from: [probe], declaredPageSizesInches: larger)
+        #expect(held.wasAntiBillboardClamped)
+        #expect(24.61 * held.scaleCorrectionFactor < 11 - 0.5)
+    }
+
     @Test("areDeclaredPagesOversized, nominalProbeDPI, and estimatePreRasterScale gate calibrated vs camera-wrapper pages")
     func testOversizedPageGateAndPreRasterScaleDecision() {
         let analyzer = FontScaleAnalyzer()

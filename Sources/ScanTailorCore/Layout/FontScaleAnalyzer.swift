@@ -823,11 +823,13 @@ public struct FontScaleAnalyzer: Sendable {
 
         let rawScale = configuration.targetBodyEmPointSize / max(1e-6, medianDeclaredPt)
 
-        // Maximum anti-billboard ceiling scale for single output pages.
-        let maxAllowedW = isLandscapeSingle
+        // Maximum anti-billboard ceiling scale for single output pages. The ceilings were set when the body came to
+        // 10 pt; a sheet (the page with what lies round it) grows with the body size, so they grow with it here.
+        let ceilingGrowth = max(1.0, configuration.targetBodyEmPointSize / 10.0)
+        let maxAllowedW = ceilingGrowth * (isLandscapeSingle
             ? configuration.maxCalibratedSpreadWidthInches
-            : configuration.maxCalibratedPortraitWidthInches
-        let maxAllowedH = configuration.maxCalibratedPortraitHeightInches
+            : configuration.maxCalibratedPortraitWidthInches)
+        let maxAllowedH = ceilingGrowth * configuration.maxCalibratedPortraitHeightInches
         let maxBillboardScale = min(
             maxAllowedW / max(1e-6, medianSingleW),
             maxAllowedH / max(1e-6, medianSingleH)
@@ -865,7 +867,7 @@ public struct FontScaleAnalyzer: Sendable {
         // Prevent pathological over-shrinking below 3.5" physical page height, and enforce the anti-billboard ceiling.
         let minSafeScale = min(0.78, max(0.02, 3.5 / max(3.5, medianSingleH)))
         let proseScale = min(0.78, max(minSafeScale, rawScale))
-        let postProseExceedsMaxHeight = (medianSingleH * proseScale) > configuration.maxCalibratedPortraitHeightInches + 1e-6
+        let postProseExceedsMaxHeight = (medianSingleH * proseScale) > maxAllowedH + 1e-6
         let needsBillboardClamp = proseScale > maxBillboardScale + 1e-6
         let clampedScale = needsBillboardClamp ? max(0.02, min(proseScale, maxBillboardScale)) : proseScale
         let inferredOpticalDPI = safeRefDPI / clampedScale
