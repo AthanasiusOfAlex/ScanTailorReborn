@@ -47,7 +47,7 @@ struct LoadedScan: Sendable {
     let buffer: GrayscaleBuffer
     /// Set when the scan was a dithered bilevel image and its dither was turned back into gray.
     let descreen: DescreenRecord?
-    /// Whether the scan is a 1-bit image: its greys come from the resampling, not from the scan.
+    /// Whether the scan is a 1-bit image: its greys come from the resampling, not from the scan. It has no flat tint to find, only dots.
     var isBilevel = false
 }
 
@@ -151,11 +151,14 @@ struct SliceOutcome: Sendable, Codable {
     var scanFoot: ScanFoot? = nil
     /// The ink that fills small openings of the type (`nil` on a cover drawn whole).
     var fillings: PageFillings? = nil
+    /// The flat printed tints of the page (`nil` when it has none, or they are not looked for). Their pixels are black
+    /// in ``cleaned``, so that everything that measures the page takes them for print; the screen is drawn last.
+    var tint: TintLayer? = nil
 
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
-        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, scanFoot, fillings
+        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, scanFoot, fillings, tintRegions, tintMask
     }
 
     init(
@@ -206,6 +209,12 @@ struct SliceOutcome: Sendable, Codable {
         edgeGrey = try c.decodeIfPresent(EdgeInkGrey.self, forKey: .edgeGrey)
         scanFoot = try c.decodeIfPresent(ScanFoot.self, forKey: .scanFoot)
         fillings = try c.decodeIfPresent(PageFillings.self, forKey: .fillings)
+        if let regions = try c.decodeIfPresent([TintRegion].self, forKey: .tintRegions) {
+            guard let mask = try c.decode(CachedBitmap.self, forKey: .tintMask).bitmap else {
+                throw DecodingError.dataCorruptedError(forKey: .tintMask, in: c, debugDescription: "bitmap size mismatch")
+            }
+            tint = TintLayer(regions: regions, mask: mask)
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -230,6 +239,10 @@ struct SliceOutcome: Sendable, Codable {
         try c.encodeIfPresent(edgeGrey, forKey: .edgeGrey)
         try c.encodeIfPresent(scanFoot, forKey: .scanFoot)
         try c.encodeIfPresent(fillings, forKey: .fillings)
+        if let tint {
+            try c.encode(tint.regions, forKey: .tintRegions)
+            try c.encode(CachedBitmap(tint.mask), forKey: .tintMask)
+        }
     }
 }
 
@@ -303,6 +316,7 @@ extension BookPipelineCoordinator {
             String(reflecting: c.rectifierConfiguration),
             "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=marksOfType;edgeGrey=foot;scanFoot=1",
             String(reflecting: c.deskMaskerConfiguration),
+            "tint=\(c.tint.rawValue)",
             "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence);depth=sustained",
             "pageSize=\(String(reflecting: effectivePageSize))",
             "accelerator=\(String(reflecting: type(of: accelerator)))",
@@ -457,6 +471,7 @@ extension BookPipelineCoordinator {
                 geometry: geometry,
                 drawWhole: job.drawsWhole(slice.side),
                 measuresGrey: !loaded.isBilevel,
+                findsTints: configuration.tint != .off && !loaded.isBilevel,
                 context: context,
                 clock: &clock
             )
@@ -498,6 +513,7 @@ extension BookPipelineCoordinator {
         geometry: SourcePageGeometryRecord,
         drawWhole: Bool = false,
         measuresGrey: Bool = true,
+        findsTints: Bool = false,
         context: Pass1Context,
         clock: inout StageClock
     ) async throws(PipelineError) -> SliceOutcome {
@@ -576,6 +592,11 @@ extension BookPipelineCoordinator {
             }
         }
 
+        // 1b'. Flat printed tints, which the threshold leaves white.
+        let tint = findsTints ? clock.measure("pass1.tint") {
+            applyTints(to: &finalCleaned, page: finalGray)
+        } : nil
+
         let measured = await measureCleanedPage(finalCleaned, side: side, geometry: geometry, context: context, clock: &clock)
         // 1e. The ink that fills the small openings of the type. Whether it is taken away is decided for the whole book.
         let fillings = clock.measure("pass1.fillings") {
@@ -608,7 +629,18 @@ extension BookPipelineCoordinator {
             outcome.scanFoot = clock.measure("pass1.edgeGrey") { ScanFoot.measure(buffer, dpi: configuration.processingDPI) }
         }
         outcome.fillings = fillings
+        outcome.tint = tint
         return outcome
+    }
+
+    /// Finds the tints of `page` and draws them black in `cleaned`, its cleaned bitmap; the scribble that the threshold
+    /// made of their grain goes. With ``TintRendering/solid`` a tint that holds print is left as it was.
+    func applyTints(to cleaned: inout BinaryBitmap, page: borrowing GrayscaleBuffer) -> TintLayer? {
+        guard var (layer, print) = TintDetector().detect(in: page, ink: cleaned, keepingTintsWithPrint: configuration.tint == .halftone) else { return nil }
+        layer.mask = layer.mask.subtracting(print)
+        print.formBitwiseOr(layer.mask)
+        cleaned = print
+        return layer
     }
 
     /// What pass 1 measures on a cleaned page.
@@ -734,7 +766,10 @@ extension BookPipelineCoordinator {
         var clock = StageClock()
         var slice = slice
         let cutPieces = EraseEdgeInk.pieces(cutBy: rects, of: slice.cleaned, dpi: configuration.processingDPI)
-        for rect in rects { slice.cleaned.clear(rect) }
+        for rect in rects {
+            slice.cleaned.clear(rect)
+            slice.tint?.mask.clear(rect)
+        }
         // Text lines traced through a stamp go with it.
         slice.tracedLines.removeAll { line in
             rects.contains { r in

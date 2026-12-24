@@ -127,6 +127,8 @@ public struct ScanTailorCLI {
         public var outputDPI: Int = 300
         /// Turn dithered shading in bilevel scans back into gray before thresholding (`--no-descreen` turns it off).
         public var enableDescreen: Bool = true
+        /// How flat printed tints are drawn (`--tint`).
+        public var tint: TintRendering = .off
         public var usePortableBackend: Bool = false
         public var renderAllDiagnostics: Bool = false
         public var verticalRegistrationMode: VerticalRegistrationMode = .automatic
@@ -226,6 +228,7 @@ public struct ScanTailorCLI {
         var ocrDPI = 600
         var outputDPI = 300
         var enableDescreen = true
+        var tint: TintRendering = .off
         var usePortable = false
         var allDiagnostics = false
         var verticalMode: VerticalRegistrationMode = .automatic
@@ -421,6 +424,11 @@ public struct ScanTailorCLI {
                 guard i + 1 < args.count else { throw .missingValue(flag: arg) }
                 guard let dpi = Int(args[i + 1]), dpi == 300 || dpi == 600 else { throw .invalidOptionValue(flag: arg, value: args[i + 1]) }
                 outputDPI = dpi
+                i += 2
+            case "--tint":
+                guard i + 1 < args.count else { throw .missingValue(flag: arg) }
+                guard let rendering = TintRendering(rawValue: args[i + 1].lowercased()) else { throw .invalidOptionValue(flag: arg, value: args[i + 1]) }
+                tint = rendering
                 i += 2
             case "--no-descreen":
                 enableDescreen = false
@@ -622,6 +630,7 @@ public struct ScanTailorCLI {
         opts.ocrDPI = ocrDPI
         opts.outputDPI = outputDPI
         opts.enableDescreen = enableDescreen
+        opts.tint = tint
         opts.usePortableBackend = usePortable
         opts.renderAllDiagnostics = allDiagnostics
         opts.verticalRegistrationMode = verticalMode
@@ -830,6 +839,7 @@ public struct ScanTailorCLI {
         pipeConfig.scope = options.scope
         pipeConfig.keepsLightMarks = options.keepsLightMarks
         pipeConfig.openCounters = options.openCounters
+        pipeConfig.tint = options.tint
 
         let coordinator = BookPipelineCoordinator(configuration: pipeConfig)
         print("Processing '\(inputURL.lastPathComponent)' (\(reader.pageCount) source page(s))...")
@@ -1230,6 +1240,10 @@ public struct ScanTailorCLI {
             if finer > 0 { line += " | \(finer) page(s) with their own binarizeDPI" }
             lines.append(line)
         }
+        if let tint = manifest.tint {
+            let tinted = manifest.pages.filter { $0.tints?.isEmpty == false }
+            lines.append("Printed tints (\(tint)): \(tinted.reduce(0) { $0 + ($1.tints?.count ?? 0) }) on \(tinted.count) page(s)")
+        }
         let fallbackRecords = manifest.pages.compactMap(\.borderFallback)
         if !fallbackRecords.isEmpty {
             let excised = fallbackRecords.filter(\.didExcise).count
@@ -1446,6 +1460,9 @@ public struct ScanTailorCLI {
                                    of the smoothed page; larger files)
       --no-descreen                Keep dithered shading in 1-bit scans as it is (by default it is turned back into
                                    gray, so that gutter shadows disappear instead of becoming a dot pattern)
+      --tint <mode>                Flat printed tints (a grey ornament, a shaded box), which come out white otherwise:
+                                   solid draws them black (not where print lies on them), halftone as a screen of
+                                   dots as dark as the tint, off (default) leaves them white
       --scope <scope>              substantive (default): the book's pages, from the first front-matter page to the
                                    last page with text; blank pages and covers at the ends are left out, blank pages
                                    inside are kept. cover-to-cover: every scan, blank pages and covers included

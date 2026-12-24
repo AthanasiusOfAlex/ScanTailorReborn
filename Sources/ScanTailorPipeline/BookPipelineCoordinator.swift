@@ -239,6 +239,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// The small shapes filled in on this page (`nil` on a cover drawn whole, on a page without content and in older
     /// manifests).
     public var openings: PageOpenings?
+    /// The flat printed tints found on the page, in the frame of the content box (`nil` on a page without them, with
+    /// `--tint off`, and in older manifests).
+    public var tints: [TintRegion]?
 
     public init(
         outputPageIndex: Int,
@@ -430,6 +433,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// Resolution at which the run's pages were smoothed and thresholded, before any per-page `binarizeDPI`
     /// (`nil` for manifests written before the setting existed).
     public var binarizeDPI: Int?
+    /// How the run drew flat printed tints (`solid`, `halftone`; `nil` when it did not look for them, and in older
+    /// manifests).
+    public var tint: String?
     /// How the run went: parallel jobs, cache reuse and timings (`nil` for manifests written before Substep 6.3.2).
     /// It changes from run to run, so leave it out when comparing results.
     public var run: PipelineRunReport?
@@ -549,6 +555,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case sourceScanNumbers
         case smoothing
         case binarizeDPI
+        case tint
         case run
         case scope
         case coverHandling
@@ -592,6 +599,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.run = try container.decodeIfPresent(PipelineRunReport.self, forKey: .run)
         self.smoothing = try container.decodeIfPresent(String.self, forKey: .smoothing)
         self.binarizeDPI = try container.decodeIfPresent(Int.self, forKey: .binarizeDPI)
+        self.tint = try container.decodeIfPresent(String.self, forKey: .tint)
         self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
         self.coverHandling = try container.decodeIfPresent(String.self, forKey: .coverHandling)
         self.autoPruneBlankPages = try container.decodeIfPresent(Bool.self, forKey: .autoPruneBlankPages)
@@ -735,6 +743,8 @@ public struct BookPipelineCoordinator: Sendable {
         /// Whether dithered shading in bilevel scans is turned back into gray before thresholding (`--no-descreen`
         /// turns it off).
         public var enableDescreen: Bool
+        /// How flat printed tints are drawn (`--tint`); `.off` leaves them to the threshold, which makes them white.
+        public var tint: TintRendering = .off
 
         /// The binarizer of the scale probes. They measure glyphs to infer a scan's true resolution, so they
         /// threshold the page as it is, without contour smoothing or supersampling.
@@ -1313,6 +1323,8 @@ public struct BookPipelineCoordinator: Sendable {
         var blankEvidence: BlankEvidence? = nil
         /// The ink that fills small openings of the type, on the raster of ``cleanedBitmap``.
         var fillings: PageFillings? = nil
+        /// The page's flat printed tints, in the frame of `cleanedBitmap`.
+        var tint: TintLayer? = nil
     }
 
     /// Runs the complete 3-pass pipeline directly on an array of source `GrayscaleBuffer` scans
@@ -2076,6 +2088,7 @@ public struct BookPipelineCoordinator: Sendable {
         let scaledPages = textBlockScales.indices.filter { textBlockScales[$0] != nil }
         var resampledBitmaps = [BinaryBitmap?](repeating: nil, count: numbered.count)
         var resampledFillings = [PageFillings?](repeating: nil, count: numbered.count)
+        var resampledTints = [TintLayer?](repeating: nil, count: numbered.count)
         var scaleClock = StageClock()
         if !scaledPages.isEmpty {
             let start = ContinuousClock.now
@@ -2087,6 +2100,15 @@ public struct BookPipelineCoordinator: Sendable {
             for (i, k) in scaledPages.enumerated() {
                 var bitmap = resampled[i]
                 for rect in numbered[k].manualOverride?.eraseRects ?? [] { bitmap.clear(rect) }
+                if let tint = scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex].tint {
+                    let size = Size2I(width: bitmap.width, height: bitmap.height)
+                    resampledTints[k] = TintLayer(
+                        regions: tint.regions.map {
+                            TintRegion(box: TextBlockScaleNormalizer.scaled($0.box, by: factors[i], within: size), density: $0.density, holdsPrint: $0.holdsPrint)
+                        },
+                        mask: TextBlockScaleNormalizer.resample(tint.mask, by: factors[i])
+                    )
+                }
                 resampledBitmaps[k] = bitmap
             }
             let fillings = scaledPages.map { scanResults[numbered[$0].sourceIndex].slices[numbered[$0].sliceIndex].fillings }
@@ -2174,7 +2196,8 @@ public struct BookPipelineCoordinator: Sendable {
                     textBlockScale: textBlockScale,
                     drawnWhole: slice.drawnWhole,
                     blankEvidence: slice.isBlank == true ? slice.blankEvidence : nil,
-                    fillings: textBlockScale == nil ? slice.fillings : resampledFillings[k]
+                    fillings: textBlockScale == nil ? slice.fillings : resampledFillings[k],
+                    tint: resampledTints[k] ?? slice.tint
                 )
             )
         }
@@ -2527,6 +2550,9 @@ public struct BookPipelineCoordinator: Sendable {
         let cachedOCR = ocrEngine.map { CachedOCR(engine: $0, cache: cache) }
         let renderPlans = finalPlans
         let renderSources = pass1Pages.map(\.cleanedBitmap)
+        let renderTints = pass1Pages.map(\.tint)
+        let tintRendering = configuration.tint
+        let outputDPIValue = configuration.outputDPI
         let processingDPIValue = configuration.processingDPI
         let recognizesAtHalfResolution = configuration.recognizesAtHalfResolution
         let ocrLanguages = configuration.ocrLanguages
@@ -2536,8 +2562,30 @@ public struct BookPipelineCoordinator: Sendable {
         ) { (idx: Int) async throws(PipelineError) -> RenderedPage in
             var page = RenderedPage()
             let plan = renderPlans[idx]
-            let framed = page.clock.measure("pass3.render") { harmonizer.renderPage(from: renderSources[idx], plan: plan) }
-            let output = page.clock.measure("pass3.render") { shouldDownsample2x ? BinaryDownsampler.downsample2xPreservingWeight(framed) : framed }
+            var framed = page.clock.measure("pass3.render") { harmonizer.renderPage(from: renderSources[idx], plan: plan) }
+            var output = page.clock.measure("pass3.render") { shouldDownsample2x ? BinaryDownsampler.downsample2xPreservingWeight(framed) : framed }
+            // What is read and measured below is the page without its tints: a grey square is no letter.
+            var readable = output
+            if let tint = renderTints[idx], let box = plan.sourceContentBox {
+                page.clock.measure("pass3.tint") {
+                    var mask = harmonizer.renderPage(from: tint.mask, plan: plan)
+                    mask.formBitwiseAnd(framed)
+                    framed = framed.subtracting(mask)
+                    let scale = shouldDownsample2x ? 2 : 1
+                    let outputMask = shouldDownsample2x ? BinaryDownsampler.downsample2xPreservingWeight(mask).bitwiseAnd(output) : mask
+                    readable = output.subtracting(outputMask)
+                    if tintRendering == .halftone {
+                        let regions = tint.regions.map { region -> TintRegion in
+                            let x = plan.destinationOrigin.x + region.box.minX - box.minX, y = plan.destinationOrigin.y + region.box.minY - box.minY
+                            func half(_ v: Int) -> Int { Int((Double(v) / Double(scale)).rounded(.down)) }
+                            return TintRegion(
+                                box: Rect2I(minX: half(x) - 2, minY: half(y) - 2, maxX: half(x + region.box.width) + 2, maxY: half(y + region.box.height) + 2),
+                                density: region.density, holdsPrint: region.holdsPrint)
+                        }
+                        TintScreen.draw(regions, mask: outputMask, on: &output, dpi: outputDPIValue)
+                    }
+                }
+            }
             page.bitmap = output
             if let cachedOCR {
                 let start = ContinuousClock.now
@@ -2547,7 +2595,7 @@ public struct BookPipelineCoordinator: Sendable {
                     if !recognizesAtHalfResolution {
                         (page.observations, page.ocrReused, page.ocrComplete) = try await cachedOCR.recognize(framed, dpi: processingDPIValue, languages: ocrLanguages)
                     } else if shouldDownsample2x {
-                        (page.observations, page.ocrReused, page.ocrComplete) = try await cachedOCR.recognize(output, dpi: processingDPIValue / 2, languages: ocrLanguages)
+                        (page.observations, page.ocrReused, page.ocrComplete) = try await cachedOCR.recognize(readable, dpi: processingDPIValue / 2, languages: ocrLanguages)
                     } else {
                         let half = BinaryDownsampler.downsample2xPreservingWeight(framed)
                         (page.observations, page.ocrReused, page.ocrComplete) = try await cachedOCR.recognize(half, dpi: processingDPIValue / 2, languages: ocrLanguages)
@@ -2714,6 +2762,7 @@ public struct BookPipelineCoordinator: Sendable {
                     openings: openings.pages[idx]
                 )
             )
+            records[records.count - 1].tints = p1.tint?.regions
             if let renderedBitmap { outputBitmaps.append(renderedBitmap) }
             cleanedBitmaps.append(p1.cleanedBitmap)
         }
@@ -2833,6 +2882,7 @@ public struct BookPipelineCoordinator: Sendable {
         manifest.smoothing = configuration.binarizerConfiguration.smoothing.rawValue
         manifest.counterOpening = openings.report
         manifest.binarizeDPI = configuration.processingDPI * configuration.binarizerConfiguration.supersampling
+        manifest.tint = configuration.tint == .off ? nil : configuration.tint.rawValue
 
         func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) * 1e-18 }
         var timings: [PipelineRunReport.StageTiming] = [
