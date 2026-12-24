@@ -4,7 +4,13 @@ extension ScanTailorCLI {
     /// The line that says whether the small shapes that filled in on a soft scan were opened, and why (`nil` for a
     /// manifest written before it was recorded).
     public static func formatOpeningLine(_ manifest: BookProcessingManifest) -> String? {
-        guard let report = manifest.counterOpening else { return nil }
+        manifest.counterOpening.map { report in
+            formatOpening(report) + (report.isOpen
+                ? " In small type that was filled in, a letter may still be wrong: check figures and note numbers against the scan." : "")
+        }
+    }
+
+    private static func formatOpening(_ report: CounterOpeningReport) -> String {
         let what = "Small openings in the type (the eyes of e and a, the insides of figures): "
         let measure = report.medianPerThousand.map {
             "about \(Int($0.rounded())) eyes filled in per 1000 letters on the median page"

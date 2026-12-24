@@ -96,7 +96,26 @@ struct PageReviewLossTests {
         #expect(listed(10, of: 1000) != nil)
         // Few in number, on a page with next to no type.
         #expect(listed(4, of: 60) == nil)
+        #expect(Self.text(finding).contains("it redraws the whole book"))
+        // On a page with little type the count says it, not a rate.
+        let short = try #require(listed(5, of: 121))
+        #expect(Self.text(short).contains("a stamp or a title may be the cause") && !Self.text(short).contains("for every 1000"), "\(Self.text(short))")
+        // An opened page, with a manifest that does not say what stayed filled.
         #expect(listed(400, of: 1000, isOpen: true) == nil)
+    }
+
+    @Test("filled: a page whose small shapes stayed filled although the book was opened")
+    func stayedFilled() throws {
+        func listed(_ still: Int, of pieces: Int) -> ScanTailorCLI.PageReviewFinding? {
+            Self.third(Self.book {
+                $0[2].openings = PageOpenings(census: .init(filledOpenings: 400, pieces: pieces), isOpen: true, stillFilled: still)
+            })
+        }
+        let finding = try #require(listed(60, of: 2000)), text = Self.text(finding)
+        #expect(finding.lossKinds == ["filled"])
+        #expect(text.contains("stayed filled in on this page, although the book was opened: about 60 ") && text.contains("30 for every 1000 pieces"), "\(text)")
+        #expect(text.contains("compare the figures and the small letters with the scan") && !text.contains("--open-counters"))
+        #expect(listed(19, of: 2000) == nil && listed(4, of: 60) == nil)
     }
 
     @Test("apart: a page where letters came apart when it was opened")

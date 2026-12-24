@@ -343,7 +343,12 @@ struct CounterOpenerTests {
         let decoded = try JSONDecoder().decode(BookProcessingManifest.self, from: JSONEncoder().encode(auto.manifest))
         #expect(decoded.counterOpening == report && decoded.pages[0].openings == auto.manifest.pages[0].openings)
         let line = try #require(ScanTailorCLI.formatOpeningLine(auto.manifest))
-        #expect(line.contains("opened, because the scan is soft"))
+        #expect(line.contains("opened, because the scan is soft") && line.contains("check figures and note numbers against the scan"))
+        // The bays of the "3" are not eyes; every "e" and "a" is open.
+        let openings = try #require(auto.manifest.pages[0].openings), still = try #require(openings.stillFilled)
+        #expect(still * 4 <= openings.census.filledOpenings, "\(still) of \(openings.census.filledOpenings)")
+        #expect(off.manifest.pages[0].openings?.stillFilled == nil)
+        #expect(ScanTailorCLI.formatOpeningLine(off.manifest)?.contains("note numbers") == false)
         #expect(ScanTailorCLI.formatManifestSummary(auto.manifest).contains(line))
         #expect(ScanTailorCLI.formatOpeningLine(off.manifest)?.contains("as asked (--open-counters off") == true)
     }

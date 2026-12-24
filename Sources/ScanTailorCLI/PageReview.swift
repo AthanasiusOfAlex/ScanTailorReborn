@@ -59,6 +59,10 @@ extension ScanTailorCLI {
         /// a book is opened from 30 on (``CounterOpeningReport/threshold``), so a book in between is listed.
         static let filledPerThousand = 10.0
         static let filledCount = 5
+        /// On a page with fewer pieces of type a rate says little: the count alone lists it, and the message says that a
+        /// stamp or a title may be the cause. No count tells the two apart: donagan.1977 p2 (10 pits in the figures of a
+        /// stamp, 152 pieces) is a false alarm, hofstadter.1970 p2 (5 in 121, in the title and in "Philosopher") is not.
+        static let filledShortPage = 200
         /// Pieces of type that the opening took apart, per 1000, and their number, from which a page is listed. The pages
         /// of the soft samples have 2 to 10: letters, dots and accents that had run into one another.
         static let apartPerThousand = 30.0
@@ -102,7 +106,8 @@ extension ScanTailorCLI {
     ///   (0.05 in) plus 2 px, where a box pushed in to fit is left (rule F1);
     /// - `hang`: a mark at a line end is drawn past the canvas;
     /// - `filled`: at least 10 small openings of the type (the eyes of e and a, the insides of figures) per 1000 pieces
-    ///   are filled in, and at least 5, on a page where they were not opened (``PageOpenings``);
+    ///   are filled in, and at least 5 (the count alone on a page of fewer than 200 pieces), on the page as it is drawn: found
+    ///   where the book was not opened, still filled where it was (``PageOpenings``);
     /// - `apart`: at least 30 pieces of type per 1000 came apart when the filled-in shapes were opened, and at least 8;
     /// - `solid`: words of the page as drawn are solid bars of ink (``CounterOpener/solidWords(in:box:coreHeight:dpi:)``).
     ///
@@ -840,12 +845,20 @@ extension ScanTailorCLI {
 
         // Print that is drawn and cannot be read.
         if let openings = record.openings {
-            let filled = openings.census.filledOpenings, rate = openings.census.perThousand
-            if !openings.isOpen, filled >= LossGuard.filledCount, rate >= LossGuard.filledPerThousand {
+            // On an opened page those that stayed filled (a manifest from before they were counted has none).
+            let filled = openings.isOpen ? openings.stillFilled ?? 0 : openings.census.filledOpenings, pieces = openings.census.pieces
+            let rate = CounterOpener.Census(filledOpenings: filled, pieces: pieces).perThousand
+            let isShort = pieces < LossGuard.filledShortPage
+            if filled >= LossGuard.filledCount, isShort || rate >= LossGuard.filledPerThousand {
                 loss.kinds.append("filled")
-                loss.reasons.append("small shapes are filled in on this page: about \(filled) (the eyes of e and a, the insides "
-                    + "of figures and ornaments), \(Int(rate.rounded())) for every 1000 pieces of type; compare them with the scan, "
-                    + "and try --open-counters on")
+                let number = "about \(filled) (the eyes of e and a, the insides of figures and ornaments, the gaps between letters), "
+                    + (isShort ? "on a page with little type, where a stamp or a title may be the cause; "
+                        : "\(Int(rate.rounded())) for every 1000 pieces of type; ")
+                loss.reasons.append(openings.isOpen
+                    ? "small shapes stayed filled in on this page, although the book was opened: " + number
+                        + "compare the figures and the small letters with the scan"
+                    : "small shapes are filled in on this page: " + number
+                        + "compare them with the scan, and try --open-counters on (it redraws the whole book)")
             }
             if let apart = openings.piecesApart, apart >= LossGuard.apartCount,
                1000 * Double(apart) >= LossGuard.apartPerThousand * Double(openings.census.pieces) {
@@ -862,7 +875,7 @@ extension ScanTailorCLI {
                 let one = words.count == 1, r = largest(words)
                 loss.reasons.append("\(count(words.count, "word")) or \(one ? "bar is" : "bars are") solid ink (\(one ? "" : "largest ")\(size(r)), "
                     + "\(f(inches(r.minX))) in from the left and \(f(inches(r.minY))) in from the top of the page): "
-                    + "\(one ? "it" : "they") cannot be read here; compare with the scan")
+                    + "\(one ? "it" : "they") cannot be read here, or not in full; compare with the scan")
             }
         }
 
