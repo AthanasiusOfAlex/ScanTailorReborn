@@ -30,6 +30,59 @@ public enum TintScreen {
     /// The side of the cell in output pixels: 0.02 in, which is 71 dots to the inch along the diagonal.
     static func cell(dpi: Int) -> Int { max(4, Int((Double(dpi) * 0.02 / 2).rounded()) * 2) }
 
+    // MARK: - A whole picture
+
+    /// A grey page drawn as dots: every output pixel is black when its grey is darker than its place in the cell. Black
+    /// type stays solid and the lightest ground stays paper, so that only what lies between turns into dots.
+    ///
+    /// The bitmap has the size of `gray`. For an output of half its resolution it is made of blocks of 2×2 pixels, which
+    /// ``halvingBlocks(of:)`` reads back exactly wherever the page was placed on its canvas.
+    public static func picture(of gray: borrowing GrayscaleBuffer, outputDPI: Int) -> BinaryBitmap {
+        let block = max(1, gray.dpi / max(1, outputDPI))
+        let width = (gray.width + block - 1) / block, height = (gray.height + block - 1) / block
+        var levels = [UInt8](repeating: 255, count: width * height)
+        var histogram = [Int](repeating: 0, count: 256)
+        for y in 0..<height {
+            for x in 0..<width {
+                var sum = 0, count = 0
+                for py in (y * block)..<min(gray.height, (y + 1) * block) {
+                    for px in (x * block)..<min(gray.width, (x + 1) * block) { sum += Int(gray.pixels[py * gray.width + px]); count += 1 }
+                }
+                let level = sum / max(1, count)
+                levels[y * width + x] = UInt8(level)
+                histogram[level] += 1
+            }
+        }
+        // White is the lightest hundredth of the page, but never darker than a mid grey: a black cover stays black.
+        var white = 255, seen = 0
+        while white > 110, seen + histogram[white] < width * height / 100 { seen += histogram[white]; white -= 1 }
+        let paper = 0.90, black = 0.12
+        let cell = cell(dpi: outputDPI)
+        let ranks = ranks(cell: cell)
+        var picture = BinaryBitmap(width: gray.width, height: gray.height, initialBlack: false)
+        for y in 0..<gray.height {
+            let by = y / block
+            for x in 0..<gray.width {
+                let bx = x / block
+                let light = (Double(levels[by * width + bx]) / Double(white) - black) / (paper - black)
+                if (Double(ranks[by % cell * cell + bx % cell]) + 0.5) / Double(cell * cell) < 1 - light { picture[x, y] = true }
+            }
+        }
+        return picture
+    }
+
+    /// Half the size of `picture`, by one pixel of every 2×2 block. Counting the pixels of a block instead would blur
+    /// the dots wherever the page stands at an odd place.
+    public static func halvingBlocks(of picture: borrowing BinaryBitmap) -> BinaryBitmap {
+        var half = BinaryBitmap(width: max(1, picture.width / 2), height: max(1, picture.height / 2), initialBlack: false)
+        for y in 0..<min(half.height, picture.height) {
+            for x in 0..<min(half.width, picture.width) where picture[2 * x, 2 * y] { half[x, y] = true }
+        }
+        return half
+    }
+
+    // MARK: - Tints
+
     /// Replaces the pixels of `mask` in `page` by a screen: inside each region's box, dots at its density. The lattice
     /// starts at the middle of the box, so equal squares get equal dots.
     public static func draw(_ regions: [TintRegion], mask: borrowing BinaryBitmap, on page: inout BinaryBitmap, dpi: Int) {

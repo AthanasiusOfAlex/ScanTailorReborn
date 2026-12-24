@@ -1325,6 +1325,8 @@ public struct BookPipelineCoordinator: Sendable {
         var fillings: PageFillings? = nil
         /// The page's flat printed tints, in the frame of `cleanedBitmap`.
         var tint: TintLayer? = nil
+        /// A cover drawn in dots, in place of `cleanedBitmap` on the output page.
+        var picture: BinaryBitmap? = nil
     }
 
     /// Runs the complete 3-pass pipeline directly on an array of source `GrayscaleBuffer` scans
@@ -2197,7 +2199,8 @@ public struct BookPipelineCoordinator: Sendable {
                     drawnWhole: slice.drawnWhole,
                     blankEvidence: slice.isBlank == true ? slice.blankEvidence : nil,
                     fillings: textBlockScale == nil ? slice.fillings : resampledFillings[k],
-                    tint: resampledTints[k] ?? slice.tint
+                    tint: resampledTints[k] ?? slice.tint,
+                    picture: slice.picture
                 )
             )
         }
@@ -2551,6 +2554,7 @@ public struct BookPipelineCoordinator: Sendable {
         let renderPlans = finalPlans
         let renderSources = pass1Pages.map(\.cleanedBitmap)
         let renderTints = pass1Pages.map(\.tint)
+        let renderPictures = pass1Pages.map(\.picture)
         let tintRendering = configuration.tint
         let outputDPIValue = configuration.outputDPI
         let processingDPIValue = configuration.processingDPI
@@ -2584,6 +2588,12 @@ public struct BookPipelineCoordinator: Sendable {
                         }
                         TintScreen.draw(regions, mask: outputMask, on: &output, dpi: outputDPIValue)
                     }
+                }
+            }
+            if let picture = renderPictures[idx] {
+                output = page.clock.measure("pass3.tint") {
+                    let placed = harmonizer.renderPage(from: picture, plan: plan)
+                    return shouldDownsample2x ? TintScreen.halvingBlocks(of: placed) : placed
                 }
             }
             page.bitmap = output

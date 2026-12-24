@@ -281,6 +281,33 @@ struct TintTests {
         #expect(try JSONDecoder().decode(BookProcessingManifest.self, from: json).tint == nil)
     }
 
+    // MARK: - Covers
+
+    @Test("A cover drawn in dots: white type on a dark grey ground stays white, the ground is an even grey, black type is solid")
+    func drawsACoverInDots() {
+        var cover = Self.page(width: 1200, height: 1600, paper: 90)
+        Self.fill(&cover, Rect2I(x: 200, y: 200, width: 600, height: 100), 240)
+        Self.fill(&cover, Rect2I(x: 300, y: 230, width: 40, height: 40), 10)
+        let picture = TintScreen.picture(of: cover, outputDPI: 300)
+        #expect(picture.width == 1200 && picture.height == 1600)
+        #expect(picture.cropped(to: Rect2I(x: 400, y: 200, width: 400, height: 100)).countBlackPixels() == 0)
+        #expect(Self.share(picture, Rect2I(x: 300, y: 230, width: 40, height: 40)) == 1)
+        let ground = Self.share(picture, Rect2I(x: 120, y: 600, width: 960, height: 960))
+        #expect(ground > 0.6 && ground < 0.75, "\(ground)")
+        // The reduction reads the same dots back wherever the page was placed.
+        let even = TintScreen.halvingBlocks(of: picture)
+        var moved = BinaryBitmap(width: 1210, height: 1610, initialBlack: false)
+        moved.blit(from: picture, at: Point2I(x: 5, y: 3))
+        let odd = TintScreen.halvingBlocks(of: moved)
+        #expect(odd.cropped(to: Rect2I(x: 3, y: 2, width: 590, height: 790)) == even.cropped(to: Rect2I(x: 0, y: 0, width: 590, height: 790)))
+    }
+
+    @Test("A cover without anything light stays dark")
+    func keepsABlackCoverBlack() {
+        let picture = TintScreen.picture(of: Self.page(width: 600, height: 600, paper: 30), outputDPI: 300)
+        #expect(picture.countBlackPixels() > 600 * 600 * 8 / 10)
+    }
+
     @Test("--tint takes solid, halftone and off, and is off unless asked for")
     func parsesTheOption() throws {
         #expect(try ScanTailorCLI.parseProcessOptions(["in.pdf", "-o", "out.pdf"]).tint == .off)

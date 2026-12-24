@@ -1462,7 +1462,8 @@ public struct ScanTailorCLI {
                                    gray, so that gutter shadows disappear instead of becoming a dot pattern)
       --tint <mode>                Flat printed tints (a grey ornament, a shaded box), which come out white otherwise:
                                    solid draws them black (not where print lies on them), halftone as a screen of
-                                   dots as dark as the tint, off (default) leaves them white
+                                   dots as dark as the tint, off (default) leaves them white. halftone also draws the
+                                   covers that --scope cover-to-cover keeps as pictures in dots
       --scope <scope>              substantive (default): the book's pages, from the first front-matter page to the
                                    last page with text; blank pages and covers at the ends are left out, blank pages
                                    inside are kept. cover-to-cover: every scan, blank pages and covers included

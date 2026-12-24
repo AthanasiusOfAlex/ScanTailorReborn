@@ -154,11 +154,14 @@ struct SliceOutcome: Sendable, Codable {
     /// The flat printed tints of the page (`nil` when it has none, or they are not looked for). Their pixels are black
     /// in ``cleaned``, so that everything that measures the page takes them for print; the screen is drawn last.
     var tint: TintLayer? = nil
+    /// A cover drawn as a picture in dots (`--tint halftone`), the size of ``cleaned``. It is what the output shows;
+    /// ``cleaned`` stays the page that is measured and read.
+    var picture: BinaryBitmap? = nil
 
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
-        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, scanFoot, fillings, tintRegions, tintMask
+        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, scanFoot, fillings, tintRegions, tintMask, picture
     }
 
     init(
@@ -215,6 +218,12 @@ struct SliceOutcome: Sendable, Codable {
             }
             tint = TintLayer(regions: regions, mask: mask)
         }
+        if let stored = try c.decodeIfPresent(CachedBitmap.self, forKey: .picture) {
+            guard let bitmap = stored.bitmap else {
+                throw DecodingError.dataCorruptedError(forKey: .picture, in: c, debugDescription: "bitmap size mismatch")
+            }
+            picture = bitmap
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -243,6 +252,7 @@ struct SliceOutcome: Sendable, Codable {
             try c.encode(tint.regions, forKey: .tintRegions)
             try c.encode(CachedBitmap(tint.mask), forKey: .tintMask)
         }
+        if let picture { try c.encode(CachedBitmap(picture), forKey: .picture) }
     }
 }
 
@@ -519,7 +529,7 @@ extension BookPipelineCoordinator {
     ) async throws(PipelineError) -> SliceOutcome {
         let accelerator = context.accelerator
         if drawWhole {
-            return clock.measure("pass1.cover") { wholeCover(buffer, side: side, edits: edits, context: context) }
+            return clock.measure("pass1.cover") { wholeCover(buffer, side: side, edits: edits, asPicture: findsTints && configuration.tint == .halftone, context: context) }
         }
 
         // 1a. Multi-scale deskew.
@@ -769,6 +779,7 @@ extension BookPipelineCoordinator {
         for rect in rects {
             slice.cleaned.clear(rect)
             slice.tint?.mask.clear(rect)
+            slice.picture?.clear(rect)
         }
         // Text lines traced through a stamp go with it.
         slice.tracedLines.removeAll { line in
@@ -801,7 +812,11 @@ extension BookPipelineCoordinator {
 
     /// A cover drawn whole: thresholded and despeckled, but not deskewed (unless a skew edit says so), not dewarped,
     /// not cleaned of dark borders (a band of its ground can touch the edge), and its content box is the whole page.
-    private func wholeCover(_ buffer: GrayscaleBuffer, side: PageSide, edits: HeavyPageEdits, context: Pass1Context) -> SliceOutcome {
+    /// `asPicture` also draws its grey image in dots: the threshold makes weave noise of a cloth, and blotches or
+    /// outlines of a dark ground.
+    private func wholeCover(
+        _ buffer: GrayscaleBuffer, side: PageSide, edits: HeavyPageEdits, asPicture: Bool, context: Pass1Context
+    ) -> SliceOutcome {
         let accelerator = context.accelerator
         let skewEstimate = SkewEstimate(angleDegrees: 0, confidence: 1, retainedComponentCount: 0, retainedPixelCount: 0)
         let skew = edits.skewDegrees ?? 0
@@ -837,6 +852,7 @@ extension BookPipelineCoordinator {
             isBlank: false
         )
         outcome.drawnWhole = true
+        if asPicture { outcome.picture = TintScreen.picture(of: gray, outputDPI: configuration.outputDPI) }
         return outcome
     }
 }
