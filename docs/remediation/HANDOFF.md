@@ -1,9 +1,10 @@
 # Remediation of the v1.1.0 findings: handoff
 
-**Last updated:** 2026-12-24, 03:54, **session 8 closed** (fix 8, the text layer). Everything is committed on
-`fix/v110-findings` (cut from `main` at `42b5f02`, head `f2635c9` before this entry, fast suite green); the closing
-ring is `fix-s8d`. **Nothing of session 8 is pushed, merged or tagged: the user is asked about a release
-v1.2.0**, and the Homebrew formula changes with it (finding 9 of the session 8 log). The branch stays until then.
+**Last updated:** 2026-12-24, 07:25, **session 8 closed** (fix 8, the text layer; closing ring `fix-s8d`) **and
+released as v1.2.0** on the user's word: tag `v1.2.0` on `d834df4`, `main` pushed; the Homebrew tap delivers 1.2.0
+(commit `69eb26b` there, built from source by `brew`, `brew test` and `brew audit --strict` exit 0); the installed
+plugin is 1.2.0 and its SKILL.md equals the repository's. The formula no longer needs `--build-system native`
+(it deletes `CC`; finding 9 of the session 8 log). See "Release v1.2.0" at the end of the session 8 entry.
 **Release v1.1.4** was made on 2026-12-23, on the user's word, after session 7: session 7 is in it (tag `v1.1.4`
 on `362434a`, `main` pushed; the Homebrew tap delivers 1.1.4, commit `2a41f12` there, built from source with
 `brew test` and `brew audit --strict` exit 0; the plugin manifest says 1.1.4). It fixes a fault of v1.1.3
@@ -16,7 +17,9 @@ Earlier releases: v1.1.3 and v1.1.2 on 2026-12-17, v1.1.1 on 2026-12-15.
 **Branch:** session 7 ran on `fix/v110-findings`, cut from `main` at `19b63ad`; it was merged into `main`
 (fast-forward) with the release and deleted here (it was never pushed). A session cuts the branch again from
 `main`.
-**Next:** the user's word on v1.2.0, then session 9 (losses before the content box, junk, scale).
+Session 8 ran on `fix/v110-findings` too, cut from `main` at `316a100`; merged (fast-forward) with the release
+of v1.2.0 and deleted here.
+**Next:** session 9 (losses before the content box, junk, scale).
 [RESUME.md](RESUME.md) holds the prompt for it.
 **Cleared on 2026-12-23, on the user's word:** the six worktrees of session 7 under `.claude/worktrees/` (about
 3.8 GB; none held an uncommitted or untracked file). Their six branches `worktree-agent-…` stay, with the three
@@ -222,7 +225,7 @@ two hours. Weekly, all models: 9 % to 24 %; Fable: 7 % to 14 %. The arbiter's co
 | 5 | Layout rulings R8, R3, R4, R7, and placement (2.4) | **Done** (2026-12-17, in two parts); see the two session log entries. Closing run `fix-s5d`. Released in v1.1.2 |
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | **Done** (2026-12-17); see the session log. Closing run `fix-s6c`. Released in v1.1.3 |
 | 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | **Done** (2026-12-23; release v1.1.4) |
-| 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | **Done** (2026-12-24); see the session log. Closing run `fix-s8d`. The user is asked about v1.2.0 |
+| 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | **Done** (2026-12-24); see the session log. Closing run `fix-s8d`. Release v1.2.0 |
 | 9 | Losses before the content box (B3, B4, B2, 2.6), junk (2.3), scale (R2) | Open |
 | 10 | Camera pages (2.5), memory (2.7), the rest of 2.8 | Open |
 | 11 | Closure: full rerun, audit, operator retest, closure table, release proposal | Open |
@@ -424,6 +427,8 @@ All in `ContentBoxDetector.swift` and the placement code; one writer.
     27.3, on this machine since 2026-12-20) fails under Homebrew's compiler shim at `Sources/CTesseract/ctesseract.c`
     without a message; outside Homebrew the same command builds. SwiftPM calls `native` deprecated: find the
     cause before the release of v1.2.0 (the log of a failed build is `~/Library/Logs/Homebrew/scantailor-reborn/`).
+    **Done with v1.2.0:** the cause is Homebrew's `clang` shim under an empty environment; the formula deletes
+    `CC` and builds with the default build system.
 - **Exit:** `<lib>/tools/textlayer-fit.py` good on all 26. **Ask the user about a release v1.2.0.**
 
 ### Session 9: losses before the content box, junk, scale
@@ -1987,8 +1992,9 @@ equals the repository's).
 ### Session 8 (2026-12-23 to 24): the text layer
 
 **Closed at 03:54 on 2026-12-24.** Branch `fix/v110-findings`, cut from `main` at `42b5f02`, head `f2635c9`
-before this entry; `scripts/test.sh fast` exit 0 (708 tests). Nothing is pushed, merged or tagged: **the
-user is asked about v1.2.0.** Ledger: `<lib>/runs/fix/STATUS.md`; agents' folders, logs and measures under
+before this entry (the merge base is `316a100`); `scripts/test.sh fast` exit 0 (708 tests). At the close nothing
+was pushed, merged or tagged; **the user said "Release v1.2.0" the same morning** (see "Release v1.2.0" below).
+Ledger: `<lib>/runs/fix/STATUS.md`; agents' folders, logs and measures under
 `<lib>/runs/fix/adhoc/s8/`.
 
 **Commits, in order:** `49ed380` (2.1: each line fits its box through the page matrix; no ligatures), `e89ecbf`
@@ -2151,9 +2157,21 @@ by the ink's white gaps: not built); with two engines a tall box of Vision ties 
 judged by the length of its text when the confidences are close; the stain rule and dot leaders at a pitch
 under 0.05 in (a drawn page only); Tesseract's code for Kurdish is `kmr`, the map says `kur`. The thresholds of
 the order (29) and of the fill were set on the samples they are measured on; none was held back.
-**At the release:** the formula (`ENV.delete("CC")`, no `--build-system native`; `adhoc/s8/diag-brew/
-formula.diff`) with `brew install`, `brew test`, `brew audit --strict`; then `docs/DEVELOPMENT.md` line 110 and
-the note in the plan of session 8.
+**Release v1.2.0 (2026-12-24, on the user's word).** "Releasing" in `docs/DEVELOPMENT.md`, step by step. Before
+the tag, the formula's new build line (`ENV.delete("CC")`, then `swift build --disable-sandbox -c release`, no
+`--build-system native`) was proved by a real `brew reinstall --build-from-source` of v1.1.4 and `brew test`
+(exit 0), so the tagged `docs/DEVELOPMENT.md` describes the formula as it is. Then: the changelog section headed
+v1.2.0, the plugin manifest set to 1.2.0 and the build note of "Releasing" corrected (`d834df4`);
+`scripts/test.sh fast` exit 0; `fix/v110-findings` merged into `main` by fast-forward, `main` and the tag
+`v1.2.0` pushed; the tap's formula set to the tag's tarball (sha256 `106d8a57…330b`) and pushed (`69eb26b`) after
+`brew upgrade --build-from-source` (built in 1 min 21 s), `brew test` and `brew audit --strict` (exit 0). **The
+installed tool was checked on a sample:** `/opt/homebrew/bin/scantailor-reborn-cli` on anscombe.1963 gives the 14
+page images of `fix-s8d` by hash and the same hidden text (4,851 words), `qpdf --check` exit 0. Step 6: the
+marketplace was listed; `claude plugin marketplace update scantailor-reborn` and `claude plugin update
+scantailor-reborn@scantailor-reborn` moved the installed plugin from 1.1.4 to 1.2.0, and the installed SKILL.md
+equals the repository's (a running session reads the new skill after a restart). No GitHub release page, as
+before. The debug suite was not run (the user's rule). The branch `fix/v110-findings` is deleted here after the
+merge; it was never pushed.
 
 **The disk:** 58 GB free. Of this session: `fix-s8a`, `fix-s8b`, `fix-s8c` (1.6 GB each), the `dev-s8-*` runs
 (1 GB), `<lib>/runs/fix/retest-s8/SLE.2/work/`, `adhoc/s8/arbiter-dup/` and the worktrees under

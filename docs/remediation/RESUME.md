@@ -6,16 +6,11 @@ twelve sessions. **Sessions 0 to 8 are done.** The plan, the rulings, the rules 
 
 ## Where things stand
 
-- **Session 8 (the text layer) is closed and not released.** Its work is on the branch `fix/v110-findings`
-  (cut from `main` at `42b5f02`), committed, with the fast suite green; nothing of it is pushed, merged or
-  tagged. **The user was asked about a release v1.2.0 at the close of session 8. If this conversation does not
-  hold their answer, ask again before anything else**, and go on with session 9 on the same branch while they
-  decide. On a yes: "Releasing" in `docs/DEVELOPMENT.md`; the formula changes with this release
-  (`ENV.delete("CC")` before `swift build`, and no `--build-system native`:
-  `<lib>/runs/fix/adhoc/s8/diag-brew/formula.diff`; proved by builds in Homebrew's environment, not yet by
-  `brew install`, `brew test` and `brew audit --strict`, which belong to the release), then
-  `docs/DEVELOPMENT.md` line 110 and the note in the plan of session 8 are corrected; the plugin is updated
-  both ways (step 6 there).
+- **Session 8 (the text layer) is closed and released as v1.2.0** (2026-12-24, on the user's word): tag
+  `v1.2.0` on `d834df4`, `main` pushed, the Homebrew tap at 1.2.0 (the formula deletes `CC` and no longer
+  passes `--build-system native`), the installed plugin at 1.2.0. The branch `fix/v110-findings` was merged by
+  fast-forward and deleted: **cut it again from `main`** for session 9. Nothing more is pushed, merged or
+  tagged without the user's word.
 - **What session 8 changed** (session log in the handoff): the hidden text lies on the printed lines; columns
   are written one after the other; with the default engine, print that Apple Vision leaves out is read a second
   time by Tesseract and added from a confidence of 0.8 (`--no-ocr-fill`); with two engines no line is written
@@ -56,7 +51,7 @@ the session 7 and session 8 entries of the log).
 
 1. Read the handoff's header, the plan of session 9, the closure rows it names (B2, B3, B4, 2.3, 2.6, R2), and
    those sections of FINDINGS; not the whole log. Read the usage limits and write the reading into the ledger
-   (`<lib>/runs/fix/STATUS.md`). If the user has not answered about v1.2.0, ask.
+   (`<lib>/runs/fix/STATUS.md`).
 2. **B3:** the descreener's 10 px minimum in the dither zone (`BilevelDescreener.swift:182-189`) becomes aware
    of context, like `BorderAndSpeckleCleaner.despecklePreservingDiacritics`. Assertion: the dot of "immaturi",
    vermeersch.1932 p17. Red first.
