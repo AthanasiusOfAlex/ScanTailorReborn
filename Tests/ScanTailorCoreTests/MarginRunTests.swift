@@ -62,7 +62,27 @@ struct MarginRunTests {
 
     // MARK: - What the tool says
 
-    @Test("One line names the pages; they are not listed in Pages to check for it")
+    @Test("Pieces left out are listed in Pages to check, unless they stand at the same place on three pages")
+    func theList() throws {
+        // `places`: page index -> top of the piece left out there. 30 px tall: smaller than print by the loss guard's size.
+        func book(_ places: [Int: Int], height: Int = 30) -> BookProcessingManifest {
+            PageReviewLossTests.book { pages in
+                for (i, y) in places {
+                    pages[i] = PageReviewLossTests.page(i, rejected: [Rejected(box: Rect2I(x: 300, y: y, width: 48, height: height), reason: .marginRun)])
+                }
+            }
+        }
+        for height in [30, 140] {
+            #expect(ScanTailorCLI.reviewFindings(book([0: 2000, 2: 2000, 4: 2001], height: height)).isEmpty)
+            #expect(ScanTailorCLI.reviewFindings(book([0: 2000, 2: 2000], height: height)).map(\.page) == [1, 3])
+            let some = ScanTailorCLI.reviewFindings(book([0: 2000, 2: 2000, 4: 2000, 5: 2300], height: height))
+            #expect(some.map(\.page) == [6])
+            #expect(some.first?.lossKinds == ["run"])
+            #expect(some.first?.suggestion?.contains("widened") == true, "the box suggested takes the piece in")
+        }
+    }
+
+    @Test("One line names the pages")
     func theLine() throws {
         let piece = Rect2I(x: 300, y: 2000, width: 60, height: 140)   // print-sized, on no other page at this place
         func book(_ indices: [Int], box: Rect2I? = PageReviewLossTests.box) -> BookProcessingManifest {
@@ -74,7 +94,7 @@ struct MarginRunTests {
             }
         }
         let m = book([0, 2, 3, 4])
-        #expect(ScanTailorCLI.reviewFindings(m).isEmpty)
+        #expect(ScanTailorCLI.reviewFindings(m).map(\.page) == [1, 3, 4, 5], "each piece stands at a place of its own")
         let line = "Left out: writing or marks that run down the side margin on pages 1, 3-5 (a download stamp?). "
             + "If it is print, set contentBox on those pages."
         #expect(ScanTailorCLI.formatPageTable(m).contains(line))

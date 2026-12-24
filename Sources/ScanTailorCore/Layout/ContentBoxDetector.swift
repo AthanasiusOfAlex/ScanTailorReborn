@@ -1037,7 +1037,7 @@ public struct ContentBoxDetector: Sendable {
         // A column of section or page numbers beside the text can sit in the outer edge strip of a tightly cut
         // scan, where it was set aside above as border noise: take it back when it is one. Not in the strip at the
         // cut: the dots of a gutter shadow are glyph-sized and stacked.
-        let marginRuns = allClusters.filter { Self.isRunDownTheMargin($0, scale: scale) }
+        let marginRuns = allClusters.filter { Self.isTurnedWord($0, scale: scale) }
         let spareGlyphs = allClusters.filter { cluster in
             let box = cluster.exactBounds
             return !retainedAll.contains(cluster) && !inSplitStrip(box)
@@ -1356,6 +1356,18 @@ public struct ContentBoxDetector: Sendable {
     static func isRunDownTheMargin(_ cluster: Cluster, scale: Double) -> Bool {
         let box = cluster.exactBounds
         return Double(box.height) >= 0.3 * 600.0 * scale && box.height >= 3 * box.width && (cluster.pieceCount ?? 0) >= 3
+    }
+
+    /// Whether a run down the margin (``isRunDownTheMargin(_:scale:)``) looks like a word turned 90 degrees, by the
+    /// ink-weighted medians of its pieces: four letters or more, each about as wide as the run (0.4 of it at least: one
+    /// letter to a row), one after the other down its height (not two abreast), and wider than tall (a letter on its
+    /// side). Only such a run takes the short pieces in its column along: a side note has many narrow pieces to a row,
+    /// and figures one above the other are taller than wide. In doubt it is none, and the column is kept.
+    static func isTurnedWord(_ cluster: Cluster, scale: Double) -> Bool {
+        guard isRunDownTheMargin(cluster, scale: scale), let count = cluster.pieceCount, count >= 4,
+              let width = cluster.pieceWidth, let height = cluster.pieceHeight else { return false }
+        return width > height && Double(width) >= 0.4 * Double(cluster.exactBounds.width)
+            && Double(count * height) <= 1.6 * Double(cluster.exactBounds.height)
     }
 
     /// The text block of a page: the columns of its wide lines, the rows of `body`.

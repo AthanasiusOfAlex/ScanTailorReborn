@@ -14,7 +14,7 @@ extension ScanTailorCLI {
         /// An adjustments-file entry for `pages` that fixes the box; edit the numbers after looking at the page.
         public var suggestion: String?
         /// What the page may have lost, in this order: `desk`, `blank`, `cut`, `outside` of a hand-made box, `eraseCut`,
-        /// `outside`, `trim`, `erased`, `gutter`, `crease`, `overflow`, `marks`, `flush`, `stroke`, `hang` (empty when the loss guard found nothing).
+        /// `outside`, `run`, `trim`, `erased`, `gutter`, `crease`, `overflow`, `marks`, `flush`, `stroke`, `hang` (empty when the loss guard found nothing).
         public var lossKinds: [String] = []
 
         enum CodingKeys: String, CodingKey { case page, scan, reasons, suggestion, lossKinds }
@@ -36,6 +36,8 @@ extension ScanTailorCLI {
         /// A rejected box seen within ``repeatTolerance`` px on all four edges on this many other pages is a stamp.
         static let repeatPages = 3
         static let repeatTolerance = 1
+        /// A piece of a run down the margin left out at the same place on this many pages is a stamp's.
+        static let runPages = 3
         /// A gutter fragment is the height of a text line from this height to the next.
         static let gutterMinHeight = 0.5
         static let gutterMaxHeight = 2.5
@@ -56,8 +58,8 @@ extension ScanTailorCLI {
         /// Filled openings per 1000 pieces of type, and their number, from which a page is listed.
         static let filledPerThousand = 100.0
         static let filledCount = 8
-        /// Reasons that never mark a cluster as print. The pieces of a run down the margin have a line of their own
-        /// (``formatMarginRuns(_:)``).
+        /// Reasons that never mark a cluster as print. The pieces of a run down the margin have a kind of their own
+        /// (`run`) and a line of their own (``formatMarginRuns(_:)``).
         static let neverPrint: Set<ContentBoxDetector.RejectionReason> = [.speck, .marginRun, .blankPage, .creaseSliver, .borderLine, .edgeStack, .unspecified]
     }
 
@@ -79,6 +81,8 @@ extension ScanTailorCLI {
     /// - `cut`: a hand-made content box cuts through connected pieces of ink (``HandMadeBoxInk``); on such a page
     ///   `outside` counts the connected pieces of print size wholly outside the box;
     /// - `outside`: a print-sized cluster left out of the box, and so not drawn (leaf edges beside the box do not count);
+    /// - `run`: a piece beside the text left out with a run down the side margin (a turned stamp), whatever its size,
+    ///   unless such a piece is left out at the same place on at least ``LossGuard/runPages`` pages;
     /// - `eraseCut`: an edge of the page's `erase` rectangles cuts through connected pieces of ink (``EraseEdgeInk``);
     /// - `trim`: the same, cut off when the box was trimmed to the book's text width;
     /// - `erased`: a print-sized cluster erased inside the box and not under a retained cluster (a lone glyph
@@ -140,6 +144,9 @@ extension ScanTailorCLI {
         let reachBeyondBlock = zoneFar + reviewBeyondZoneInches
         let bookHasHeaders = (manifest.verticalRegistration?.headerPageCount ?? 0) >= 3
         let stamps = stampBoxes(manifest)
+        let stampRuns = Set(otherPages(manifest.pages.flatMap { record in
+            (record.layoutPlan.rejectedClusters ?? []).filter { $0.reason == .marginRun }.map { (page: record.outputPageIndex, box: $0.box) }
+        }).filter { $0.value + 1 >= LossGuard.runPages }.keys)
         // Retained clusters that are not marginal print and recur at the same place on other pages (a download stamp
         // kept in the box), with the number of other pages.
         let recurringRetained = otherPages(manifest.pages.flatMap { record in
@@ -218,7 +225,7 @@ extension ScanTailorCLI {
                 boxProblem = true
             }
             let loss = pageLoss(
-                record, manifest: manifest, stamps: stamps, maskedFraction: maskedFraction[record.sourcePageIndex] ?? 0
+                record, manifest: manifest, stamps: stamps, stampRuns: stampRuns, maskedFraction: maskedFraction[record.sourcePageIndex] ?? 0
             )
             reasons += loss.reasons
             if let box = plan.sourceContentBox, !box.isEmpty, !hasManualBox {
@@ -294,7 +301,7 @@ extension ScanTailorCLI {
     struct PageLoss {
         var kinds: [String] = []
         var reasons: [String] = []
-        /// The box joined with every piece left out of it (`nil` unless `outside`, `trim` or `stroke` fired).
+        /// The box joined with every piece left out of it (`nil` unless `outside`, `run`, `trim` or `stroke` fired).
         var widenedBox: Rect2I?
         /// Whether a kind fired that the current box should be looked at for (`erased`, `gutter`, `overflow`, `marks`, `flush`).
         var boxKinds = false
@@ -468,7 +475,7 @@ extension ScanTailorCLI {
 
     /// The loss guard on one page: see ``reviewFindings(_:)``.
     static func pageLoss(
-        _ record: PageProcessingRecord, manifest: BookProcessingManifest, stamps: Set<Rect2I>, maskedFraction: Double
+        _ record: PageProcessingRecord, manifest: BookProcessingManifest, stamps: Set<Rect2I>, stampRuns: Set<Rect2I>, maskedFraction: Double
     ) -> PageLoss {
         let dpi = Double(max(1, manifest.processingDPI))
         func inches(_ px: Int) -> Double { Double(px) / dpi }
@@ -653,6 +660,14 @@ extension ScanTailorCLI {
                 : "a header, a folio, side notes or line ends may be missing"
             loss.reasons.append("ink left out of the box and not drawn: \(counts.joined(separator: ", ")) (largest \(size(largest(outside)))); \(hint)")
         }
+        let ofRun = clusters.filter { $0.reason == .marginRun && !stampRuns.contains($0.box) }.map(\.box)
+        if !ofRun.isEmpty {
+            loss.kinds.append("run")
+            let one = ofRun.count == 1
+            loss.reasons.append("\(count(ofRun.count, "piece")) beside the text left out with writing that runs down the side margin "
+                + "(\(one ? "" : "largest ")\(size(largest(ofRun)))): taken for \(one ? "a part" : "parts") of a turned stamp, "
+                + "but \(one ? "it does" : "they do") not stand at the same place on \(LossGuard.runPages) pages; a side note or a number may be missing")
+        }
         if !trimmed.isEmpty {
             loss.kinds.append("trim")
             let sides = Set(trimmed.map(side))
@@ -778,8 +793,8 @@ extension ScanTailorCLI {
             }
         }
 
-        if !outside.isEmpty || !trimmed.isEmpty || !strokes.isEmpty {
-            loss.widenedBox = (outside + trimmed + strokes).reduce(box) { $0.union($1) }
+        if !outside.isEmpty || !ofRun.isEmpty || !trimmed.isEmpty || !strokes.isEmpty {
+            loss.widenedBox = (outside + ofRun + trimmed + strokes).reduce(box) { $0.union($1) }
         }
         loss.boxKinds = !erased.isEmpty || gutter.count >= LossGuard.gutterCount || !over.isEmpty || !offPage.isEmpty || !flush.isEmpty
         return loss
