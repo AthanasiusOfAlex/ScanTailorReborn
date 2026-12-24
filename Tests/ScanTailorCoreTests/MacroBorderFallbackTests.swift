@@ -184,6 +184,17 @@ struct MacroBorderFallbackTests {
         #expect(Self.blackCount(cleaned, x0: 0, y0: 240, x1: 290, y1: 660) == 0)
     }
 
+    @Test("A head-piece at the top edge with a thin rule hanging from it is text-like: its depth is judged with the rule")
+    func headPieceWithColumnRule() {
+        var page = BinaryBitmap(width: 800, height: 1000)
+        Self.fill(&page, x0: 100, y0: 4, x1: 700, y1: 160) // 16 % of the height, solid
+        Self.fill(&page, x0: 398, y0: 160, x1: 403, y1: 330)
+        let ink = page.countBlackPixels()
+        let (cleaned, result) = BorderAndSpeckleCleaner(configuration: .init(despeckle: false))
+            .removeMacroBorderBlocks(from: page, context: Self.context([.top]))
+        #expect(cleaned.countBlackPixels() == ink, "\(cleaned.countBlackPixels()) of \(ink) px left; refused: \(result.rejectedCandidates)")
+    }
+
     @Test("No context means identical output and no telemetry; a disabled configuration also passes through")
     func passthrough() {
         var page = Self.textPage()

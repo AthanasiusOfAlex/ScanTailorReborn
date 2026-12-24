@@ -304,7 +304,13 @@ extension BorderAndSpeckleCleaner {
                 let candidateRect = Self.macroRect(
                     side: side, run: run, maxDepth: depth, cell: cell, pageWidth: width, pageHeight: height
                 )
-                if Self.blankRowFraction(of: candidateRect, in: bitmap) > cfg.maxBlankRowFraction
+                // The line gaps are judged over the whole depth of the run as well: the part to be cut can hide
+                // them, as in a solid head-piece with a thin rule hanging from it.
+                let wholeRect = Self.macroRect(
+                    side: side, run: run, maxDepth: maxDepth, cell: cell, pageWidth: width, pageHeight: height
+                )
+                if Self.blankRowFraction(of: wholeRect, in: bitmap) > cfg.maxBlankRowFraction
+                    || Self.blankRowFraction(of: candidateRect, in: bitmap) > cfg.maxBlankRowFraction
                     || Self.lineGapFractionBesideRim(of: candidateRect, side: side, in: bitmap) > cfg.maxBlankRowFraction
                 {
                     result.rejectedCandidates.append("\(name):textLike")
