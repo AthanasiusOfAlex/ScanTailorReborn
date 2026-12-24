@@ -151,8 +151,10 @@ struct DualOCREngineTests {
 
     // MARK: - No line is written twice
 
-    private func line(_ text: String, _ x: Double, _ y: Double, _ width: Double, confidence: Float = 0.9) -> RecognizedTextObservation {
-        RecognizedTextObservation(text: text, confidence: confidence, boundingBox: Rect2D(x: x, y: y, width: width, height: 0.02))
+    private func line(
+        _ text: String, _ x: Double, _ y: Double, _ width: Double, height: Double = 0.02, confidence: Float = 0.9
+    ) -> RecognizedTextObservation {
+        RecognizedTextObservation(text: text, confidence: confidence, boundingBox: Rect2D(x: x, y: y, width: width, height: height))
     }
 
     @Test("A line that one engine read whole and the other in pieces is kept once", arguments: [2, 3])
@@ -212,12 +214,160 @@ struct DualOCREngineTests {
         #expect(merged.map(\.text) == ["1094 b 27", "201*"])
     }
 
-    @Test("Where one engine read the left end of a line and the other the whole line, the whole line stands alone")
+    @Test("Where one engine read the left end of a line and the other the whole line as surely, the whole line stands alone")
     func leftEndAgainstTheWholeLine() {
-        let leftEnd = line("1094 b 23-25", 0.10, 0.5, 0.14, confidence: 0.95)
-        let whole = line("1094 b 23-25 . . ew tw th 5*", 0.10, 0.5, 0.74, confidence: 0.55)
+        let leftEnd = line("1094 b 23-25", 0.10, 0.5, 0.14, confidence: 0.9)
+        let whole = line("1094 b 23-25 . . ew tw th 5*", 0.10, 0.5, 0.74, confidence: 0.8)
         let merged = DualOCREngine.mergeObservations(primary: [leftEnd], secondary: [whole])
         #expect(merged.map(\.text) == [whole.text])
+    }
+
+    // MARK: - No sure line gives way to an unsure one, and none is lost (the cases of the third review)
+
+    @Test("A sure line does not give way to a longer line that is much less sure")
+    func sureLineAgainstALongUnsureOne() {
+        // vasquez.1614 p2: Tesseract ran on across the gutter into dirt, at a confidence of 0.28.
+        let sure = line("imputabitur: frustra igitur distinguitur voluntarium", 0.10, 0.2, 0.38, confidence: 1.0)
+        let dirt = line("imputebitur:frattraigitusdifiuguiturvolunsarium Z2 o6 lot]08590 m5 06 0 ves 0 $4", 0.10, 0.2, 0.85, confidence: 0.28)
+        #expect(DualOCREngine.mergeObservations(primary: [sure], secondary: [dirt]).map(\.text) == [sure.text])
+
+        // Less sure, but print: both stay, so that the words the longer line adds are not lost.
+        let longer = line("quidem igitur circa honores et inhonorationes magnanimus est", 0.1, 0.3, 0.8, confidence: 0.8)
+        let left = line("quidem igitur circa honores et", 0.1, 0.3, 0.45, confidence: 1.0)
+        #expect(Set(DualOCREngine.mergeObservations(primary: [left], secondary: [longer]).map(\.text)) == [left.text, longer.text])
+        #expect(Set(DualOCREngine.mergeObservations(primary: [longer], secondary: [left]).map(\.text)) == [left.text, longer.text])
+    }
+
+    @Test("Two lines that overlap by part of their width both stay")
+    func staggeredLines() {
+        let first = line("alpha beta gamma delta", 0.10, 0.3, 0.50, confidence: 1.0)
+        let second = line("gamma delta epsilon zeta eta", 0.35, 0.3, 0.55, confidence: 0.8)
+        #expect(DualOCREngine.mergeObservations(primary: [first], secondary: [second]).map(\.text) == [first.text, second.text])
+    }
+
+    @Test("The two ends of a line do not stand for the words between them")
+    func endsDoNotCoverWords() {
+        let whole = line("Abraham genuit Isaac autem genuit Jacob filium suum", 0.1, 0.3, 0.8, confidence: 0.5)
+        let ends = [line("Abraham", 0.1, 0.3, 0.1, confidence: 0.95), line("suum", 0.82, 0.3, 0.08, confidence: 0.95)]
+        let merged = DualOCREngine.mergeObservations(primary: [whole], secondary: ends)
+        #expect(merged.contains(whole))
+
+        // A cell of a table that one engine alone read, between two cells of the other.
+        let cells = [line("cell A", 0.1, 0.3, 0.2, confidence: 0.5), line("MIDDLE 4711", 0.35, 0.3, 0.15, confidence: 0.5),
+                     line("cell C", 0.7, 0.3, 0.2, confidence: 0.5)]
+        let others = [line("cell A ...", 0.1, 0.3, 0.27, confidence: 0.95), line("... cell C", 0.48, 0.3, 0.42, confidence: 0.95)]
+        #expect(DualOCREngine.mergeObservations(primary: cells, secondary: others).map(\.text) == ["cell A ...", "MIDDLE 4711", "... cell C"])
+    }
+
+    @Test("A line that one engine alone read is kept under a tall box of the other", arguments: [Float(0.95), 0.84])
+    func lineUnderATallBox(confidence: Float) {
+        // The first engine's box of line 1 is tall by its drop cap, and it left out line 2.
+        let primary = [line("Quidem igitur prima linea capituli", 0.1, 0.30, 0.8, height: 0.035, confidence: 1),
+                       line("tertia linea textus et cetera", 0.1, 0.34, 0.8, height: 0.015, confidence: 1)]
+        let secondary = [line("uidem igitur prima linea capituli", 0.15, 0.30, 0.75, height: 0.015, confidence: confidence),
+                         line("secunda linea quam solus alter legit", 0.15, 0.32, 0.75, height: 0.015, confidence: confidence),
+                         line("tertia linea textus et cetera", 0.1, 0.34, 0.8, height: 0.015, confidence: confidence)]
+        let merged = DualOCREngine.mergeObservations(primary: primary, secondary: secondary).map(\.text)
+        #expect(merged.contains("secunda linea quam solus alter legit"))
+        #expect(merged.filter { $0.hasSuffix("prima linea capituli") }.count == 1)
+        #expect(merged.filter { $0 == "tertia linea textus et cetera" }.count == 1)
+    }
+
+    @Test("On slanted rows whose boxes overlap, the line between two lines is kept")
+    func lineBetweenOverlappingRows() {
+        let primary = [line("one", 0.1, 0.300, 0.8, height: 0.03, confidence: 1), line("three", 0.1, 0.334, 0.8, height: 0.03, confidence: 1)]
+        let secondary = [line("one", 0.1, 0.300, 0.8, height: 0.03, confidence: 0.8), line("two only here", 0.1, 0.317, 0.8, height: 0.03, confidence: 0.8),
+                         line("three", 0.1, 0.334, 0.8, height: 0.03, confidence: 0.8)]
+        #expect(DualOCREngine.mergeObservations(primary: primary, secondary: secondary).map(\.text) == ["one", "two only here", "three"])
+    }
+
+    @Test("A rule read as a stroke, or a line read without any confidence, decides nothing")
+    func junkDecidesNothing() {
+        let rows = (0 ..< 8).map { 0.1 + 0.03 * Double($0) }
+        let primary = rows.enumerated().map { line("vision row \($0.offset) fine text here", 0.1, $0.element, 0.8, height: 0.015, confidence: 1) }
+        var secondary = rows.enumerated().filter { $0.offset != 5 }
+            .map { line("tess row \($0.offset) f1ne tcxt hcre", 0.1, $0.element, 0.8, height: 0.015, confidence: 0.7) }
+        secondary[2] = line("ἄνδρα μοι", 0.1, rows[2], 0.8, height: 0.015, confidence: 0.4)
+        // A rule at each edge of the page, read as a stroke over all the rows.
+        secondary.append(line("|", 0.095, 0.08, 0.02, height: 0.3, confidence: 0.3))
+        secondary.append(line("|", 0.89, 0.08, 0.02, height: 0.3, confidence: 0.3))
+        var expected = primary.map(\.text)
+        expected[2] = "ἄνδρα μοι"
+        #expect(DualOCREngine.mergeObservations(primary: primary, secondary: secondary).map(\.text) == expected)
+
+        // A line of the second engine without any confidence is not print.
+        let sure = line("do non est peccatum, est autem gratia", 0.5, 0.53, 0.4, height: 0.016, confidence: 0.5)
+        let nothing = line("fao nonril pesca ciL aurem puiaria malitiatm tuens", 0.5, 0.50, 0.45, height: 0.041, confidence: 0.0)
+        #expect(DualOCREngine.mergeObservations(primary: [sure], secondary: [nothing]).map(\.text) == [sure.text])
+    }
+
+    @Test("A page on which one of the two engines failed is not called complete, and a cancelled run stops")
+    func failedHalfIsIncomplete() async throws {
+        let read = [line("Surviving text", 0.1, 0.1, 0.5)]
+        let page = BinaryBitmap(width: 50, height: 50, initialBlack: true)
+        let broken = DualOCREngine(primary: MockOCREngine(results: read), secondary: MockOCREngine(error: .engineUnavailable(reason: "no data")))
+        let half = try await broken.recognizePage(in: page, dpi: 300, languages: ["lat"])
+        #expect(half.observations == read)
+        #expect(!half.isComplete)
+
+        let whole = DualOCREngine(primary: MockOCREngine(results: read), secondary: MockOCREngine(results: read))
+        #expect(try await whole.recognizePage(in: page, dpi: 300, languages: ["lat"]).isComplete)
+
+        let stopped = DualOCREngine(primary: MockOCREngine(results: read), secondary: MockOCREngine(error: .cancelled))
+        await #expect(throws: OCRError.cancelled) {
+            _ = try await stopped.recognizePage(in: page, dpi: 300, languages: ["lat"])
+        }
+    }
+
+    @Test("The second engine reads with the languages it was given")
+    func secondEngineLanguages() async throws {
+        struct Asked: OCREngine, Sendable {
+            func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] {
+                [RecognizedTextObservation(text: languages.joined(separator: "+"), confidence: 1, boundingBox: Rect2D(x: 0.1, y: 0.5, width: 0.3, height: 0.02))]
+            }
+        }
+        let engine = DualOCREngine(primary: MockOCREngine(), secondary: Asked(), secondaryLanguages: ["lat"])
+        let page = BinaryBitmap(width: 50, height: 50, initialBlack: true)
+        #expect(try await engine.recognizeText(in: page, dpi: 300, languages: ["lat", "grc"]).map(\.text) == ["lat"])
+        #expect(engine.cacheIdentity != DualOCREngine(primary: MockOCREngine(), secondary: Asked()).cacheIdentity)
+    }
+
+    /// Applies the merge to stored readings of the two engines and writes the result, for a comparison by script.
+    ///
+    /// `SCANTAILOR_DUAL_READINGS` names a file of lines `%%<tab>page<tab>VISION or TESS<tab>confidence<tab>x<tab>y<tab>width<tab>
+    /// height<tab>text`; `SCANTAILOR_DUAL_MERGED` names the file to write: the same lines, and one line `NEW` for every
+    /// line the merge keeps. Other lines of the input are copied but for its own `NEW` lines.
+    @Test("The merge on stored readings of real pages", .enabled(if: ProcessInfo.processInfo.environment["SCANTAILOR_DUAL_READINGS"] != nil))
+    func mergeOnStoredReadings() throws {
+        let environment = ProcessInfo.processInfo.environment
+        let input = try String(contentsOfFile: try #require(environment["SCANTAILOR_DUAL_READINGS"]), encoding: .utf8)
+        let output = try #require(environment["SCANTAILOR_DUAL_MERGED"])
+        var pages: [String] = []
+        var readings: [String: [String: [(RecognizedTextObservation, [Substring])]]] = [:]
+        var copied: [Substring] = []
+        for row in input.split(separator: "\n", omittingEmptySubsequences: false) {
+            let fields = row.split(separator: "\t", maxSplits: 8, omittingEmptySubsequences: false)
+            guard fields.count == 9, fields[0] == "%%" else { continue }
+            if fields[2] == "NEW" { continue }
+            copied.append(row)
+            guard fields[2] == "VISION" || fields[2] == "TESS", let confidence = Float(fields[3]), let x = Double(fields[4]),
+                  let y = Double(fields[5]), let width = Double(fields[6]), let height = Double(fields[7]) else { continue }
+            let page = String(fields[1])
+            if readings[page] == nil { pages.append(page) }
+            let line = RecognizedTextObservation(
+                text: String(fields[8]), confidence: confidence, boundingBox: Rect2D(x: x, y: y, width: width, height: height))
+            readings[page, default: [:]][String(fields[2]), default: []].append((line, fields))
+        }
+        var written = copied.map(String.init)
+        for page in pages {
+            let vision = readings[page]?["VISION"] ?? [], tesseract = readings[page]?["TESS"] ?? []
+            for line in DualOCREngine.mergeObservations(primary: vision.map(\.0), secondary: tesseract.map(\.0)) {
+                let fields = try #require((vision + tesseract).first { $0.0 == line }?.1)
+                written.append((fields[0 ..< 2] + ["NEW"] + fields[3...]).joined(separator: "\t"))
+            }
+        }
+        try (written.joined(separator: "\n") + "\n").write(toFile: output, atomically: true, encoding: .utf8)
+        #expect(!pages.isEmpty)
     }
 
     @Test("Lines of different rows are not taken for one line")
@@ -413,6 +563,17 @@ struct DualOCREngineTests {
             let unloadable = try Self.ocr(["--tessdata-dir", broken])
             #expect(unloadable.engine is AppleVisionOCREngine)
             #expect(unloadable.note?.contains("eng.traineddata") == true)
+
+            // Two engines: the same. Without data Tesseract would fail on every page and nothing would say so.
+            #expect(try Self.ocr(["--tessdata-dir", data, "--ocr-engine", "dual"]).note == nil)
+            let two = try Self.ocr(["--tessdata-dir", data, "--ocr-engine", "dual", "--ocr-languages", "pt-BR,en-US"])
+            #expect((two.engine as? DualOCREngine)?.secondaryLanguages == ["eng"])
+            #expect(two.note?.contains("por.traineddata") == true)
+            for folder in [broken, empty] {
+                let none = try Self.ocr(["--tessdata-dir", folder, "--ocr-engine", "dual"])
+                #expect(none.engine is AppleVisionOCREngine)
+                #expect(none.note?.contains("eng.traineddata") == true)
+            }
         }
     }
 }

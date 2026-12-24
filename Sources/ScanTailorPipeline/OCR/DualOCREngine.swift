@@ -33,25 +33,33 @@ public struct DualOCREngine: OCREngine, Sendable {
     /// Synthesis strategy to apply.
     public let strategy: SynthesisStrategy
 
+    /// The languages the secondary engine reads with, when they are not the run's: those of the run's languages
+    /// whose data the engine can load. `nil` hands it the run's languages.
+    public let secondaryLanguages: [String]?
+
     /// Creates a new dual OCR engine synthesizer.
     /// - Parameters:
     ///   - primary: Primary OCR engine.
     ///   - secondary: Secondary OCR engine.
     ///   - strategy: Synthesis strategy (default: `.mergeAndDeduplicate`).
+    ///   - secondaryLanguages: The languages the secondary engine reads with, or `nil` for the run's.
     public init(
         primary: any OCREngine,
         secondary: any OCREngine,
-        strategy: SynthesisStrategy = .mergeAndDeduplicate
+        strategy: SynthesisStrategy = .mergeAndDeduplicate,
+        secondaryLanguages: [String]? = nil
     ) {
         self.primary = primary
         self.secondary = secondary
         self.strategy = strategy
+        self.secondaryLanguages = secondaryLanguages
     }
 
     /// Both engines' identities, the synthesis strategy and the version of the merge (raise it when
     /// the merge changes what it returns, or cached pages keep the old result).
     public var cacheIdentity: String {
-        "DualOCREngine(merge 2; \(strategy); \(primary.cacheIdentity); \(secondary.cacheIdentity))"
+        let languages = secondaryLanguages.map { "; second engine reads \($0.joined(separator: "+"))" } ?? ""
+        return "DualOCREngine(merge 3; \(strategy); \(primary.cacheIdentity); \(secondary.cacheIdentity)\(languages))"
     }
 
     /// Recognizes text lines within a binary bitmap using dual-engine coordination.
@@ -66,31 +74,43 @@ public struct DualOCREngine: OCREngine, Sendable {
         dpi: Int,
         languages: [String]
     ) async throws(OCRError) -> [RecognizedTextObservation] {
+        try await recognizePage(in: bitmap, dpi: dpi, languages: languages).observations
+    }
+
+    /// The same, and whether both engines did their part. When one of the two fails, the page has the other's
+    /// lines alone and is not complete: it is used, but not kept in the cache, and the run names it. A cancelled
+    /// run stops instead of passing for a failure of one engine.
+    public func recognizePage(
+        in bitmap: borrowing BinaryBitmap,
+        dpi: Int,
+        languages: [String]
+    ) async throws(OCRError) -> (observations: [RecognizedTextObservation], isComplete: Bool) {
         if Task.isCancelled {
             throw .cancelled
         }
 
         // Fast-path: empty bitmap has no characters
         guard !bitmap.isEmpty else {
-            return []
+            return ([], true)
         }
+
+        let visionLangs = Self.filterAppleVisionLanguages(languages)
+        let secondLangs = secondaryLanguages ?? languages
 
         switch strategy {
         case .preferPrimaryWithFallback:
-            let visionLangs = Self.filterAppleVisionLanguages(languages)
             do {
                 let primaryObs = try await primary.recognizeText(in: bitmap, dpi: dpi, languages: visionLangs)
                 if !primaryObs.isEmpty {
-                    return primaryObs
+                    return (primaryObs, true)
                 }
             } catch {
+                if error == .cancelled { throw error }
                 // Primary failed, proceed to secondary fallback
             }
-            return try await secondary.recognizeText(in: bitmap, dpi: dpi, languages: languages)
+            return (try await secondary.recognizeText(in: bitmap, dpi: dpi, languages: secondLangs), true)
 
         case .mergeAndDeduplicate:
-            let visionLangs = Self.filterAppleVisionLanguages(languages)
-
             let pResult: Result<[RecognizedTextObservation], OCRError>
             do {
                 let obs = try await primary.recognizeText(in: bitmap, dpi: dpi, languages: visionLangs)
@@ -101,7 +121,7 @@ public struct DualOCREngine: OCREngine, Sendable {
 
             let sResult: Result<[RecognizedTextObservation], OCRError>
             do {
-                let obs = try await secondary.recognizeText(in: bitmap, dpi: dpi, languages: languages)
+                let obs = try await secondary.recognizeText(in: bitmap, dpi: dpi, languages: secondLangs)
                 sResult = .success(obs)
             } catch {
                 sResult = .failure(error)
@@ -109,11 +129,13 @@ public struct DualOCREngine: OCREngine, Sendable {
 
             switch (pResult, sResult) {
             case (.success(let pObs), .success(let sObs)):
-                return Self.mergeObservations(primary: pObs, secondary: sObs)
-            case (.success(let pObs), .failure):
-                return pObs
-            case (.failure, .success(let sObs)):
-                return sObs
+                return (Self.mergeObservations(primary: pObs, secondary: sObs), true)
+            case (.success(let pObs), .failure(let error)):
+                if error == .cancelled { throw error }
+                return (pObs, false)
+            case (.failure(let error), .success(let sObs)):
+                if error == .cancelled { throw error }
+                return (sObs, false)
             case (.failure(let pError), .failure):
                 throw pError
             }
@@ -122,23 +144,34 @@ public struct DualOCREngine: OCREngine, Sendable {
 
     // MARK: - Synthesis & Merging Logic
 
-    /// Merges the lines of the two engines so that each printed line is written once.
+    /// Merges the lines of the two engines so that each printed line is written once and none is lost.
     ///
     /// Lines of the two engines that lie on the same print form a group: a line of one engine, the
     /// two or three pieces into which the other cut it, and whatever those touch in turn. Of each
     /// group one engine's reading is kept whole (``selectBestObservation(primary:secondary:)``
-    /// applied to the two readings joined), and of the other engine only a line that the kept
-    /// reading does not reach, such as a number in the margin that one engine alone read. Choosing
-    /// line by line instead wrote a whole line once for every piece it was set against.
+    /// applied to the two readings joined). Of the other engine's lines in the group, one that the
+    /// kept reading holds is dropped (``holds(_:_:)``); one that it does not hold stays, such as a
+    /// number in the margin or a line of print that one engine alone read. Where such a line lies
+    /// over a kept line (one engine read the left end of a line, the other the whole line), the
+    /// longer line stands alone if it is about as sure as the kept one; if it is less sure both
+    /// stay, and if it is hardly print at all (confidence under 0.5) it goes. Losing print is
+    /// worse than writing a few words twice, so in doubt both stay.
+    ///
+    /// Choosing line by line instead, as before, wrote a whole line once for every piece it was
+    /// set against.
     public static func mergeObservations(
         primary: [RecognizedTextObservation],
-        secondary: [RecognizedTextObservation]
+        secondary allSecondary: [RecognizedTextObservation]
     ) -> [RecognizedTextObservation] {
+        // What the second engine read without a letter or figure (a rule read as a stroke) or with
+        // next to no confidence is not print, and must not tie lines together or outweigh them.
+        let secondary = allSecondary.filter { hasPrint($0.text) && $0.confidence >= leastConfidenceOfPrint }
         if primary.isEmpty { return secondary }
         if secondary.isEmpty { return primary }
 
         // Groups: lines joined through any chain of lines on the same print. Primary lines are
-        // numbered first, secondary lines after them.
+        // numbered first, secondary lines after them. A primary line without a letter or figure
+        // stays as it is and ties nothing.
         var parent = Array(0 ..< primary.count + secondary.count)
         func root(_ i: Int) -> Int {
             var i = i
@@ -148,7 +181,7 @@ public struct DualOCREngine: OCREngine, Sendable {
             }
             return i
         }
-        for (pIdx, pObs) in primary.enumerated() {
+        for (pIdx, pObs) in primary.enumerated() where hasPrint(pObs.text) {
             for (sIdx, sObs) in secondary.enumerated() where liesOnSamePrint(pObs.boundingBox, sObs.boundingBox) {
                 let a = root(pIdx)
                 let b = root(primary.count + sIdx)
@@ -185,16 +218,40 @@ public struct DualOCREngine: OCREngine, Sendable {
             let secondaryWins = selectBestObservation(primary: pWhole, secondary: sWhole) == sWhole && pWhole != sWhole
             let kept = secondaryWins ? group.secondary : group.primary
             let other = secondaryWins ? group.primary : group.secondary
-            // Of the other reading, what the kept one does not reach; and where such a line in turn
-            // reaches over a kept one (one engine read the left end of a line, the other the whole
-            // line), the longer line stands alone.
-            let beyond = other.filter { widthCovered(of: $0.boundingBox, by: kept.map(\.boundingBox)) < 0.5 }
-            merged.append(contentsOf: kept.filter { widthCovered(of: $0.boundingBox, by: beyond.map(\.boundingBox)) < 0.5 })
+
+            var displaced = Set<Int>()
+            var beyond: [RecognizedTextObservation] = []
+            for line in other where !holds(kept, line) {
+                // The kept lines that this line lies over, nearly whole.
+                let under = kept.indices.filter {
+                    isOnRow(kept[$0].boundingBox, line.boundingBox)
+                        && widthShare(of: kept[$0].boundingBox, coveredBy: [line.boundingBox]) >= 0.8
+                }
+                guard let surest = under.map({ kept[$0].confidence }).max() else {
+                    beyond.append(line)
+                    continue
+                }
+                if Double(line.confidence) >= Double(surest) - 0.15 {
+                    displaced.formUnion(under)
+                    beyond.append(line)
+                } else if line.confidence >= 0.5 {
+                    beyond.append(line)
+                }
+            }
+            merged.append(contentsOf: kept.indices.filter { !displaced.contains($0) }.map { kept[$0] })
             merged.append(contentsOf: beyond)
         }
 
         // Sort into natural reading order
         return sortReadingOrder(merged)
+    }
+
+    /// Under this confidence a line of the second engine is not taken for print.
+    static let leastConfidenceOfPrint: Float = 0.2
+
+    /// Whether a text has a letter or a figure.
+    static func hasPrint(_ text: String) -> Bool {
+        text.contains { $0.isLetter || $0.isNumber }
     }
 
     /// Whether two boxes hold the same printed line or part of it: on the same row, and sharing
@@ -205,6 +262,55 @@ public struct DualOCREngine: OCREngine, Sendable {
         guard computeOverlapScore(a, b) > 0.35 else { return false }
         let xOverlap = min(a.maxX, b.maxX) - max(a.minX, b.minX)
         return xOverlap > 0.1 * min(a.width, b.width)
+    }
+
+    /// Whether two boxes are one row of print: they share more than half the height of the taller
+    /// one. A box made tall by a drop cap, or the box of a slanted line, is not the row of the
+    /// line under it, though it overlaps most of that line's height.
+    static func isOnRow(_ a: Rect2D, _ b: Rect2D) -> Bool {
+        min(a.maxY, b.maxY) - max(a.minY, b.minY) > 0.5 * max(a.height, b.height)
+    }
+
+    /// Whether the kept lines hold what a line of the other engine reads, so that the line can go.
+    ///
+    /// Either the kept lines of its row cover four fifths of its width; or they reach over half of
+    /// it from their leftmost to their rightmost point and the line's words are among theirs: the
+    /// two ends of a line of an index, with dots between, hold the whole line the other engine
+    /// read, dots and all, but the two end words of a sentence do not hold the sentence.
+    static func holds(_ kept: [RecognizedTextObservation], _ line: RecognizedTextObservation) -> Bool {
+        let box = line.boundingBox
+        if widthShare(of: box, coveredBy: kept.map(\.boundingBox).filter { isOnRow(box, $0) }) >= 0.8 { return true }
+        let near = kept.filter { computeOverlapScore(box, $0.boundingBox) > 0 }
+        guard let left = near.map(\.boundingBox.minX).min(), let right = near.map(\.boundingBox.maxX).max(), box.width > 0,
+              (min(box.maxX, right) - max(box.minX, left)) / box.width >= 0.5 else { return false }
+        return shareOfWordsFound(of: line.text, in: near.map(\.text)) >= 0.6
+    }
+
+    /// The share of a box's width that the given boxes cover.
+    static func widthShare(of box: Rect2D, coveredBy others: [Rect2D]) -> Double {
+        guard box.width > 0 else { return 1 }
+        let spans = others
+            .map { (max(box.minX, $0.minX), min(box.maxX, $0.maxX)) }
+            .filter { $0.1 > $0.0 }
+            .sorted { $0.0 < $1.0 }
+        var covered = 0.0
+        var reach = box.minX
+        for (start, end) in spans where end > reach {
+            covered += end - max(start, reach)
+            reach = end
+        }
+        return covered / box.width
+    }
+
+    /// The share, by letters, of a text's words of three or more letters or figures that occur in
+    /// the other texts (1 for a text without such a word). Spaces do not count: "1 124" is found in
+    /// "1124".
+    static func shareOfWordsFound(of text: String, in others: [String]) -> Double {
+        let words = text.lowercased().split { !($0.isLetter || $0.isNumber) }.filter { $0.count >= 3 }
+        let all = words.reduce(0) { $0 + $1.count }
+        guard all > 0 else { return 1 }
+        let hay = others.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }.joined(separator: " ")
+        return Double(words.filter { hay.contains($0) }.reduce(0) { $0 + $1.count }) / Double(all)
     }
 
     /// The lines of one engine in a group as one reading: the texts in reading order, the boxes'
@@ -229,17 +335,6 @@ public struct DualOCREngine: OCREngine, Sendable {
             confidence: Float(sum / weight),
             boundingBox: box
         )
-    }
-
-    /// The share of a box's width that lies within the reach of the boxes on its row, from the
-    /// leftmost of them to the rightmost. The reach and not the sum of their widths: the two ends
-    /// of a line of an index, with dots between them, cover the whole line that the other engine
-    /// read, though they are a third of its width.
-    static func widthCovered(of box: Rect2D, by others: [Rect2D]) -> Double {
-        guard box.width > 0 else { return 1 }
-        let row = others.filter { computeOverlapScore(box, $0) > 0 }
-        guard let left = row.map(\.minX).min(), let right = row.map(\.maxX).max() else { return 0 }
-        return max(0, min(box.maxX, right) - max(box.minX, left)) / box.width
     }
 
     /// Selects the best candidate between two overlapping text observations.
