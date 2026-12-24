@@ -78,8 +78,8 @@ struct CounterOpenerTests {
     static func open(_ page: GrayscaleBuffer) throws -> Result {
         let (before, trace) = thresholded(page)
         let fillings = try #require(CounterOpener.fillings(of: before, trace: trace, accelerator: PortableComputeAccelerator()))
-        let after = CounterOpener.open(before, removing: fillings, coreHeight: core, strokeWidth: trace.strokeWidth)
-        return Result(before: before, fillings: fillings, after: after)
+        let after = CounterOpener.open(before, removing: fillings.ink, coreHeight: core, strokeWidth: trace.strokeWidth)
+        return Result(before: before, fillings: fillings.ink, after: after)
     }
 
     /// The enclosed openings of a bitmap of at least 12 px.

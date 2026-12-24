@@ -53,19 +53,28 @@ public enum CounterOpener {
 
     // MARK: - The gray page
 
+    /// What a second look at the gray page finds: ink of the page that fills openings.
+    public struct Fillings: Sendable, Equatable {
+        /// The ink that is taken away when the page is opened.
+        public var ink: BinaryBitmap
+        /// The ink of every opening that was found, with those that are left filled because they are not seen to be eyes
+        /// (``CounterBays``): the measure of how much is filled in (``Census``).
+        public var found: BinaryBitmap
+    }
+
     /// The ink of `page` that fills openings: what a second look at the gray page takes away.
     /// - Parameters:
     ///   - page: The page as thresholded with `trace` and cleaned.
     ///   - trace: What the binarizer recorded.
-    /// - Returns: A part of the ink of `page`, for ``open(_:removing:coreHeight:strokeWidth:)``; `nil` without a trace of
+    /// - Returns: Parts of the ink of `page`, for ``open(_:removing:coreHeight:strokeWidth:)``; `nil` without a trace of
     ///   the size of the page.
     public static func fillings(
         of page: borrowing BinaryBitmap, trace: ThresholdTrace, accelerator: any ComputeAccelerator
-    ) -> BinaryBitmap? {
+    ) -> Fillings? {
         guard let gray = trace.gray, gray.width == page.width, gray.height == page.height else { return nil }
         let strokeWidth = trace.strokeWidth
         var margin = trace.margin ?? ContourSmoother.margin(of: page, dpi: gray.dpi)
-        let tone = raise(&margin, gray: gray, strokeWidth: strokeWidth, accelerator: accelerator)
+        let (tone, sharpTone) = raise(&margin, gray: gray, strokeWidth: strokeWidth, accelerator: accelerator)
         var opened = ContourSmoother.smoothed(margin: margin, filtering: trace.smoothing.smoothsGray, halving: false)
         if trace.smoothing.smoothsBinary { opened = BinaryMorphology.smoothEdges(opened) }
         opened.formBitwiseAnd(page)
@@ -75,13 +84,16 @@ public enum CounterOpener {
         let left = page.subtracting(taken)
         let thin = left.subtracting(BinaryMorphology.openBrick(left, width: 3, height: 3))
         taken = taken.subtracting(BinaryMorphology.dilateBrick(thin, width: 3, height: 3))
-        return taken
+        let scale = Double(gray.dpi) / 600
+        let bays = CounterBays(
+            page: copy page, tone: tone, sharpTone: sharpTone, strokeWidth: strokeWidth, leastOpening: max(1, Int((12 * scale * scale).rounded())))
+        return Fillings(ink: bays.settle(taken), found: taken)
     }
 
     /// Raises the margin of every pixel that is nearer to the paper than to the ink around it on the sharpened page.
     private static func raise(
         _ margin: inout GrayscaleBuffer, gray: borrowing GrayscaleBuffer, strokeWidth: Double, accelerator: any ComputeAccelerator
-    ) -> [UInt8] {
+    ) -> (tone: [UInt8], sharp: [UInt8]) {
         /// How far the sharpening goes, how far from the ink's level to white the border lies, the level of paper.
         let sharpening = 2.0, share = 0.6, white = 250.0
         /// A pixel this much darker than its surroundings is the middle of a stroke and keeps its margin.
@@ -94,7 +106,7 @@ public enum CounterOpener {
         ink = accelerator.gaussianBlur(BackgroundNormalizer.grayscaleDilateSeparable(ink, radius: radius), sigma: Double(radius) / 2)
 
         let count = gray.width * gray.height
-        var tone = [UInt8](repeating: 0, count: count)
+        var tone = [UInt8](repeating: 0, count: count), sharpTone = tone
         gray.pixels.withUnsafeBufferPointer { g in
             blurred.pixels.withUnsafeBufferPointer { b in
                 ink.pixels.withUnsafeBufferPointer { d in
@@ -103,6 +115,7 @@ public enum CounterOpener {
                             let pixel = Double(g[i]), around = Double(b[i]), dark = 255 - Double(d[i])
                             tone[i] = UInt8(min(255, max(0, 255 * (pixel - dark) / max(1, white - dark))))
                             let sharp = min(255, max(0, pixel + sharpening * (pixel - around)))
+                            sharpTone[i] = UInt8(min(255, max(0, 255 * (sharp - dark) / max(1, white - dark))))
                             let second = Double(AdaptiveBinarizer.marginValue(threshold: dark + share * (white - dark), pixel: sharp))
                             let first = Double(m[i])
                             let onRidge = min(1, max(0, (around - pixel) / ridge))
@@ -112,7 +125,7 @@ public enum CounterOpener {
                 }
             }
         }
-        return tone
+        return (tone, sharpTone)
     }
 
     // MARK: - Thin strokes
@@ -293,8 +306,12 @@ public enum CounterOpener {
     }
 
     /// Counts the filled eyes of the part of `page` in `box`.
+    /// - Parameters:
+    ///   - fillings: ``Fillings/found``.
+    ///   - drawn: The page as it is drawn: given, only the eyes that are still filled on it are counted.
     public static func census(
-        of page: borrowing BinaryBitmap, fillings: borrowing BinaryBitmap, in box: Rect2I, coreHeight: Double, strokeWidth: Double, dpi: Int
+        of page: borrowing BinaryBitmap, fillings: borrowing BinaryBitmap, in box: Rect2I, coreHeight: Double, strokeWidth: Double, dpi: Int,
+        drawn: BinaryBitmap? = nil
     ) -> Census {
         let before = page.cropped(to: box), filled = fillings.cropped(to: box)
         // The least size of a piece (48 px) and of an opening (12 px) at 600 DPI.
@@ -306,7 +323,7 @@ public enum CounterOpener {
         guard !filled.isEmpty else { return Census(filledOpenings: 0, pieces: count) }
 
         let paper = InkRuns(before.subtracting(filled).inverted(), diagonal: false)
-        var wasInk = [Int](repeating: 0, count: paper.pieces.count)
+        var wasInk = [Int](repeating: 0, count: paper.pieces.count), isInk = wasInk
         var isInType = [Bool](repeating: false, count: paper.pieces.count)
         before.withUnsafeWords { words in
             for run in paper.runs {
@@ -317,9 +334,18 @@ public enum CounterOpener {
                 }
             }
         }
+        if let now = drawn?.cropped(to: box) {
+            now.withUnsafeWords { words in
+                for run in paper.runs {
+                    BinaryBitmap.forEachWord(of: run, wordsPerRow: now.wordsPerRow) { isInk[Int(run.piece)] += (words[$0] & $1).nonzeroBitCount }
+                }
+            }
+        } else {
+            isInk = wasInk
+        }
         let filledOpenings = paper.pieces.indices.filter { i in
             let piece = paper.pieces[i]
-            return isInType[i] && piece.ink >= leastOpening && 10 * wasInk[i] >= 9 * piece.ink
+            return isInType[i] && piece.ink >= leastOpening && 10 * wasInk[i] >= 9 * piece.ink && 10 * isInk[i] >= 9 * piece.ink
                 && piece.minX > 0 && piece.minY > 0 && piece.maxX < before.width && piece.maxY < before.height
         }.count
         return Census(filledOpenings: filledOpenings, pieces: count)

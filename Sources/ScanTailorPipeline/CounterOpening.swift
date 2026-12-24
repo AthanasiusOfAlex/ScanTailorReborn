@@ -62,12 +62,15 @@ public struct PageOpenings: Sendable, Equatable, Codable {
     /// Pieces of type that are in one piece before the opening and in two or more after it, at the resolution of the
     /// output (`nil`: the page was not opened).
     public var piecesApart: Int?
+    /// How many of the filled-in shapes of ``census`` are still filled on the opened page (`nil`: the page was not opened).
+    public var stillFilled: Int?
 
-    public init(census: CounterOpener.Census, isOpen: Bool, solidWords: [Rect2I]? = nil, piecesApart: Int? = nil) {
+    public init(census: CounterOpener.Census, isOpen: Bool, solidWords: [Rect2I]? = nil, piecesApart: Int? = nil, stillFilled: Int? = nil) {
         self.census = census
         self.isOpen = isOpen
         self.solidWords = solidWords
         self.piecesApart = piecesApart
+        self.stillFilled = stillFilled
     }
 }
 
@@ -77,11 +80,20 @@ struct PageFillings: Sendable, Codable {
     private var width: Int
     private var height: Int
     private var compressedWords: Data
+    /// The openings that were found and are left filled, or differ otherwise from ``bitmap`` (`nil`: none).
+    private var compressedDifference: Data?
     /// Width of the strokes of the page's type in pixels.
     var strokeWidth: Double
 
-    init?(_ bitmap: borrowing BinaryBitmap, strokeWidth: Double) {
+    /// - Parameters:
+    ///   - bitmap: ``CounterOpener/Fillings/ink``.
+    ///   - found: ``CounterOpener/Fillings/found``, when it is another.
+    init?(_ bitmap: borrowing BinaryBitmap, found: BinaryBitmap? = nil, strokeWidth: Double) {
         guard let words = PipelineCache.compress(bitmap.words.withUnsafeBytes { Data($0) }) else { return nil }
+        if let found, found != bitmap {
+            guard let difference = PipelineCache.compress(zip(found.words, bitmap.words).map { $0 ^ $1 }.withUnsafeBytes { Data($0) }) else { return nil }
+            compressedDifference = difference
+        }
         width = bitmap.width
         height = bitmap.height
         compressedWords = words
@@ -93,12 +105,24 @@ struct PageFillings: Sendable, Codable {
         return CachedBitmap(width: width, height: height, words: words).bitmap
     }
 
+    /// Every opening that was found, for the measure.
+    var found: BinaryBitmap? {
+        guard var result = bitmap else { return nil }
+        guard let compressedDifference else { return result }
+        guard let words = PipelineCache.decompress(compressedDifference),
+              let difference = CachedBitmap(width: width, height: height, words: words).bitmap else { return nil }
+        for i in result.words.indices { result.words[i] ^= difference.words[i] }
+        return result
+    }
+
     /// For the page resampled by `scale` (``TextBlockScaleNormalizer``): `cleaned` is the page as it was, `resampled` as it is.
     func resampled(by scale: Size2D, cleaned: borrowing BinaryBitmap, resampled: borrowing BinaryBitmap) -> PageFillings? {
-        guard let bitmap, bitmap.width == cleaned.width, bitmap.height == cleaned.height else { return nil }
+        guard let bitmap, let found, bitmap.width == cleaned.width, bitmap.height == cleaned.height else { return nil }
         let opened = TextBlockScaleNormalizer.resample(cleaned.subtracting(bitmap), by: scale)
+        let all = TextBlockScaleNormalizer.resample(cleaned.subtracting(found), by: scale)
         guard opened.width == resampled.width, opened.height == resampled.height else { return nil }
-        return PageFillings(resampled.subtracting(opened), strokeWidth: strokeWidth * (scale.width * scale.height).squareRoot())
+        return PageFillings(
+            resampled.subtracting(opened), found: resampled.subtracting(all), strokeWidth: strokeWidth * (scale.width * scale.height).squareRoot())
     }
 }
 
@@ -129,11 +153,13 @@ struct CounterOpeningPage: Sendable {
         return words.isEmpty ? nil : words
     }
 
-    /// Counts the filled openings in the content box.
-    func census(dpi: Int) -> CounterOpener.Census? {
-        guard let box = drawnBox, let filled = fillings?.bitmap,
+    /// Counts the filled openings in the content box: all, or those that are still filled on `drawn`.
+    func census(dpi: Int, stillFilledOn drawn: BinaryBitmap? = nil) -> CounterOpener.Census? {
+        guard let box = drawnBox, let filled = fillings?.found,
               filled.width == bitmap.width, filled.height == bitmap.height else { return nil }
-        return CounterOpener.census(of: type(of: bitmap), fillings: filled, in: box, coreHeight: coreHeight, strokeWidth: fillings?.strokeWidth ?? 0, dpi: dpi)
+        return CounterOpener.census(
+            of: type(of: bitmap), fillings: filled, in: box, coreHeight: coreHeight, strokeWidth: fillings?.strokeWidth ?? 0, dpi: dpi,
+            drawn: drawn.map { type(of: $0) })
     }
 
     /// The pieces of type in the content box that are in two or more parts in `drawn`, this page as it is drawn.
@@ -197,14 +223,18 @@ extension BookPipelineCoordinator {
         guard report.isOpen else { return (report, openings) }
         for start in stride(from: 0, to: count, by: batch) {
             let pages = (start..<min(count, start + batch)).map { page($0, isOfBook) }
-            let opened = await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> (page: BinaryBitmap, solidWords: [Rect2I]?, apart: Int?)? in
-                pages[i].opened().map { ($0, pages[i].solidWords(on: $0, dpi: dpi), pages[i].piecesApart(in: $0, dpi: dpi)) }
+            let opened = await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> (page: BinaryBitmap, solidWords: [Rect2I]?, apart: Int?, filled: Int?)? in
+                pages[i].opened().map {
+                    ($0, pages[i].solidWords(on: $0, dpi: dpi), pages[i].piecesApart(in: $0, dpi: dpi),
+                     pages[i].census(dpi: dpi, stillFilledOn: $0)?.filledOpenings)
+                }
             }
             for (i, result) in opened.enumerated() {
                 guard let result else { continue }
                 openings[start + i]?.isOpen = true
                 openings[start + i]?.solidWords = result.solidWords
                 openings[start + i]?.piecesApart = result.apart
+                openings[start + i]?.stillFilled = result.filled
                 replace(start + i, result.page)
             }
         }

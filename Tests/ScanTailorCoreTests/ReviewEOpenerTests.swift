@@ -44,7 +44,7 @@ struct ReviewEOpenerTests {
         let binarizer = AdaptiveBinarizer(configuration: .init(method: .wolfJolion, backgroundNormalization: .init(), smoothing: .both, supersampling: 1))
         let before = binarizer.binarize(gray, accelerator: accelerator, trace: trace)
         let fillings = try #require(CounterOpener.fillings(of: before, trace: trace, accelerator: accelerator))
-        let after = CounterOpener.open(before, removing: fillings, coreHeight: 41, strokeWidth: trace.strokeWidth)
+        let after = CounterOpener.open(before, removing: fillings.ink, coreHeight: 41, strokeWidth: trace.strokeWidth)
         #expect(Self.eyes(after) >= Self.eyes(before), "\(Self.eyes(before)) eyes of 16 letters before, \(Self.eyes(after)) after")
     }
 

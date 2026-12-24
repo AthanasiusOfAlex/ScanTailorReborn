@@ -327,7 +327,7 @@ extension BookPipelineCoordinator {
             String(reflecting: c.binarizerConfiguration),
             String(reflecting: c.cleanerConfiguration),
             String(reflecting: c.contentDetectorConfiguration),
-            "detection=columnProfile+turnedWords+typeInsideBox;fillings=2",
+            "detection=columnProfile+turnedWords+typeInsideBox;fillings=3",
             String(reflecting: c.fontScaleConfiguration),
             "rectify=\(c.enablePerspectiveRectification);flatCopy=1",
             String(reflecting: c.quadDetectorConfiguration),
@@ -620,7 +620,7 @@ extension BookPipelineCoordinator {
         let type = tint.map { finalCleaned.subtracting($0.mask) } ?? finalCleaned   // a tint is no type, nor a light mark
         let fillings = clock.measure("pass1.fillings") {
             CounterOpener.fillings(of: type, trace: trace, accelerator: accelerator)
-                .flatMap { PageFillings($0, strokeWidth: trace.strokeWidth) }
+                .flatMap { PageFillings($0.ink, found: $0.found, strokeWidth: trace.strokeWidth) }
         }
 
         var outcome = SliceOutcome(

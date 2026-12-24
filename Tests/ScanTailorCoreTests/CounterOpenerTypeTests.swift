@@ -74,6 +74,8 @@ struct CounterOpenerTypeTests {
         var before: BinaryBitmap
         var after: BinaryBitmap
         var census: CounterOpener.Census
+        /// The openings of the census that are filled after it.
+        var stillFilled: Int
         var apart: Int
     }
 
@@ -82,11 +84,13 @@ struct CounterOpenerTypeTests {
         let binarizer = AdaptiveBinarizer(configuration: .init(method: .wolfJolion, backgroundNormalization: .init(), smoothing: .both, supersampling: 1))
         let before = try binarizer.binarize(page.scanned(), accelerator: accelerator, trace: trace)
         let fillings = try #require(CounterOpener.fillings(of: before, trace: trace, accelerator: accelerator))
-        let after = CounterOpener.open(before, removing: fillings, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth)
+        let after = CounterOpener.open(before, removing: fillings.ink, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth)
         let box = Rect2I(x: 0, y: 0, width: before.width, height: before.height)
         return Result(
             before: before, after: after,
-            census: CounterOpener.census(of: before, fillings: fillings, in: box, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth, dpi: 600),
+            census: CounterOpener.census(of: before, fillings: fillings.found, in: box, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth, dpi: 600),
+            stillFilled: CounterOpener.census(
+                of: before, fillings: fillings.found, in: box, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth, dpi: 600, drawn: after).filledOpenings,
             apart: CounterOpener.piecesApart(from: before, to: after, in: box, coreHeight: page.coreHeight, strokeWidth: trace.strokeWidth, dpi: 600))
     }
 
@@ -124,8 +128,8 @@ struct CounterOpenerTypeTests {
     func isOpened(page: Page) throws {
         let result = try Self.open(page)
         #expect(result.census.perThousand > 2 * CounterOpeningReport.threshold, "\(result.census)")
-        #expect(CounterOpenerTests.holes(result.after) > CounterOpenerTests.holes(result.before) + 20,
-                "\(CounterOpenerTests.holes(result.before)) to \(CounterOpenerTests.holes(result.after))")
+        // The gaps between letters open to the paper beside them, and what is not seen to be an eye stays filled.
+        #expect(result.stillFilled < result.census.filledOpenings, "\(result.stillFilled) of \(result.census.filledOpenings)")
     }
 
     @Test("The opening breaks no wall: no piece of type vanishes or comes apart, and every eye stays closed off", arguments: inFocus + outOfFocus)
@@ -135,13 +139,13 @@ struct CounterOpenerTypeTests {
         #expect(CounterOpenerTests.compare(result.before, result.after) == (0, 0))
         // Every eye of the page before is an eye of its own after it: paper that shares sides only with paper of its own.
         let paper = InkRuns(result.after.inverted(), diagonal: false), eyes = InkRuns(result.before.inverted(), diagonal: false)
-        var into = [Int32](repeating: -1, count: paper.pieces.count), joined = 0
+        var into = [Int32](repeating: -1, count: paper.pieces.count), joined = Set<Int32>()
         for run in eyes.runs {
             guard let p = paper.piece(atX: Int(run.start), y: Int(run.y)) else { continue }
-            if into[p] >= 0, into[p] != run.piece { joined += 1 }
+            if into[p] >= 0, into[p] != run.piece { joined.insert(max(into[p], run.piece)) }
             into[p] = run.piece
         }
-        #expect(joined == 0)
+        #expect(joined.isEmpty, "\(joined.count) eyes ran into other paper")
         // At the resolution of the output letters, dots and accents that had run into one another may part.
         #expect(result.apart * 1000 < 30 * result.census.pieces, "\(result.apart) of \(result.census.pieces)")
     }
