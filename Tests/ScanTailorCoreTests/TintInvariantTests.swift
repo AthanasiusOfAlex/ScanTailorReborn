@@ -209,5 +209,32 @@ struct TintInvariantTests {
         #expect(ink.cropped(to: Rect2I(x: 480, y: 740, width: 700, height: 80)).countBlackPixels() > 10_000, "the threshold draws a halo")
         #expect(ink.subtracting(found.print).cropped(to: inner).countBlackPixels() == 0)
     }
+
+    @Test("Every pixel of print in the output of off is black in the output of halftone, at both resolutions", arguments: pages.map(\.name))
+    func keepsTheOutput(name: String) async throws {
+        let canvas = try #require(Self.pages.first { $0.name == name }).draw()
+        let page = canvas.scan(), print = canvas.printMask()
+        for dpi in [600, 300] {
+            let off = try await T.run(page, tint: .off, outputDPI: dpi), half = try await T.run(page, tint: .halftone, outputDPI: dpi)
+            let a = off.manifest.pages[0].layoutPlan, b = half.manifest.pages[0].layoutPlan
+            let boxA = try #require(a.sourceContentBox), boxB = try #require(b.sourceContentBox)
+            #expect(boxA.union(boxB) == boxB, "the content box holds what it held")
+            // Where a pixel of the cleaned page stands in either output.
+            let k = 600 / dpi
+            let ax = a.destinationOrigin.x - boxA.minX, ay = a.destinationOrigin.y - boxA.minY
+            let bx = b.destinationOrigin.x - boxB.minX, by = b.destinationOrigin.y - boxB.minY
+            // At half the resolution the blocks of 2 × 2 pixels are the same only after an even move.
+            guard (ax - bx) % k == 0, (ay - by) % k == 0 else { continue }
+            let before = off.outputBitmapsAtOutputDPI[0], after = half.outputBitmapsAtOutputDPI[0]
+            var lost = 0, kept = 0
+            for y in 0..<before.height { for x in 0..<before.width where before[x, y] {
+                let px = x * k - ax, py = y * k - ay
+                guard px >= 0, py >= 0, px < print.width, py < print.height, print[px, py] else { continue }
+                let qx = (px + bx) / k, qy = (py + by) / k
+                if qx >= 0, qy >= 0, qx < after.width, qy < after.height, after[qx, qy] { kept += 1 } else { lost += 1 }
+            } }
+            #expect(lost == 0 && kept > 1000, "\(dpi) DPI: \(lost) lost, \(kept) kept")
+        }
+    }
 }
 #endif

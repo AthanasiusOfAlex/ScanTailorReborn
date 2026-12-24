@@ -156,6 +156,8 @@ struct SliceOutcome: Sendable, Codable {
     var tint: TintLayer? = nil
     /// Tints found on the page and left as the threshold leaves them (`nil` when there are none).
     var undrawnTints: [Rect2I]? = nil
+    /// Flat grey areas that may be no tint, or whose print dots would bury; never drawn (`nil` when there are none).
+    var doubtfulTints: [Rect2I]? = nil
     /// A cover drawn as a picture in dots (`--tint halftone`), the size of ``cleaned``. It is what the output shows;
     /// ``cleaned`` stays the page that is measured and read.
     var picture: BinaryBitmap? = nil
@@ -163,7 +165,7 @@ struct SliceOutcome: Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
-        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, scanFoot, fillings, tintRegions, tintMask, picture, undrawnTints
+        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, scanFoot, fillings, tintRegions, tintMask, picture, undrawnTints, doubtfulTints
     }
 
     init(
@@ -221,6 +223,7 @@ struct SliceOutcome: Sendable, Codable {
             tint = TintLayer(regions: regions, mask: mask)
         }
         undrawnTints = try c.decodeIfPresent([Rect2I].self, forKey: .undrawnTints)
+        doubtfulTints = try c.decodeIfPresent([Rect2I].self, forKey: .doubtfulTints)
         if let stored = try c.decodeIfPresent(CachedBitmap.self, forKey: .picture) {
             guard let bitmap = stored.bitmap else {
                 throw DecodingError.dataCorruptedError(forKey: .picture, in: c, debugDescription: "bitmap size mismatch")
@@ -256,6 +259,7 @@ struct SliceOutcome: Sendable, Codable {
             try c.encode(CachedBitmap(tint.mask), forKey: .tintMask)
         }
         try c.encodeIfPresent(undrawnTints, forKey: .undrawnTints)
+        try c.encodeIfPresent(doubtfulTints, forKey: .doubtfulTints)
         if let picture { try c.encode(CachedBitmap(picture), forKey: .picture) }
     }
 }
@@ -330,7 +334,7 @@ extension BookPipelineCoordinator {
             String(reflecting: c.rectifierConfiguration),
             "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=marksOfType;edgeGrey=foot;scanFoot=1",
             String(reflecting: c.deskMaskerConfiguration),
-            "tint=\(c.tint.rawValue);undrawnTints=1",
+            "tint=\(c.tint.rawValue);tintRules=2",
             "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence);depth=sustained",
             "pageSize=\(String(reflecting: effectivePageSize))",
             "accelerator=\(String(reflecting: type(of: accelerator)))",
@@ -607,9 +611,9 @@ extension BookPipelineCoordinator {
         }
 
         // 1b'. Flat printed tints, which the threshold leaves white.
-        let (tint, undrawnTints) = findsTints ? clock.measure("pass1.tint") {
+        let (tint, undrawnTints, doubtfulTints) = findsTints ? clock.measure("pass1.tint") {
             applyTints(to: &finalCleaned, page: finalGray)
-        } : (nil, [])
+        } : (nil, [], [])
 
         let measured = await measureCleanedPage(finalCleaned, tint: tint, side: side, geometry: geometry, context: context, clock: &clock)
         // 1e. The ink that fills the small openings of the type. Whether it is taken away is decided for the whole book.
@@ -646,30 +650,30 @@ extension BookPipelineCoordinator {
         outcome.fillings = fillings
         outcome.tint = tint
         outcome.undrawnTints = undrawnTints.isEmpty ? nil : undrawnTints
+        outcome.doubtfulTints = doubtfulTints.isEmpty ? nil : doubtfulTints
         return outcome
     }
 
     /// Finds the tints of `page` and draws them black in `cleaned`, its cleaned bitmap; the scribble that the threshold
     /// made of their grain goes. With ``TintRendering/solid`` a tint that holds print is left as it was, and with
-    /// ``TintRendering/off`` every one: `undrawn` holds their bounds.
+    /// ``TintRendering/off`` every one: `undrawn` holds their bounds. `doubtful` holds those of flat grey areas that no
+    /// setting draws.
     func applyTints(
         to cleaned: inout BinaryBitmap, page: borrowing GrayscaleBuffer
-    ) -> (drawn: TintLayer?, undrawn: [Rect2I]) {
+    ) -> (drawn: TintLayer?, undrawn: [Rect2I], doubtful: [Rect2I]) {
         let detector = TintDetector()
-        guard var (layer, print) = detector.detect(in: page, ink: cleaned) else { return (nil, []) }
-        guard configuration.tint != .off else { return (nil, layer.regions.map(\.box)) }
+        var found = detector.search(in: page, ink: cleaned)
+        let doubtful = found.doubtful
+        guard configuration.tint != .off else { return (nil, found.layer.regions.map(\.box), doubtful) }
         var undrawn: [Rect2I] = []
         if configuration.tint == .solid {
-            undrawn = layer.regions.filter(\.holdsPrint).map(\.box)
-            if !undrawn.isEmpty {
-                guard let others = detector.detect(in: page, ink: cleaned, keepingTintsWithPrint: false) else { return (nil, undrawn) }
-                (layer, print) = others
-            }
+            undrawn = found.layer.regions.filter(\.holdsPrint).map(\.box)
+            if !undrawn.isEmpty { found = detector.search(in: page, ink: cleaned, keepingTintsWithPrint: false) }
         }
-        layer.mask = layer.mask.subtracting(print)
-        print.formBitwiseOr(layer.mask)
-        cleaned = print
-        return (layer, undrawn)
+        guard !found.layer.regions.isEmpty else { return (nil, undrawn, doubtful) }
+        cleaned = found.print
+        cleaned.formBitwiseOr(found.layer.mask)
+        return (found.layer, undrawn, doubtful)
     }
 
     /// What pass 1 measures on a cleaned page.
@@ -718,21 +722,55 @@ extension BookPipelineCoordinator {
         clock: inout StageClock
     ) async -> PageMeasurement {
         guard let tint else { return await measureCleanedPage(cleaned, side: side, geometry: geometry, context: context, clock: &clock) }
-        let large = tint.regions.filter { 4 * max($0.box.width, $0.box.height) > configuration.processingDPI }   // 0.25 in
-        var without = cleaned
-        for region in large {
-            var mask = BinaryBitmap(width: cleaned.width, height: cleaned.height, initialBlack: false)
-            mask.blit(from: tint.mask.cropped(to: region.box), at: Point2I(x: region.box.minX, y: region.box.minY))
-            without = without.subtracting(mask)
-        }
-        var measured = await measureCleanedPage(without, side: side, geometry: geometry, context: context, clock: &clock)
-        let tints = large.compactMap { region -> ContentBoxDetector.Cluster? in
-            let left = tint.mask.cropped(to: region.box).countBlackPixels()   // none where it was erased by hand
-            return left > 0 ? ContentBoxDetector.Cluster(exactBounds: region.box, foregroundPixels: left) : nil
-        }
-        measured.detection = measured.detection.adding(tints: tints)
+        // The ink, the blank check and the evidence for it are those of the print alone.
+        let print = cleaned.subtracting(tint.mask)
+        var measured = await measureCleanedPage(print, side: side, geometry: geometry, context: context, clock: &clock)
         if measured.isBlank == true, tint.mask.countBlackPixels() > 0 { measured.isBlank = false }
+
+        let isLarge = { (region: TintRegion) in 4 * max(region.box.width, region.box.height) > configuration.processingDPI }   // 0.25 in
+        func clusters(_ regions: [TintRegion]) -> [ContentBoxDetector.Cluster] {
+            regions.compactMap { region in
+                let left = tint.mask.cropped(to: region.box).countBlackPixels()   // none where it was erased by hand
+                return left > 0 ? ContentBoxDetector.Cluster(exactBounds: region.box, foregroundPixels: left) : nil
+            }
+        }
+        let small = clusters(tint.regions.filter { !isLarge($0) })
+        if !small.isEmpty {
+            var withSmall = print
+            for region in tint.regions where !isLarge(region) {
+                withSmall.blit(from: tint.mask.cropped(to: region.box), at: Point2I(x: region.box.minX, y: region.box.minY), blendMode: .or)
+            }
+            let detection = clock.measure("pass1.contentBox") { detectContent(in: withSmall, side: side, geometry: geometry, context: context) }
+            measured.detection = Self.joined(measured.detection, withTints: detection, tints: small)
+        }
+        measured.detection = measured.detection.adding(tints: clusters(tint.regions.filter(isLarge)))
         return measured
+    }
+
+    /// The detection of a page with small tints on it, from the one made on its print alone and the one that saw the tints
+    /// black. Black squares may hold their neighbours, but they may cost the page no print: a column of them can pass for
+    /// a stamp turned 90 degrees, which takes the figures in its column along. Then what was kept without them stays.
+    static func joined(
+        _ print: ContentBoxDetector.DetectionResult, withTints seen: ContentBoxDetector.DetectionResult, tints: [ContentBoxDetector.Cluster]
+    ) -> ContentBoxDetector.DetectionResult {
+        func holds(_ box: Rect2I?, _ cluster: ContentBoxDetector.Cluster) -> Bool { box.map { $0.union(cluster.exactBounds) == $0 } ?? false }
+        if (print.retainedClusters + tints).allSatisfy({ holds(seen.contentBox, $0) }) { return seen }
+        let more = seen.retainedClusters.filter { !holds(print.contentBox, $0) }
+        return print.adding(tints: more + tints.filter { tint in !more.contains { holds($0.exactBounds, tint) } })
+    }
+
+    /// The content box of one cleaned page.
+    private func detectContent(
+        in cleaned: BinaryBitmap, side: PageSide, geometry: SourcePageGeometryRecord, context: Pass1Context
+    ) -> ContentBoxDetector.DetectionResult {
+        var detector = context.contentDetector
+        if geometry.looksLikeCameraPhoto {
+            // Desk residue survives in a photo's margins: keep only the body and headers set tight against it.
+            var strict = detector.configuration
+            strict.strictMargins = true
+            detector = ContentBoxDetector(configuration: strict)
+        }
+        return detector.detect(in: cleaned, dpi: configuration.processingDPI, splitSide: side)
     }
 
     /// The content box and the blank check of one cleaned page.
@@ -740,16 +778,7 @@ extension BookPipelineCoordinator {
         _ cleaned: BinaryBitmap, side: PageSide, geometry: SourcePageGeometryRecord, context: Pass1Context, clock: inout StageClock
     ) async -> PageMeasurement {
         // 1c. Automatic content box detection (edits from the adjustments file are applied later).
-        let detection = clock.measure("pass1.contentBox") { () -> ContentBoxDetector.DetectionResult in
-            var detector = context.contentDetector
-            if geometry.looksLikeCameraPhoto {
-                // Desk residue survives in a photo's margins: keep only the body and headers set tight against it.
-                var strict = detector.configuration
-                strict.strictMargins = true
-                detector = ContentBoxDetector(configuration: strict)
-            }
-            return detector.detect(in: cleaned, dpi: configuration.processingDPI, splitSide: side)
-        }
+        let detection = clock.measure("pass1.contentBox") { detectContent(in: cleaned, side: side, geometry: geometry, context: context) }
 
         // 1d. Blank check: run on every low-ink page, whether or not blank pages are pruned (a blank page is drawn
         // blank wherever it is kept); whether it prunes depends on the page's edits and on pruning.
@@ -826,8 +855,10 @@ extension BookPipelineCoordinator {
             slice.tint?.mask.clear(rect)
             slice.picture?.clear(rect)
             slice.undrawnTints?.removeAll { rect.union($0) == rect }
+            slice.doubtfulTints?.removeAll { rect.union($0) == rect }
         }
         if slice.undrawnTints?.isEmpty == true { slice.undrawnTints = nil }
+        if slice.doubtfulTints?.isEmpty == true { slice.doubtfulTints = nil }
         // Text lines traced through a stamp go with it.
         slice.tracedLines.removeAll { line in
             rects.contains { r in

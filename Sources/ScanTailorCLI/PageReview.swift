@@ -495,12 +495,21 @@ extension ScanTailorCLI {
             + "\"\(name)\": { \"erase\": [[\(edges)]] }"
     }
 
-    /// One line on the printed tints that were found and left white (`nil` when there are none).
+    /// A line on the printed tints that the setting leaves white, and one on the flat grey areas that no setting draws
+    /// (`nil` when there are none).
     public static func formatUndrawnTints(_ manifest: BookProcessingManifest) -> String? {
-        let pages = manifest.pages.filter { $0.undrawnTintBoxes?.isEmpty == false }.map { String($0.outputPageIndex + 1) }
-        guard !pages.isEmpty, let tint = manifest.tint else { return nil }
-        return "Printed tints left white (--tint \(tint)\(tint == TintRendering.solid.rawValue ? ", print lies on them" : ""))"
-            + " on \(pages.count) page\(pages.count == 1 ? "" : "s"): [\(pages.joined(separator: ", "))]. To draw them, give --tint halftone."
+        func on(_ boxes: (PageProcessingRecord) -> [Rect2I]?) -> String? {
+            let pages = manifest.pages.filter { boxes($0)?.isEmpty == false }.map { String($0.outputPageIndex + 1) }
+            return pages.isEmpty ? nil : "on \(pages.count) page\(pages.count == 1 ? "" : "s"): [\(pages.joined(separator: ", "))]"
+        }
+        var lines: [String] = []
+        if let tint = manifest.tint, let pages = on(\.undrawnTintBoxes) {
+            lines.append("Printed tints left white (--tint \(tint)\(tint == TintRendering.solid.rawValue ? ", print lies on them" : "")) \(pages). To draw them, give --tint halftone.")
+        }
+        if let pages = on(\.doubtfulTintBoxes) {
+            lines.append("Printed tints left white (they may be paper or a shadow, or too dark for the print on them) \(pages). The print on them is kept. Compare these pages with the scans.")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     /// The loss guard on one page: see ``reviewFindings(_:)``.

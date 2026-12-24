@@ -245,6 +245,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// Tints found and left white, in the same frame: every one with `--tint off`, one that holds print with
     /// `--tint solid` (`nil` on a page without them and in older manifests).
     public var undrawnTintBoxes: [Rect2I]?
+    /// Flat grey areas left white with every setting, in the same frame: they may be paper or a shadow, or dots would
+    /// bury the print on them (`nil` on a page without them and in older manifests).
+    public var doubtfulTintBoxes: [Rect2I]?
 
     public init(
         outputPageIndex: Int,
@@ -1331,6 +1334,8 @@ public struct BookPipelineCoordinator: Sendable {
         var tint: TintLayer? = nil
         /// Tints found and not drawn, before any resampling of the page.
         var undrawnTints: [Rect2I]? = nil
+        /// Flat grey areas that may be no tint, likewise.
+        var doubtfulTints: [Rect2I]? = nil
         /// A cover drawn in dots, in place of `cleanedBitmap` on the output page.
         var picture: BinaryBitmap? = nil
     }
@@ -2207,6 +2212,7 @@ public struct BookPipelineCoordinator: Sendable {
                     fillings: textBlockScale == nil ? slice.fillings : resampledFillings[k],
                     tint: resampledTints[k] ?? slice.tint,
                     undrawnTints: slice.undrawnTints,
+                    doubtfulTints: slice.doubtfulTints,
                     picture: slice.picture
                 )
             )
@@ -2575,7 +2581,10 @@ public struct BookPipelineCoordinator: Sendable {
             var page = RenderedPage()
             let plan = renderPlans[idx]
             var framed = page.clock.measure("pass3.render") { harmonizer.renderPage(from: renderSources[idx], plan: plan) }
-            var output = page.clock.measure("pass3.render") { shouldDownsample2x ? BinaryDownsampler.downsample2xPreservingWeight(framed) : framed }
+            func atOutput(_ bitmap: borrowing BinaryBitmap) -> BinaryBitmap {
+                shouldDownsample2x ? BinaryDownsampler.downsample2xPreservingWeight(bitmap) : copy bitmap
+            }
+            var output = page.clock.measure("pass3.render") { atOutput(framed) }
             // What is read and measured below is the page without its tints: a grey square is no letter.
             var readable = output
             if let tint = renderTints[idx], let box = plan.sourceContentBox {
@@ -2584,8 +2593,13 @@ public struct BookPipelineCoordinator: Sendable {
                     mask.formBitwiseAnd(framed)
                     framed = framed.subtracting(mask)
                     let scale = shouldDownsample2x ? 2 : 1
-                    let outputMask = shouldDownsample2x ? BinaryDownsampler.downsample2xPreservingWeight(mask).bitwiseAnd(output) : mask
+                    // The print is reduced by itself, as on a page without tints: beside black tint a pixel of a thin
+                    // stroke would count for less.
+                    let print = atOutput(framed)
+                    let outputMask = atOutput(mask).bitwiseAnd(output).subtracting(print)
                     readable = output.subtracting(outputMask)
+                    readable.formBitwiseOr(print)
+                    output.formBitwiseOr(print)
                     if tintRendering == .halftone {
                         let regions = tint.regions.map { region -> TintRegion in
                             let x = plan.destinationOrigin.x + region.box.minX - box.minX, y = plan.destinationOrigin.y + region.box.minY - box.minY
@@ -2782,6 +2796,7 @@ public struct BookPipelineCoordinator: Sendable {
             )
             records[records.count - 1].tints = p1.tint?.regions
             records[records.count - 1].undrawnTintBoxes = inPlanFrame(p1.undrawnTints, of: p1)
+            records[records.count - 1].doubtfulTintBoxes = inPlanFrame(p1.doubtfulTints, of: p1)
             if let renderedBitmap { outputBitmaps.append(renderedBitmap) }
             cleanedBitmaps.append(p1.cleanedBitmap)
         }
