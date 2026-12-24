@@ -457,7 +457,7 @@ extension ScanTailorCLI {
             return (here.count == 1 ? "a light mark that recurs" : "\(here.count) light marks that recur")
                 + " at the \(name) of \(scans) scan\(scans == 1 ? "" : "s")"
         }
-        return parts.isEmpty ? nil : "Left out: " + parts.joined(separator: ", and ") + " (a watermark?)"
+        return parts.isEmpty ? nil : "Left out: " + parts.joined(separator: ", and ") + " (a watermark?). To keep \(marks.count == 1 ? "it" : "them"), give --keep-light-marks."
     }
 
     /// The loss guard on one page: see ``reviewFindings(_:)``.

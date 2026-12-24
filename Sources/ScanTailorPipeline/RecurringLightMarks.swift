@@ -367,9 +367,15 @@ extension BookPipelineCoordinator {
     /// stood on again, as ``erasing(_:from:geometry:context:)`` does. It works on the results of the cached stage, which keep
     /// the marks. A stroke of a pen left at the place of a mark (padded by 0.2 in) does not count when the page is
     /// measured, so it neither extends the box nor claims room. A 1-bit scan has no grey to judge, and a cover drawn whole keeps all its ink.
+    /// With `--keep-light-marks` nothing is looked for.
     func leaveOutLightMarks(
         of results: inout [ScanResult], scanNumbers: [Int], context: Pass1Context, jobs: Int
     ) async -> LeftOutMarks {
+        if configuration.keepsLightMarks {
+            // The grey of the edges has no other use.
+            for s in results.indices { for n in results[s].slices.indices { results[s].slices[n].edgeGrey = nil } }
+            return LeftOutMarks()
+        }
         struct Task {
             var scan: Int
             var slice: Int

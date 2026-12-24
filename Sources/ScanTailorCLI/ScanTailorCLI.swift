@@ -88,6 +88,8 @@ public struct ScanTailorCLI {
         public var gutterTrimWidth: Int = 24
         public var autoPruneBlankPages: Bool = true
         public var coverHandling: CoverHandling = .auto
+        /// Keep the light marks that recur at the head or the foot of the scans (`--keep-light-marks`).
+        public var keepsLightMarks: Bool = false
         /// Which pages make the book (`--scope`): `cover-to-cover` sets the two options above unless they are given.
         public var scope: BookScope = .substantive
         /// Whether `--scope`, `--no-auto-prune` and `--cover-handling` were given (``loadAdjustments(into:arguments:)``
@@ -193,6 +195,7 @@ public struct ScanTailorCLI {
         var gutterTrimWidth = 24
         var autoPruneBlankPages = true
         var coverHandling: CoverHandling = .auto
+        var keepsLightMarks = false
         var scope: BookScope = .substantive
         // Given explicitly: these win over what the scope implies, whatever their order.
         var explicitPrune = false
@@ -514,6 +517,9 @@ public struct ScanTailorCLI {
                 coverHandling = mode
                 explicitCoverHandling = true
                 i += 2
+            case "--keep-light-marks":
+                keepsLightMarks = true
+                i += 1
             case "--scope":
                 guard i + 1 < args.count else { throw .missingValue(flag: arg) }
                 guard let value = BookScope(rawValue: args[i + 1].lowercased()) else {
@@ -578,6 +584,7 @@ public struct ScanTailorCLI {
         opts.gutterTrimWidth = gutterTrimWidth
         opts.autoPruneBlankPages = autoPruneBlankPages
         opts.coverHandling = coverHandling
+        opts.keepsLightMarks = keepsLightMarks
         opts.scope = scope
         opts.explicitScope = explicitScope
         opts.explicitPrune = explicitPrune
@@ -810,6 +817,7 @@ public struct ScanTailorCLI {
             enableDescreen: options.enableDescreen
         )
         pipeConfig.scope = options.scope
+        pipeConfig.keepsLightMarks = options.keepsLightMarks
 
         let coordinator = BookPipelineCoordinator(configuration: pipeConfig)
         print("Processing '\(inputURL.lastPathComponent)' (\(reader.pageCount) source page(s))...")
@@ -1030,6 +1038,7 @@ public struct ScanTailorCLI {
            root["processingDPI"] != nil, root["pages"] is [Any] {
             var updated = options
             updated.priorManifestPath = path
+            if root["keepsLightMarks"] as? Bool == true { updated.keepsLightMarks = true }
             // The manifest's scope, cover mode and pruning reproduce its pages, unless the command line names them
             // (review B5); a scope on the command line sets both of the others it does not name.
             if !options.explicitScope {
@@ -1427,6 +1436,8 @@ public struct ScanTailorCLI {
                                    Internet Archive cover sheets and covers (a first or last scan that is not a paper
                                    page, or odd-sized with a dark area); sheets: drop only the library sheets;
                                    keep: drop none. A cover that is kept is drawn whole
+      --keep-light-marks           Keep a light mark that recurs at the head or the foot of the scans (a watermark such
+                                   as "Digitized by Google"); by default it is erased from every page
       --no-dewarp                  Disable 3D cubic-sheet curvature dewarping
       --no-perspective             Disable document-quad detection and perspective rectification (alias --no-quad)
       --no-desk-mask               Disable residual desk/background masking before binarization

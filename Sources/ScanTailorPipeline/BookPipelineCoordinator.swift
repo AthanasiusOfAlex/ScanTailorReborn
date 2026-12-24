@@ -439,6 +439,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// The light marks that recur at one place of the scans and were left out of the book (watermarks; `nil` when there
     /// are none and for manifests written before they were looked for).
     public var leftOutMarks: [LeftOutMark]?
+    /// Whether the run was told to keep such marks (`--keep-light-marks`; `nil` for manifests written before the option
+    /// existed). `--apply-manifest` takes it from the manifest.
+    public var keepsLightMarks: Bool?
 
     /// Scan number of the scan a page came from.
     public func scanNumber(of record: PageProcessingRecord) -> Int {
@@ -540,6 +543,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case coverHandling
         case autoPruneBlankPages
         case leftOutMarks
+        case keepsLightMarks
     }
 
     public init(from decoder: Decoder) throws {
@@ -579,6 +583,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.coverHandling = try container.decodeIfPresent(String.self, forKey: .coverHandling)
         self.autoPruneBlankPages = try container.decodeIfPresent(Bool.self, forKey: .autoPruneBlankPages)
         self.leftOutMarks = try container.decodeIfPresent([LeftOutMark].self, forKey: .leftOutMarks)
+        self.keepsLightMarks = try container.decodeIfPresent(Bool.self, forKey: .keepsLightMarks)
     }
 }
 
@@ -627,6 +632,8 @@ public struct BookPipelineCoordinator: Sendable {
         public var coverHandling: CoverHandling
         /// The scope the options above came from (`--scope`), recorded in the manifest (`nil`: not recorded).
         public var scope: BookScope? = nil
+        /// Whether light marks that recur at the head or the foot of the scans stay in the book (`--keep-light-marks`).
+        public var keepsLightMarks = false
         /// Maximum foreground ink density threshold (fraction in `[0, 1]`) to qualify as a blank page candidate (default: `0.020`, i.e. 2.0%).
         /// Such a page is only checked; what makes it blank is ``BlankEvidence``. A blank page with a bar of leaf edges on
         /// it can hold more than 1 % ink (long.2015 p23: 1.1 %).
@@ -2771,6 +2778,7 @@ public struct BookPipelineCoordinator: Sendable {
         manifest.autoPruneBlankPages = configuration.autoPruneBlankPages
         manifest.marginaliaModel = marginaliaModel
         manifest.leftOutMarks = lightMarks.marks.isEmpty ? nil : lightMarks.marks
+        manifest.keepsLightMarks = configuration.keepsLightMarks
         manifest.versoSourceFrame = bookLayout.versoSourceFrame
         manifest.rectoSourceFrame = bookLayout.rectoSourceFrame
         manifest.placementSnapPixels = bookLayout.placementSnapPixels

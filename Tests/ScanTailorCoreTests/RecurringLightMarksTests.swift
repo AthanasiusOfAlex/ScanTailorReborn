@@ -77,15 +77,17 @@ struct RecurringLightMarksTests {
         func box(_ page: Int) -> Rect2I? { manifest.pages[page - 1].layoutPlan.sourceContentBox }
     }
 
-    static func run(_ pages: [GrayscaleBuffer], json: String? = nil, cache: URL? = nil) async throws -> Run {
+    static func run(_ pages: [GrayscaleBuffer], json: String? = nil, cache: URL? = nil, keeps: Bool = false) async throws -> Run {
         let log = ReadLog()
-        let output = try await BookPipelineCoordinator(configuration: .init(
+        var configuration = BookPipelineCoordinator.Configuration(
             processingDPI: 300, outputDPI: 150, splitMode: .singlePage,
             enableDewarp: false, enableAutomaticFontScaleCalibration: false,
             enablePerspectiveRectification: false, enableDeskMasking: false,
             adjustments: try json.map { try AdjustmentsTests.adjustments($0) } ?? .empty,
             jobs: 4, cache: cache.map { PipelineCacheOptions(directory: $0, codeVersion: "test-1") }
-        )).processGrayscalePages(
+        )
+        configuration.keepsLightMarks = keeps
+        let output = try await BookPipelineCoordinator(configuration: configuration).processGrayscalePages(
             pages, writer: CountingWriter(log: log), accelerator: PortableComputeAccelerator(), ocrEngine: MarkReader(), existingManifest: nil
         )
         return Run(output: output, words: log.words)
@@ -115,7 +117,7 @@ struct RecurringLightMarksTests {
         #expect(marks.first?.edge == LeftOutMark.Edge.foot)
         #expect(marks.first?.scans == Array(1...10))
         #expect(run.manifest.pages[4].leftOutMarkBoxes?.count == 1)
-        let line = "Left out: a light mark that recurs at the foot of 10 scans (a watermark?)"
+        let line = "Left out: a light mark that recurs at the foot of 10 scans (a watermark?). To keep it, give --keep-light-marks."
         let summary: String = ScanTailorCLI.formatReviewSummary(run.manifest) ?? ""
         #expect(summary.contains(line), "\(summary)")
         #expect(ScanTailorCLI.formatPageTable(run.manifest).contains(line))
@@ -214,6 +216,72 @@ struct RecurringLightMarksTests {
         let foot: Int = number.box(7)?.maxY ?? 0
         #expect(foot >= 1412)
         #expect(number.manifest.pages[6].strokesAtMarkBoxes == nil)
+    }
+
+    @Test("With --keep-light-marks the marks are drawn, set the box and are read, and nothing is said")
+    func keepsTheMarksWhenTold() async throws {
+        let stroke: [(Rect2I, UInt8)] = Self.slant.map { ($0, 20) }
+        let pages = (0..<10).map { Self.page(Self.marked() + ($0 == 6 ? stroke : [])) }
+        let run = try await Self.run(pages, keeps: true)
+        for page in 1...10 {
+            #expect(run.ink(page, Self.around) > 3000, "page \(page)")
+            let foot: Int = run.box(page)?.maxY ?? 0
+            #expect(foot >= Self.mark.maxY - 1, "page \(page)")
+        }
+        #expect(run.words.allSatisfy { $0 > 0 }, "\(run.words)")
+        #expect(run.manifest.leftOutMarks == nil)
+        #expect(run.manifest.keepsLightMarks == true)
+        #expect(run.manifest.pages.allSatisfy { $0.leftOutMarkBoxes == nil && $0.strokesAtMarkBoxes == nil })
+        #expect(ScanTailorCLI.formatLeftOutMarks(run.manifest) == nil)
+    }
+
+    @Test("--keep-light-marks is a flag, a book option and a setting of the manifest")
+    func keepLightMarksOption() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("keep-marks-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let plain = ["book.pdf", "-o", "out.pdf"], args = plain + ["--apply-manifest", url.path]
+        #expect(try !ScanTailorCLI.parseProcessOptions(plain).keepsLightMarks)
+        let given = try ScanTailorCLI.parseProcessOptions(["--keep-light-marks"] + plain)
+        #expect(given.keepsLightMarks && given.outputPDFPath == "out.pdf")
+        #expect(ScanTailorCLI.usageText.contains("--keep-light-marks"))
+        func loaded(_ args: [String]) throws -> Bool {
+            try ScanTailorCLI.loadAdjustments(into: ScanTailorCLI.parseProcessOptions(args), arguments: args).keepsLightMarks
+        }
+        try Data(#"{"version":1,"book":{"keep-light-marks":true}}"#.utf8).write(to: url)
+        #expect(try loaded(args))
+        try Data(#"{"version":1,"book":{}}"#.utf8).write(to: url)
+        #expect(try !loaded(args))
+        #expect(try loaded(args + ["--keep-light-marks"]))
+
+        var manifest = BookProcessingManifest(
+            processingDPI: 600, outputDPI: 300, canonicalCanvasSizeAtProcessingDPI: Size2I(width: 10, height: 10),
+            versoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1), rectoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1),
+            sourcePageSplits: [], pages: []
+        )
+        for (setting, expected) in [(true, true), (false, false), (nil, false)] as [(Bool?, Bool)] {
+            manifest.keepsLightMarks = setting
+            let data = try JSONEncoder().encode(manifest)
+            #expect(try JSONDecoder().decode(BookProcessingManifest.self, from: data).keepsLightMarks == setting)
+            try data.write(to: url)
+            #expect(try loaded(args) == expected)
+            #expect(try loaded(args + ["--keep-light-marks"]))
+        }
+    }
+
+    @Test("The line on the marks left out names the switch, for one mark and for several")
+    func theLineNamesTheSwitch() {
+        var manifest = BookProcessingManifest(
+            processingDPI: 600, outputDPI: 300, canonicalCanvasSizeAtProcessingDPI: Size2I(width: 10, height: 10),
+            versoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1), rectoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1),
+            sourcePageSplits: [], pages: []
+        )
+        let mark = LeftOutMark(edge: .foot, size: Size2I(width: 700, height: 150), darkness: 0.6, scans: Array(1...8))
+        manifest.leftOutMarks = [mark]
+        #expect(ScanTailorCLI.formatLeftOutMarks(manifest)
+            == "Left out: a light mark that recurs at the foot of 8 scans (a watermark?). To keep it, give --keep-light-marks.")
+        manifest.leftOutMarks = [mark, mark]
+        #expect(ScanTailorCLI.formatLeftOutMarks(manifest)
+            == "Left out: 2 light marks that recur at the foot of 8 scans (a watermark?). To keep them, give --keep-light-marks.")
     }
 
     @Test("What is one stroke of a pen, and what is not")
