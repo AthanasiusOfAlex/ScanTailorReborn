@@ -47,7 +47,7 @@ struct AntiBillboardTests {
         #expect(summaryText.contains("anti-billboard clamped"))
 
         // 2. Book cover with 1 sparse display-type title line (6 giant 64-px capitals -> low confidence < 0.55):
-        // Must NOT mistake giant cover display type for 10-pt body prose (which would crush the page to ~3"),
+        // Must NOT mistake giant cover display type for 11-pt body prose (which would crush the page to ~3"),
         // and must clamp cleanly while escalating `physicalScaleAmbiguous = true`.
         let sparseCoverPage = makeSparseDisplayCoverBuffer(width: 1200, height: 1800, declaredDPI: 36)
         let outCover = try await coordinator.processGrayscalePages(

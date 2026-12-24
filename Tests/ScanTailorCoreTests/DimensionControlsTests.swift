@@ -231,8 +231,8 @@ struct DimensionControlsTests {
     func testPipelinePrecedenceAndManifestPersistence() async throws {
         // Synthesize a 6.0" x 9.0" single-page large-print (~16 pt body text) scan at 200 optical DPI
         // (1200 x 1800 px) mis-tagged as `dpi: 72` (16.67" x 25.0" declared wrapper).
-        // Because the font is 16 pt (1.6x larger than standard 10 pt prose), automatic `FontScaleAnalyzer`
-        // (assuming 10 pt) would infer ~320 DPI and shrink the page to ~3.75" x 5.63".
+        // Because the font is 16 pt (1.45x larger than the 11 pt body assumed), automatic `FontScaleAnalyzer`
+        // would infer ~290 DPI and shrink the page to ~4.1" x 6.2".
         // Explicit `--input-dpi 200` or `--page-size octavo` MUST override `FontScaleAnalyzer`!
         let largePrintMisTagged = makeLargePrintSinglePageBuffer(width: 1200, height: 1800, declaredDPI: 72)
         let accelerator = PortableComputeAccelerator()

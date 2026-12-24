@@ -253,6 +253,21 @@ struct FontScaleAnalyzerTests {
         #expect(abs(guardedMetrics.declaredBodyPointSize - 10.0) <= 0.4)
     }
 
+    @Test("The scale judged from the type brings the body to 11 pt, also with a configuration that does not name the size")
+    func judgedBodyIsElevenPoints() throws {
+        #expect(FontScaleAnalyzer.Configuration().targetBodyEmPointSize == 11)
+        #expect(try JSONDecoder().decode(FontScaleAnalyzer.Configuration.self, from: Data("{}".utf8)).targetBodyEmPointSize == 11)
+        let probe = FontScaleAnalyzer.PageGlyphMetrics(
+            xHeightPixels: 22.4, capHeightPixels: 33.2, inferredEmHeightPixels: 46.7, strokeWidthPixels: 4,
+            baselineSpacingPixels: 56, declaredDPI: 72, declaredBodyPointSize: 46.7, inferredOpticalDPI: 336,
+            sampledGlyphCount: 250, chainedLineCount: 30, isBimodal: true, ocrLineCount: 0, confidence: 0.95
+        )
+        let decision = FontScaleAnalyzer().estimatePreRasterScale(
+            from: [probe], declaredPageSizesInches: [Size2D(width: 2066.0 / 72, height: 3181.0 / 72)])
+        #expect(abs(46.7 * decision.scaleCorrectionFactor - 11) < 1e-9)
+        #expect(!decision.wasAntiBillboardClamped && !decision.isPhysicalScaleAmbiguous)
+    }
+
     @Test("areDeclaredPagesOversized, nominalProbeDPI, and estimatePreRasterScale gate calibrated vs camera-wrapper pages")
     func testOversizedPageGateAndPreRasterScaleDecision() {
         let analyzer = FontScaleAnalyzer()
@@ -318,9 +333,10 @@ struct FontScaleAnalyzerTests {
             declaredPageSizesInches: cameraSpreadSizes
         )
         #expect(cameraDecision.shouldRescale)
-        #expect(abs(cameraDecision.scaleCorrectionFactor - 0.24) <= 0.005)
-        #expect(abs((cameraDecision.inferredSourceOpticalDPI ?? 0) - 300.0) <= 3.0)
-        #expect(cameraDecision.effectiveRenderDPI(forProcessingDPI: 600) == 144)
+        // The body comes to 11 pt: 11 / 41.67 = 0.264.
+        #expect(abs(cameraDecision.scaleCorrectionFactor - 0.264) <= 0.005)
+        #expect(abs((cameraDecision.inferredSourceOpticalDPI ?? 0) - 272.7) <= 3.0)
+        #expect(cameraDecision.effectiveRenderDPI(forProcessingDPI: 600) == 158)
     }
 
     @Test("BookPipelineCoordinator.processGrayscalePages rescales oversized GrayscaleBuffer inputs invariantly across DPI tags")
@@ -371,14 +387,15 @@ struct FontScaleAnalyzerTests {
 
         #expect(est72.wasAutoRescaled)
         #expect(est150.wasAutoRescaled)
-        #expect(abs(est72.appliedScaleCorrectionFactor - 0.24) <= 0.02)
-        #expect(abs(est150.appliedScaleCorrectionFactor - 0.50) <= 0.04)
-        #expect(abs(est72.inferredSourceOpticalDPI - 300.0) <= 20.0)
-        #expect(abs(est150.inferredSourceOpticalDPI - 300.0) <= 20.0)
+        // The type, 10 pt at the true 300 DPI, is brought to 11 pt: a tenth larger, as if scanned at 273 DPI.
+        #expect(abs(est72.appliedScaleCorrectionFactor - 0.264) <= 0.02)
+        #expect(abs(est150.appliedScaleCorrectionFactor - 0.55) <= 0.04)
+        #expect(abs(est72.inferredSourceOpticalDPI - 272.7) <= 20.0)
+        #expect(abs(est150.inferredSourceOpticalDPI - 272.7) <= 20.0)
 
-        // Both must converge to the identical page: the ~4.5" x 7.9" text block of the 6" x 9" page plus margins.
-        #expect(est72.estimatedSinglePageSizeInches.width >= 5.2 && est72.estimatedSinglePageSizeInches.width <= 5.8)
-        #expect(est72.estimatedSinglePageSizeInches.height >= 8.1 && est72.estimatedSinglePageSizeInches.height <= 8.7)
+        // Both must converge to the identical page: the ~4.5" x 7.9" text block of the 6" x 9" page, a tenth larger, plus margins.
+        #expect(est72.estimatedSinglePageSizeInches.width >= 5.65 && est72.estimatedSinglePageSizeInches.width <= 6.25)
+        #expect(est72.estimatedSinglePageSizeInches.height >= 8.85 && est72.estimatedSinglePageSizeInches.height <= 9.5)
         #expect(abs(est72.estimatedSinglePageSizeInches.width - est150.estimatedSinglePageSizeInches.width) <= 0.15)
         #expect(abs(est72.estimatedSinglePageSizeInches.height - est150.estimatedSinglePageSizeInches.height) <= 0.15)
 

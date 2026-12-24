@@ -19,7 +19,7 @@ Phone photos wrapped by tools such as `img2pdf` declare 72 DPI. A 4032 px photo 
 - **Font-scale probe** (`FontScaleAnalyzer`): measures x-height, cap height, em height, stroke width and baseline spacing on up to three interior pages:
   - takes an ink-weighted median over collinear chains of at least 4 components;
   - separates x-height from cap height with a bimodal KDE, using the OCR uppercase ratio;
-  - relates the measurements to roughly 10 pt book type to infer the optical DPI.
+  - sets the scale so that the body type comes to 11 pt (`targetBodyEmPointSize`), and infers the optical DPI from that. The sample books that keep their declared scale have a median body of 10.7 pt by the same measure. The declared size is changed only when it is off by more than 22 % (a declared body of about 14.1 pt or more).
 
   Typography with a median confidence below 0.55, such as a sparse display cover, is rejected.
 - **Precedence:** `--input-dpi`, then `--page-size`, then `--content-box-size`, then automatic calibration.

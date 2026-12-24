@@ -175,17 +175,18 @@ struct CLIIntegrationTests {
         #expect(result.manifest.sourcePageSplits[0].layoutType == .twoPageSpread)
         #expect(result.manifest.pages.count == 2)
 
-        // 2. Verify fontScaleEstimate telemetry recorded pre-raster rescue (~300 optical DPI, ~0.24x scale factor)
+        // 2. Verify fontScaleEstimate telemetry recorded pre-raster rescue (10 pt type at 300 DPI, brought to 11 pt:
+        //    ~273 inferred DPI, ~0.264x scale factor)
         #expect(result.manifest.physicalScaleAmbiguous == false)
         let scaleEstimate = try #require(result.manifest.fontScaleEstimate)
         #expect(scaleEstimate.wasAutoRescaled == true)
         #expect(scaleEstimate.wasAntiBillboardClamped == false)
-        #expect(scaleEstimate.inferredSourceOpticalDPI >= 265.0 && scaleEstimate.inferredSourceOpticalDPI <= 335.0)
-        #expect(scaleEstimate.appliedScaleCorrectionFactor >= 0.21 && scaleEstimate.appliedScaleCorrectionFactor <= 0.28)
-        #expect(scaleEstimate.estimatedBodyPointSize >= 9.0 && scaleEstimate.estimatedBodyPointSize <= 11.2)
+        #expect(scaleEstimate.inferredSourceOpticalDPI >= 240.0 && scaleEstimate.inferredSourceOpticalDPI <= 305.0)
+        #expect(scaleEstimate.appliedScaleCorrectionFactor >= 0.235 && scaleEstimate.appliedScaleCorrectionFactor <= 0.30)
+        #expect(scaleEstimate.estimatedBodyPointSize >= 10.0 && scaleEstimate.estimatedBodyPointSize <= 12.2)
         #expect(scaleEstimate.declaredBodyPointSizeBeforeRescale >= 36.0 && scaleEstimate.declaredBodyPointSizeBeforeRescale <= 48.0)
 
-        // 3. Verify output PDF pages have genuine book dimensions (the ~3.8" x 5.7" text block plus margins), NOT 22" x 33" billboards
+        // 3. Verify output PDF pages have genuine book dimensions (the ~4.2" x 6.3" text block plus margins), NOT 22" x 33" billboards
         let outDoc = try #require(PDFDocument(url: outputPDFURL))
         #expect(outDoc.pageCount == 2)
         for pageIdx in 0..<outDoc.pageCount {
@@ -193,8 +194,8 @@ struct CLIIntegrationTests {
             let mediaBounds = pdfPage.bounds(for: .mediaBox)
             let widthInches = Double(mediaBounds.width) / 72.0
             let heightInches = Double(mediaBounds.height) / 72.0
-            #expect(widthInches >= 4.6 && widthInches <= 5.1)
-            #expect(heightInches >= 5.9 && heightInches <= 6.4)
+            #expect(widthInches >= 4.95 && widthInches <= 5.5)
+            #expect(heightInches >= 6.45 && heightInches <= 7.05)
         }
 
         // 4. Verify JSON manifest round-trip and deterministic override re-run reuse appliedScaleCorrectionFactor

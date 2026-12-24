@@ -9,13 +9,16 @@ public struct FontScaleAnalyzer: Sendable {
 
     /// Configuration parameters for typographic glyph-height analysis and oversized-page detection.
     public struct Configuration: Sendable, Equatable, Codable {
-        /// Standard published book body font size in typographical points (`1 pt = 1/72 in`, default: `10.0`, $\approx 3.53\text{ mm}$).
+        /// The size, in points, that the body type gets where the scale is judged from the type (default: `11.0`; the
+        /// user's decision of 2026-12-24, before that `10.0`). By this analyzer's own measure the sample books that keep
+        /// their declared scale have a median body of 10.7 pt, and the reference copies of two judged books have type
+        /// 8 to 12 % larger than 10 pt gave.
         public var targetBodyEmPointSize: Double
 
-        /// Ratio of lowercase $x$-height to 1-em body height (`H_x / H_em`, default: `0.48`, i.e., `4.8 pt` at `10.0 pt` body).
+        /// Ratio of lowercase $x$-height to 1-em body height (`H_x / H_em`, default: `0.48`, i.e., `5.3 pt` at `11.0 pt` body).
         public var xHeightToEmRatio: Double
 
-        /// Ratio of capital / ascender height to 1-em body height (`H_cap / H_em`, default: `0.71`, i.e., `7.1 pt` at `10.0 pt` body).
+        /// Ratio of capital / ascender height to 1-em body height (`H_cap / H_em`, default: `0.71`, i.e., `7.8 pt` at `11.0 pt` body).
         public var capHeightToEmRatio: Double
 
         /// Minimum candidate glyph bounding-box height in pixels (default: `4`).
@@ -65,7 +68,7 @@ public struct FontScaleAnalyzer: Sendable {
 
         /// Creates a font-scale analyzer configuration.
         public init(
-            targetBodyEmPointSize: Double = 10.0,
+            targetBodyEmPointSize: Double = 11.0,
             xHeightToEmRatio: Double = 0.48,
             capHeightToEmRatio: Double = 0.71,
             minComponentHeight: Int = 4,
@@ -128,7 +131,7 @@ public struct FontScaleAnalyzer: Sendable {
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             self.init(
-                targetBodyEmPointSize: try c.decodeIfPresent(Double.self, forKey: .targetBodyEmPointSize) ?? 10.0,
+                targetBodyEmPointSize: try c.decodeIfPresent(Double.self, forKey: .targetBodyEmPointSize) ?? 11.0,
                 xHeightToEmRatio: try c.decodeIfPresent(Double.self, forKey: .xHeightToEmRatio) ?? 0.48,
                 capHeightToEmRatio: try c.decodeIfPresent(Double.self, forKey: .capHeightToEmRatio) ?? 0.71,
                 minComponentHeight: try c.decodeIfPresent(Int.self, forKey: .minComponentHeight) ?? 4,
@@ -831,7 +834,7 @@ public struct FontScaleAnalyzer: Sendable {
         )
 
         // Only auto-rescale via prose typography when declared typography is substantially inflated (`rawScale <= 0.78`,
-        // i.e., declared body text >= ~12.8 pt). If `rawScale > 0.78` on a wide spread whose split pages already fit
+        // i.e., declared body text >= ~14.1 pt). If `rawScale > 0.78` on a wide spread whose split pages already fit
         // within `maxAllowedW x maxAllowedH`, preserve 1:1 calibrated dimensions; otherwise clamp billboard pages.
         guard rawScale <= 0.78 else {
             if maxBillboardScale < 0.999 {
