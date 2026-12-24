@@ -334,7 +334,7 @@ extension BookPipelineCoordinator {
             String(reflecting: c.rectifierConfiguration),
             "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=marksOfType;edgeGrey=foot;scanFoot=1",
             String(reflecting: c.deskMaskerConfiguration),
-            "tint=\(c.tint.rawValue);tintRules=2",
+            "tint=\(c.tint.rawValue);tintRules=3",
             "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence);depth=sustained",
             "pageSize=\(String(reflecting: effectivePageSize))",
             "accelerator=\(String(reflecting: type(of: accelerator)))",

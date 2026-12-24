@@ -90,6 +90,9 @@ public struct TintDetector: Sendable {
         public var maximumRimShare = 0.10
         /// A piece of ink on a tint is print when its darkest 3 × 3 pixels are darker than this share of the tint.
         public var printLightness = 0.90
+        /// The same for a small piece at the outline of a tint without other print: the rim that the threshold makes of the
+        /// tint itself is lighter than a dash, a tick or a figure there.
+        public var outlinePrintLightness = 0.80
         /// The darkest tint (share of ink) that takes dots round the print on it: on a darker one they would bury it.
         public var maximumDensityUnderPrint = 0.50
         /// A region within this distance of the edge of the scan that runs along a third of that edge, or is a strip (this
@@ -235,7 +238,11 @@ extension TintDetector {
                 var deep = inside.cropped(to: b)
                 deep.formBitwiseAnd(piece.mask)
                 let isDeep = deep.countBlackPixels() * 2 > piece.component.pixelCount
-                if core < 0.5 || (core < configuration.printLightness && (isDeep || 4 * max(b.width, b.height) > gray.dpi)) {
+                // A dash, a tick or a figure at the outline is darker than the rim that the threshold makes of the tint.
+                // In the small square of an ornament the scribble is as dark, but it lies along the outline in crumbs.
+                let isPrint = isOrnament && 4 * max(region.box.width, region.box.height) * f <= gray.dpi
+                    ? isFigure(piece, square: whole, lightness: region.lightness, at: page, in: gray, map: map) : core < configuration.outlinePrintLightness
+                if isPrint || core < 0.5 || (core < configuration.printLightness && (isDeep || 4 * max(b.width, b.height) > gray.dpi)) {
                     printed.blit(from: piece.mask, at: Point2I(x: b.minX, y: b.minY), blendMode: .or)
                     if liesOnIt { holdsPrint = true }
                 } else if liesOnIt && scribbles && (isOrnament || (!isDeep && lettering.cropped(to: b).bitwiseAnd(piece.mask).countBlackPixels() == 0)) {
@@ -333,6 +340,20 @@ extension TintDetector {
             }) else { return false }
             return abs(darkestCore(of: piece, at: page, in: gray, map: map) - first.lightness) <= 0.10
         }
+    }
+
+    /// Whether a piece of ink on a square of an ornament is a figure in it, not the threshold's scribble: it is dark 0.008 in
+    /// or more inside the outline, where the screen dots of a rim do not reach. The scribble has 0.82 of the lightness of
+    /// the square there or more (186 pieces on the 16 scans of long.2015), a figure 0.76 or less.
+    private func isFigure(
+        _ piece: ConnectedComponentWithMask, square: borrowing BinaryBitmap, lightness: Double,
+        at page: Rect2I, in gray: borrowing GrayscaleBuffer, map: LightnessMap
+    ) -> Bool {
+        let brick = 2 * Int((0.008 * Double(gray.dpi)).rounded()) + 1
+        var part = BinaryMorphology.erodeBrick(square, width: brick, height: brick, borderFillBlack: false).cropped(to: piece.component.boundingBox)
+        part.formBitwiseAnd(piece.mask)
+        let inner = ConnectedComponentWithMask(component: piece.component, mask: part)
+        return darkestCore(of: inner, at: page, in: gray, map: map) / lightness < configuration.outlinePrintLightness
     }
 
     /// Whether a region is an area, not a bullet or a stroke of pale type: the threshold has drawn hardly more than its

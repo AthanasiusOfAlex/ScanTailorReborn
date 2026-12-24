@@ -1,0 +1,57 @@
+#if canImport(CoreText)
+import Foundation
+import Testing
+import ScanTailorContracts
+@testable import ScanTailorCore
+
+/// The faults of review-f (session 9) on the drawing of printed tints. Needs TintTests.swift and TintInvariantTests.swift.
+@Suite("Tint review F")
+struct TintReviewFTests {
+    typealias Canvas = TintInvariantTests.Canvas
+
+    /// Another blur by a box of 2 * `radius` + 1 pixels each way: a softer scan.
+    static func softened(_ page: borrowing GrayscaleBuffer, radius: Int) -> GrayscaleBuffer {
+        var out = copy page
+        let w = page.width, h = page.height
+        for (step, count, lineStep, lines) in [(1, w, w, h), (w, h, 1, w)] {
+            var row = [UInt8](repeating: 0, count: count)
+            for l in 0..<lines {
+                var sum = 0, n = 0
+                for i in 0..<min(count, radius) { sum += Int(out.pixels[l * lineStep + i * step]); n += 1 }
+                for i in 0..<count {
+                    if i + radius < count { sum += Int(out.pixels[l * lineStep + (i + radius) * step]); n += 1 }
+                    if i > radius { sum -= Int(out.pixels[l * lineStep + (i - radius - 1) * step]); n -= 1 }
+                    row[i] = UInt8((sum + n / 2) / n)
+                }
+                for i in 0..<count { out.pixels[l * lineStep + i * step] = row[i] }
+            }
+        }
+        return out
+    }
+
+    static func search(_ page: borrowing GrayscaleBuffer) -> (found: TintDetector.Findings, ink: BinaryBitmap) {
+        let ink = TintTests.threshold(page)
+        return (TintDetector().search(in: page, ink: ink), ink)
+    }
+
+    @Test("Ticks, dashes and small figures at the outline of a tint without other print stay", arguments: ["ticks", "dashes", "grey dashes", "figures in squares"])
+    func keepsPrintAtTheOutline(what: String) {
+        let c = Canvas()
+        c.lines(250, 2)
+        if what == "figures in squares" {
+            for i in 0..<4 { c.tint(600 + 340 * i, 900, 300, 300, 200); c.text("\(i + 1)", 606 + 340 * i, 940, points: 5, 60) }
+        } else { c.tint(700, 700, 1400, 800, 205) }
+        switch what {
+        case "ticks": for i in 1..<14 { c.rule(700 + 100 * i, 1476, 3, 24, 50) }
+        case "dashes": for i in 0..<35 { c.rule(700 + 40 * i, 702, 24, 2, 40) }
+        case "grey dashes": for i in 0..<35 { c.rule(700 + 40 * i, 702, 24, 4, 110) }
+        default: break
+        }
+        c.lines(1950, 4)
+        let (found, ink) = Self.search(c.scan())
+        #expect(!found.layer.regions.isEmpty)
+        #expect(ink.subtracting(found.print).bitwiseAnd(c.printMask()).countBlackPixels() == 0)
+    }
+
+}
+#endif

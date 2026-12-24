@@ -40,6 +40,15 @@ struct TintInvariantTests {
             tints.append(Rect2I(x: x, y: y, width: w, height: h))
             fill(look, tints[tints.count - 1], grey, round: round)
         }
+        /// A slice of a pie: angles in degrees.
+        func sector(_ x: Int, _ y: Int, _ radius: Int, from: Double, to: Double, _ grey: Int) {
+            tints.append(Rect2I(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius))
+            look.setFillColor(gray: Double(grey) / 255, alpha: 1)
+            look.move(to: CGPoint(x: x, y: height - y))
+            look.addArc(center: CGPoint(x: x, y: height - y), radius: Double(radius), startAngle: from * .pi / 180, endAngle: to * .pi / 180, clockwise: false)
+            look.closePath()
+            look.fillPath()
+        }
         /// Paper or a strip of something beside the page: neither print nor a tint.
         func ground(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ grey: Int) { fill(look, Rect2I(x: x, y: y, width: w, height: h), grey) }
         func rule(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ grey: Int, round: Bool = false) {
@@ -79,6 +88,31 @@ struct TintInvariantTests {
             for _ in 0..<2 { pass(1, width, width, height); pass(width, height, 1, width) }
             var random = T.Random(), out = GrayscaleBuffer(width: width, height: height, dpi: 600, initialValue: 255)
             for i in 0..<width * height { out.pixels[i] = UInt8(max(0, min(255, Double(v[i]) + (random.next() - 0.5) * grain))) }
+            return out
+        }
+
+        /// The page as a scan at a lower resolution, brought back to 600 DPI as the reader does.
+        func scan(at dpi: Int) -> GrayscaleBuffer {
+            let full = scan(grain: 0)
+            guard dpi < 600 else { return scan() }
+            let k = Double(dpi) / 600, w = Int(Double(width) * k), h = Int(Double(height) * k)
+            var random = T.Random(), small = [Double](repeating: 0, count: w * h)
+            for y in 0..<h { for x in 0..<w {
+                // The mean of the pixels under one pixel of the scan.
+                let x0 = Int(Double(x) / k), x1 = min(width, Int((Double(x + 1) / k).rounded(.up))), y0 = Int(Double(y) / k), y1 = min(height, Int((Double(y + 1) / k).rounded(.up)))
+                var sum = 0
+                for py in y0..<y1 { for px in x0..<x1 { sum += Int(full.pixels[py * width + px]) } }
+                small[y * w + x] = Double(sum) / Double((x1 - x0) * (y1 - y0)) + (random.next() - 0.5) * 6
+            } }
+            var out = GrayscaleBuffer(width: width, height: height, dpi: 600, initialValue: 255)
+            for y in 0..<height {
+                let fy = max(0, min(Double(h - 1), (Double(y) + 0.5) * k - 0.5)), y0 = Int(fy), y1 = min(h - 1, y0 + 1), ay = fy - Double(y0)
+                for x in 0..<width {
+                    let fx = max(0, min(Double(w - 1), (Double(x) + 0.5) * k - 0.5)), x0 = Int(fx), x1 = min(w - 1, x0 + 1), ax = fx - Double(x0)
+                    let top = small[y0 * w + x0] * (1 - ax) + small[y0 * w + x1] * ax, bottom = small[y1 * w + x0] * (1 - ax) + small[y1 * w + x1] * ax
+                    out.pixels[y * width + x] = UInt8(max(0, min(255, (top * (1 - ay) + bottom * ay).rounded())))
+                }
+            }
             return out
         }
 
