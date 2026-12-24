@@ -645,7 +645,8 @@ public struct ScanTailorCLI {
     /// Constructs the appropriate OCR engine based on options.
     public static func makeOCREngine(options: ProcessOptions) -> (any OCREngine)? { makeOCR(options: options).engine }
 
-    /// The OCR engine, and what to tell the user when Tesseract cannot fill the gaps of Apple Vision in every language.
+    /// The OCR engine, and what to tell the user when Tesseract cannot read in every language (as the filler of Apple
+    /// Vision's gaps, or as the second of two engines).
     public static func makeOCR(options: ProcessOptions) -> (engine: (any OCREngine)?, note: String?) {
         guard options.enableOCR else { return (nil, nil) }
         let engineType = resolveOCREngineType(options: options)
@@ -671,7 +672,18 @@ public struct ScanTailorCLI {
         case .dual:
             let primary = AppleVisionOCREngine()
             let secondary = TesseractOCREngine(tessdataPath: options.tessdataDir)
-            return (DualOCREngine(primary: primary, secondary: secondary), nil)
+            // As for the fill: Tesseract reads with the languages whose data loads, and the run names the others.
+            // Left to fail on every page, it would leave Vision's text alone in the PDF and in the cache, unsaid.
+            let (usable, missing) = secondary.usableLanguages(options.ocrLanguages)
+            let files = missing.map { "\($0).traineddata" }.joined(separator: ", ")
+            guard !usable.isEmpty else {
+                return (primary, "OCR: no Tesseract language data that loads (\(files)), so the text layer has only what Apple Vision reads.")
+            }
+            guard !missing.isEmpty else { return (DualOCREngine(primary: primary, secondary: secondary), nil) }
+            return (
+                DualOCREngine(primary: primary, secondary: secondary, secondaryLanguages: usable),
+                "OCR: no Tesseract language data that loads for \(files); Tesseract reads with \(usable.joined(separator: ", ")) alone."
+            )
         }
     }
 
@@ -848,7 +860,7 @@ public struct ScanTailorCLI {
         }
         if !result.incompleteOCRPages.isEmpty {
             let pages = result.incompleteOCRPages.map { String($0 + 1) }.joined(separator: ", ")
-            fputs("WARNING: Tesseract failed on page\(result.incompleteOCRPages.count == 1 ? "" : "s") \(pages): print that Apple Vision left out may be missing from the text layer there. The next run reads \(result.incompleteOCRPages.count == 1 ? "it" : "them") again.\n", stderr)
+            fputs("WARNING: an OCR engine failed on page\(result.incompleteOCRPages.count == 1 ? "" : "s") \(pages): the text layer there lacks what that engine reads (with the apple engine, print that Apple Vision left out). The next run reads \(result.incompleteOCRPages.count == 1 ? "it" : "them") again.\n", stderr)
         }
         if let run = result.manifest.run {
             if let line = Self.formatCacheLine(run) { print(line) }
