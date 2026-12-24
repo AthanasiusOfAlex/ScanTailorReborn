@@ -1081,8 +1081,10 @@ public struct ScanTailorCLI {
             // A manifest from before tints were drawn has no such setting: its pages are those of `off`.
             if !options.explicitTint { updated.tint = (root["tint"] as? String).flatMap(TintRendering.init(rawValue:)) ?? .off }
             // The book's decision, so that a few pages drawn again look like the rest of it.
-            if !options.explicitOpenCounters, let isOpen = (root["counterOpening"] as? [String: Any])?["isOpen"] as? Bool {
-                updated.openCounters = isOpen ? .on : .off
+            // A manifest from before the opening has none: its pages are those of `off`.
+            if !options.explicitOpenCounters {
+                let isOpen = (root["counterOpening"] as? [String: Any])?["isOpen"] as? Bool
+                updated.openCounters = isOpen == true ? .on : .off
                 updated.takesOpenCountersFromManifest = true
             }
             // The manifest's scope, cover mode and pruning reproduce its pages, unless the command line names them

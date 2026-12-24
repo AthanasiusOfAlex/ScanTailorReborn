@@ -32,4 +32,30 @@ struct ReviewGOpenerTests {
         let opened = try #require(page.opened())
         #expect(page.piecesApart(in: opened, dpi: 600) == 12)
     }
+
+    /// The manifest of a run from before the opening existed: its pages were drawn as found, as they are without tints.
+    @Test("--apply-manifest with a manifest from before the opening draws the pages as found")
+    func manifestFromBefore() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("revg-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try JSONSerialization.data(withJSONObject: ["processingDPI": 600, "pages": [Any]()]).write(to: url)
+        let args = ["in.pdf", "-o", "out.pdf", "--page-range", "5", "--apply-manifest", url.path]
+        func options(_ more: [String]) throws -> ScanTailorCLI.ProcessOptions {
+            try ScanTailorCLI.loadAdjustments(into: ScanTailorCLI.parseProcessOptions(args + more), arguments: args + more)
+        }
+        #expect(try options([]).tint == .off)
+        #expect(try options([]).openCounters == .off)
+        #expect(try options(["--open-counters", "auto"]).openCounters == .auto)
+    }
+
+    @Test("Pages drawn again by such a manifest are not opened, and the summary gives the manifest as the reason")
+    func drawnAsBefore() async throws {
+        let page = CounterOpenerTests.textPage(opening: CounterOpenerTests.soft)
+        var book = try await CounterOpenerTests.run([page], .off).manifest
+        book.counterOpening = nil
+        let again = try await CounterOpenerTests.run([page], .off, book: book, applies: true).manifest
+        #expect(again.counterOpening?.isOpen == false && again.pages[0].openings?.isOpen == false)
+        let line = try #require(ScanTailorCLI.formatOpeningLine(again))
+        #expect(line.contains("drawn as found, as in the book whose manifest was given"), "\(line)")
+    }
 }

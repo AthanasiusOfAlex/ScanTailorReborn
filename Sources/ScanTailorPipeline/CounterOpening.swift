@@ -189,6 +189,8 @@ extension BookPipelineCoordinator {
             isOfBook = true
             report = whole
             report.isFromManifest = true
+        } else if isOfBook {
+            report.isFromManifest = true    // a book from before the opening: drawn as found
         } else if configuration.openCounters == .auto, configuration.pageRange != nil {
             report.sawPartOfBook = true
         }
