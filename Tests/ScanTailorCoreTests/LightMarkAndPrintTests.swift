@@ -128,4 +128,14 @@ struct LightMarkAndPrintTests {
         #expect(run.manifest.leftOutMarks == nil, "\(run.manifest.leftOutMarks ?? [])")
         for page in 1...12 { #expect(run.ink(page, Rect2I(x: 0, y: 2440, width: Sheet.width, height: 200)) > 2000, "page \(page)") }
     }
+
+    @Test("A whole book with too few pages of text is not told to run the whole book")
+    func wholeBookOfPlates() async throws {
+        let run = try await T.run((0..<8).map { i in
+            Sheet.render((i < 3 ? Sheet.body(i) : (0..<24).map { Sheet.Line(text: "TABULA \(i)", x: 900, top: 500 + Double($0) * 70, pt: 14, ink: 0.1, anchor: 0.5) }) + [Sheet.mark()], shift: Sheet.shift(i))
+        })
+        let line: String = ScanTailorCLI.formatKeptLightMarks(run.manifest) ?? ""
+        #expect(line.contains("too few scans"), "\(line)")
+        #expect(!line.contains("whole book"), "\(line)")
+    }
 }

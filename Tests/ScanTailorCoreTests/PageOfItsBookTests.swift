@@ -163,6 +163,17 @@ struct PageOfItsBookTests {
         }
     }
 
+    @Test("A line that the whole book could not judge is not said to be judged by a run of the whole book, on a page drawn again either")
+    func wholeBookCouldNotTell() async throws {
+        let short = ScanReader(scans: (0..<4).map { Marks.page(Marks.marked(), dx: Marks.shift($0)) })
+        let book = try await Self.run(short)
+        let again = try await Self.run(short, range: 2...2, book: book.manifest), alone = try await Self.run(short, range: 2...2)
+        for (run, isPart) in [(book, false), (again, false), (alone, true)] {
+            let line: String = ScanTailorCLI.formatKeptLightMarks(run.manifest) ?? ""
+            #expect(line.contains("too few scans") && line.contains("a run of the whole book") == isPart, "\(line)")
+        }
+    }
+
     // MARK: - The text blocks and the zones of a tight book with side notes
 
     /// Six scans of a book whose paragraphs fuse with the notes beside them, at 600 dpi.

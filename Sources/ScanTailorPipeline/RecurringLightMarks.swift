@@ -50,6 +50,9 @@ public struct KeptLightMark: Sendable, Equatable, Codable {
     /// The line on every scan that has it, in the pixels of the page as pass 1 leaves it (a camera page is not yet
     /// resampled): a run of a part of the book names it from here (`nil` in manifests written before it was recorded).
     var places: [Place]?
+    /// With ``Reason/tooFewScans``: whether the run that could not tell held only a part of the book, so that a run of the
+    /// whole of it may (`nil` with the other reasons, and in manifests written before it was recorded).
+    public var isPart: Bool?
 
     struct Place: Sendable, Equatable, Codable {
         var scan: Int
@@ -793,17 +796,18 @@ extension BookPipelineCoordinator {
         }
         let dpi = configuration.processingDPI
         let marks: [RecurringLightMarks.Mark]
-        typealias KeptLine = (reason: KeptLightMark.Reason, size: Size2I, places: [KeptLightMark.Place])
+        typealias KeptLine = (reason: KeptLightMark.Reason, size: Size2I, places: [KeptLightMark.Place], isPart: Bool?)
         let kept: [KeptLine]
         if let decision = book?.lightMarkDecision {
             marks = decision.marks
             // Where the marks are at hand, each scan tells again what runs into them.
-            kept = decision.kept.filter { marks.isEmpty || $0.reason != .inkRunsIn }.map { ($0.reason, $0.size, $0.places ?? []) }
+            kept = decision.kept.filter { marks.isEmpty || $0.reason != .inkRunsIn }.map { ($0.reason, $0.size, $0.places ?? [], $0.isPart) }
         } else {
             let learned = RecurringLightMarks.learn(from: tasks.map(\.page), dpi: dpi, isPart: isPart)
             marks = learned.marks
             kept = learned.kept.map { line in
-                (line.reason, line.size, line.places.map { .init(scan: scanNumbers[tasks[$0.page].scan], side: tasks[$0.page].page.side, box: $0.box) })
+                (line.reason, line.size, line.places.map { .init(scan: scanNumbers[tasks[$0.page].scan], side: tasks[$0.page].page.side, box: $0.box) },
+                 line.reason == .tooFewScans ? isPart : nil)
             }
         }
         var leftOut = LeftOutMarks()
@@ -821,7 +825,7 @@ extension BookPipelineCoordinator {
                 firstBox: Rect2I(
                     minX: max(0, box.minX - room), minY: max(0, box.minY - room),
                     maxX: min(page.size.width, box.maxX + room), maxY: min(page.size.height, box.maxY + room)))
-            named.places = places
+            (named.places, named.isPart) = (places, line.isPart)
             return named
         }
         leftOut.kept = kept.compactMap(named)
@@ -893,7 +897,7 @@ extension BookPipelineCoordinator {
         leftOut.kept += marks.indices.compactMap { m in
             named((.inkRunsIn, marks[m].size, zip(tasks, done).compactMap { task, result in
                 result.crossed[m].map { .init(scan: scanNumbers[task.scan], side: task.page.side, box: $0) }
-            }))
+            }, nil))
         }
         return leftOut
     }
