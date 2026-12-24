@@ -14,7 +14,7 @@ extension ScanTailorCLI {
         /// An adjustments-file entry for `pages` that fixes the box; edit the numbers after looking at the page.
         public var suggestion: String?
         /// What the page may have lost, in this order: `desk`, `blank`, `cut`, `outside` of a hand-made box, `eraseCut`,
-        /// `outside`, `trim`, `erased`, `gutter`, `crease`, `overflow`, `flush`, `hang` (empty when the loss guard found nothing).
+        /// `outside`, `trim`, `erased`, `gutter`, `crease`, `overflow`, `marks`, `flush`, `hang` (empty when the loss guard found nothing).
         public var lossKinds: [String] = []
 
         enum CodingKeys: String, CodingKey { case page, scan, reasons, suggestion, lossKinds }
@@ -289,7 +289,7 @@ extension ScanTailorCLI {
         var reasons: [String] = []
         /// The box joined with every piece left out of it (`nil` unless `outside` or `trim` fired).
         var widenedBox: Rect2I?
-        /// Whether a kind fired that the current box should be looked at for (`erased`, `gutter`, `overflow`, `flush`).
+        /// Whether a kind fired that the current box should be looked at for (`erased`, `gutter`, `overflow`, `marks`, `flush`).
         var boxKinds = false
     }
 
@@ -644,11 +644,14 @@ extension ScanTailorCLI {
                 + "the letters beside it may be shaved")
         }
 
-        // Margins on the canvas, in the order the messages name them.
+        // Margins on the canvas, in the order the messages name them. Left and right they are those of the box without
+        // the marks beside the text that do not look like type: those claimed no room and have a line of their own.
         let o = plan.destinationOrigin, canvas = plan.canvasSize
+        let withoutRoom = manual ? [] : plan.marksWithoutRoom ?? []
+        let print = withoutRoom.isEmpty ? box : plan.sourceContentBoxClaimingRoom ?? box
         let margins = [
-            ("top", o.y), ("left", o.x),
-            ("right", canvas.width - o.x - box.width), ("bottom", canvas.height - o.y - box.height),
+            ("top", o.y), ("left", o.x + print.minX - box.minX),
+            ("right", canvas.width - o.x - (print.maxX - box.minX)), ("bottom", canvas.height - o.y - box.height),
         ]
         let overflowPx = LossGuard.overflowInches * dpi
         let over = margins.filter { Double($0.1) < -overflowPx }
@@ -657,6 +660,17 @@ extension ScanTailorCLI {
             let most = over.map { -$0.1 }.max() ?? 0
             loss.reasons.append("box overflows the canvas at the \(joined(over.map(\.0))) (\(f(inches(most))) in): "
                 + "what lies past the page edge is cut off")
+        }
+        let offPage = [
+            ("left", withoutRoom.filter { o.x + $0.minX - box.minX < 0 }),
+            ("right", withoutRoom.filter { o.x + $0.maxX - box.minX > canvas.width }),
+        ].filter { !$0.1.isEmpty }
+        if !offPage.isEmpty {
+            loss.kinds.append("marks")
+            let marks = offPage.flatMap(\.1), one = marks.count == 1
+            loss.reasons.append("\(count(marks.count, "mark")) beside the text, not type, \(one ? "runs" : "run") off the page at the "
+                + "\(joined(offPage.map(\.0))) (\(one ? "" : "largest ")\(size(largest(marks)))): "
+                + "what lies past the page edge is cut off; if \(one ? "it is" : "they are") print, set the content box")
         }
         // A box pushed in at the head or foot keeps the fit's side clearance from the edge (rule F1), or the book's
         // margin there when smaller: there it is flush up to that clearance plus 2 px, and stands at the edge it does
@@ -696,7 +710,7 @@ extension ScanTailorCLI {
         if !outside.isEmpty || !trimmed.isEmpty {
             loss.widenedBox = (outside + trimmed).reduce(box) { $0.union($1) }
         }
-        loss.boxKinds = !erased.isEmpty || gutter.count >= LossGuard.gutterCount || !over.isEmpty || !flush.isEmpty
+        loss.boxKinds = !erased.isEmpty || gutter.count >= LossGuard.gutterCount || !over.isEmpty || !offPage.isEmpty || !flush.isEmpty
         return loss
     }
 

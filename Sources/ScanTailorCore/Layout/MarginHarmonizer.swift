@@ -304,6 +304,12 @@ public struct MarginHarmonizer: Sendable {
         /// plans written before the field existed.
         public var placementColumns: Rect2I?
 
+        /// The marginal marks (among ``marginaliaBoxes``) that do not look like type and claimed no room at the fit
+        /// (``MarginHarmonizer/marksWithoutRoom(on:typeHeight:zones:scale:)``), in source page coordinates: drawn where
+        /// they stand, as far as the page reaches. The page review lists the page when one is cut by the page edge or
+        /// lies past it. `nil` when there are none, and in plans written before the field existed.
+        public var marksWithoutRoom: [Rect2I]?
+
         /// The ``ownCanvasReason`` of a page whose box is wider or taller than the book's canvas.
         public static let boxLargerThanCanvas = "boxLargerThanCanvas"
 
@@ -339,8 +345,10 @@ public struct MarginHarmonizer: Sendable {
             ownCanvasReason: String? = nil,
             marginalFitShiftPixels: Int? = nil,
             runningHeaderRefused: Bool? = nil,
-            placementColumns: Rect2I? = nil
+            placementColumns: Rect2I? = nil,
+            marksWithoutRoom: [Rect2I]? = nil
         ) {
+            self.marksWithoutRoom = marksWithoutRoom
             self.placementColumns = placementColumns
             self.runningHeaderRefused = runningHeaderRefused
             self.ownCanvasReason = ownCanvasReason
@@ -718,6 +726,9 @@ public struct MarginHarmonizer: Sendable {
         let headerReach = max(inchFraction(0.25), 2 * snap)
         let sinkageMin = max(inchFraction(0.25), 2 * snap)
 
+        // Junk kept as marginal print claims no room at the fit (``marksWithoutRoom(on:typeHeight:zones:scale:)``).
+        let typeHeight = Self.typeHeight(of: refinedDetections)
+
         // Step 5: Classify each page into Tier 1, Tier 2, or Tier 3 and compute its target origin. Every page is
         // centered left to right in its frame, except a floating page whose text sits off to one side.
         var plans: [PageLayoutPlan] = []
@@ -803,9 +814,13 @@ public struct MarginHarmonizer: Sendable {
             let bottomDistance = abs(box.maxY - source.maxY)
             let reachesFoot = bottomDistance <= topDistance && bottomDistance <= edgeAnchorTolerance
             let bottomY = clampY(targetFrame.maxY - box.height)
-            // What the fit keeps on the canvas, left to right: the box and the marks hanging at its line ends.
-            let fitMinX = det.hangingMarks.reduce(box.minX) { min($0, $1.minX) }
-            let fitMaxX = det.hangingMarks.reduce(box.maxX) { max($0, $1.maxX) }
+            // What the fit keeps on the canvas, left to right: the box, without the marginal marks that do not look
+            // like type (`roomBox`), and the marks hanging at its line ends.
+            let withoutRoom = Self.marksWithoutRoom(
+                on: det, typeHeight: typeHeight, zones: marginaliaModel, scale: Double(max(72, page.dpi)) / 600.0)
+            let roomBox = withoutRoom.isEmpty ? box : Self.union(of: det.retainedClusters.map(\.exactBounds), without: withoutRoom) ?? box
+            let fitMinX = det.hangingMarks.reduce(roomBox.minX) { min($0, $1.minX) }
+            let fitMaxX = det.hangingMarks.reduce(roomBox.maxX) { max($0, $1.maxX) }
             let fitWidth = fitMaxX - fitMinX
             // Left to right: tier 1 and 2 pages are centred; a tier 3 page keeps its offset from the centre of the
             // scan's text block unless it was centred on it. Rule F2: an offset that would put the box off the canvas
@@ -913,27 +928,33 @@ public struct MarginHarmonizer: Sendable {
             // when smaller), moved by the least amount that achieves it; a box too wide for the clearance but not for
             // the canvas is centred on it. A box wider than the canvas starts at its left edge (and gets a canvas of
             // its own below).
-            /// The box's x when the box and its hanging marks lie on the canvas, clear of its side edges as the fit
-            /// keeps, moved by the least amount from `boxX`; centred when too wide for the clearance but not for the
-            /// canvas. When the marks make it wider than the canvas, the box alone is fitted.
+            /// The box's x when what claims room of it (`roomBox`: all of it but junk beside the text) and its hanging
+            /// marks lie on the canvas, clear of its side edges as the fit keeps, moved by the least amount from `boxX`;
+            /// centred when too wide for the clearance but not for the canvas. When the marks make it wider than the
+            /// canvas, the box alone is fitted.
             func fitted(_ boxX: Int) -> Int {
-                let marks = box.minX - fitMinX
+                let junk = roomBox.minX - box.minX
+                return fittedRoom(boxX + junk) - junk
+            }
+            /// As `fitted`, for the x of `roomBox`.
+            func fittedRoom(_ boxX: Int) -> Int {
+                let marks = roomBox.minX - fitMinX
                 let room = canvasSize.width - edge.left - edge.right
                 if fitWidth <= room {
                     return min(max(boxX - marks, edge.left), canvasSize.width - edge.right - fitWidth) + marks
                 } else if fitWidth <= canvasSize.width {
                     return (canvasSize.width - fitWidth) / 2 + marks
-                } else if box.width <= room {
-                    return min(max(boxX, edge.left), canvasSize.width - edge.right - box.width)
-                } else if box.width <= canvasSize.width {
-                    return (canvasSize.width - box.width) / 2
+                } else if roomBox.width <= room {
+                    return min(max(boxX, edge.left), canvasSize.width - edge.right - roomBox.width)
+                } else if roomBox.width <= canvasSize.width {
+                    return (canvasSize.width - roomBox.width) / 2
                 }
                 return 0
             }
             let boxX = placedX - (placed.minX - box.minX)
             let fittedX = fitted(boxX)
             let placedByBlock = placed.minX != box.minX || placed.maxX != box.maxX
-            var fitShift: Int? = placedByBlock && !isOutlier && fittedX != boxX && box.width <= canvasSize.width
+            var fitShift: Int? = placedByBlock && !isOutlier && fittedX != boxX && roomBox.width <= canvasSize.width
                 ? fittedX - boxX : nil
             var destOrigin = Point2I(x: fittedX, y: destY)
             var outlierCanvas: Size2I? = nil
@@ -985,13 +1006,13 @@ public struct MarginHarmonizer: Sendable {
             // A box wider or taller than the book's canvas would be cut at its edge: the page gets a canvas of its
             // own, in each axis where the box does not fit the box plus the book's margins, with the box at the
             // leading margin. An explicit `--page-size` keeps the shared canvas (the page review reports the
-            // overflow); a dimensional outlier has its own rule.
+            // overflow); a dimensional outlier has its own rule. Junk beside the text does not make a box too wide.
             var pageCanvas = outlierCanvas ?? canvasSize
             var placedOrigin = destOrigin
             var ownCanvasReason: String? = nil
-            if !isOutlier, explicitCanvasSize == nil, box.width > canvasSize.width || box.height > canvasSize.height {
+            if !isOutlier, explicitCanvasSize == nil, roomBox.width > canvasSize.width || box.height > canvasSize.height {
                 let sideMargins = configuration.margins.horizontalMargins(for: page.side, dpi: referenceDPI)
-                if box.width > canvasSize.width {
+                if roomBox.width > canvasSize.width {
                     pageCanvas = Size2I(width: box.width + max(0, sideMargins.left) + max(0, sideMargins.right), height: pageCanvas.height)
                     placedOrigin = Point2I(x: max(0, sideMargins.left), y: placedOrigin.y)
                     fitShift = nil
@@ -1024,7 +1045,8 @@ public struct MarginHarmonizer: Sendable {
                     ownCanvasReason: ownCanvasReason,
                     marginalFitShiftPixels: fitShift,
                     runningHeaderRefused: headerRefused ? true : nil,
-                    placementColumns: placedColumns
+                    placementColumns: placedColumns,
+                    marksWithoutRoom: withoutRoom.isEmpty ? nil : withoutRoom
                 )
             )
         }
