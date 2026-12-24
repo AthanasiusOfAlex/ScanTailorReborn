@@ -98,6 +98,7 @@ struct TintTests {
         var page = Self.page()
         let squares = (0..<3).map { Rect2I(x: 1500, y: 300 + 38 * $0, width: 29, height: 29) }
         for square in squares { Self.fill(&page, square, 208, grain: 20) }
+        Self.type(&page, in: Rect2I(x: 300, y: 600, width: 1240, height: 1500))   // its strokes set the reach of the threshold
         Self.fill(&page, Rect2I(x: 1580, y: 330, width: 9, height: 60), 25)
         let layer = try #require(TintDetector().detect(in: page, ink: Self.threshold(page))).layer
         #expect(layer.regions.count == 3)
@@ -201,7 +202,7 @@ struct TintTests {
                 Self.fill(&page, Rect2I(x: 100 + 12 * bx, y: 100 + 12 * by, width: 12, height: 12), UInt8(235 - grain * random.next() * random.next()))
             } }
             Self.fill(&page, Rect2I(x: 900, y: 900, width: 36, height: 36), 195)
-            #expect((TintDetector().detect(in: page, ink: Self.threshold(page)) != nil) == (grain == 0), "grain \(grain)")
+            #expect(TintDetector().regions(in: TintDetector.lightnessMap(of: page)).sure.isEmpty == (grain > 0), "grain \(grain)")
         }
     }
 
@@ -239,6 +240,11 @@ struct TintTests {
         configuration.tint = tint
         return try await BookPipelineCoordinator(configuration: configuration)
             .processGrayscalePages([page], writer: DiscardingWriter(), accelerator: PortableComputeAccelerator())
+    }
+
+    /// Whether two runs drew the same pages (compared outside `#expect`, which would print the bitmaps).
+    static func samePages(_ a: BookPipelineCoordinator.PipelineOutput, _ b: BookPipelineCoordinator.PipelineOutput) -> Bool {
+        a.outputBitmapsAtOutputDPI == b.outputBitmapsAtOutputDPI
     }
 
     /// The part of the first output page that shows `rect` of the cleaned page.

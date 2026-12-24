@@ -78,10 +78,30 @@ public struct TintDetector: Sendable {
         public var minimumStepAtTwoPixels = 0.84
         /// The darkest paper (grey level) that counts as paper: the ground of a dark cover does not.
         public var minimumPaperLevel = 128.0
-        /// A region darker than this share of the paper is ink where the threshold has drawn it to `maximumInkedShare`:
-        /// dark grey type and bullets stay solid.
-        public var inkLightness = 0.60
+        /// A region that the threshold has drawn to more than this share is print that is not lost: grey or coloured
+        /// type, a bullet or a full stop stays the solid ink it is.
         public var maximumInkedShare = 0.60
+        /// The squares of one ornament, printed lighter than this share of the paper, are drawn by the threshold in part
+        /// or not at all, as the scan is a little darker or lighter. They get dots in place of that scribble unless it has
+        /// drawn every one of them to `solidShare`.
+        public var inkLightness = 0.60
+        public var solidShare = 0.90
+        /// The ink that the threshold makes of the rim of a wide tint: up to this share of it.
+        public var maximumRimShare = 0.10
+        /// A piece of ink on a tint is print when its darkest 3 × 3 pixels are darker than this share of the tint.
+        public var printLightness = 0.90
+        /// The darkest tint (share of ink) that takes dots round the print on it: on a darker one they would bury it.
+        public var maximumDensityUnderPrint = 0.50
+        /// A region within this distance of the edge of the scan that runs along a third of that edge, or is a strip (this
+        /// many times as long as it is wide, and narrower than `stripWidthInches`), may be the page stack, the lid or
+        /// the facing page.
+        public var edgeMarginInches = 0.25
+        public var stripAspect = 8.0
+        public var stripWidthInches = 0.25
+        /// The least side of a tint whose rim crumbs are taken for its own, and of an uneven region that is named.
+        public var wideSideInches = 0.25
+        /// A region of this many square inches that holds nine tenths of the page's ink may be a sheet on a white bed.
+        public var sheetSquareInches = 4.0
 
         public init() {}
     }
@@ -106,26 +126,61 @@ extension TintDetector {
         let paper: [Float]
     }
 
-    /// The tints of the page `gray`, and `ink` (its thresholded, cleaned bitmap of the same size) parted into print
-    /// and the texture of the tints: `nil` when the page has none.
-    /// - Returns: The tints with their pixels, and `ink` without the scribble the threshold makes of a tint's own
-    ///   grain and rim (only on the tints).
-    /// - Parameter keepingTintsWithPrint: `false` leaves a tint that has print on it out, with its ink as it is.
+    /// What the search finds on a page.
+    public struct Findings: Sendable {
+        /// The tints to draw with their pixels (no region when there are none).
+        public var layer: TintLayer
+        /// The page's ink without the scribble that the threshold makes of a tint's own grain and rim.
+        public var print: BinaryBitmap
+        /// Flat grey areas that are not drawn, because they may be paper or a shadow, or because dots would bury the
+        /// print on them. Their ink is untouched.
+        public var doubtful: [Rect2I]
+    }
+
+    /// The tints of the page `gray`, and `ink` parted into print and the texture of the tints: see
+    /// ``search(in:ink:keepingTintsWithPrint:)``; `nil` when the page has none to draw.
     public func detect(
         in gray: borrowing GrayscaleBuffer, ink: borrowing BinaryBitmap, keepingTintsWithPrint: Bool = true
     ) -> (layer: TintLayer, print: BinaryBitmap)? {
-        precondition(gray.width == ink.width && gray.height == ink.height, "the bitmap must be the page's own")
-        guard gray.width >= 64, gray.height >= 64 else { return nil }
-        let map = Self.lightnessMap(of: gray)
-        let found = regions(in: map)
-        guard !found.isEmpty else { return nil }
+        let found = search(in: gray, ink: ink, keepingTintsWithPrint: keepingTintsWithPrint)
+        return found.layer.regions.isEmpty ? nil : (found.layer, found.print)
+    }
 
+    /// Looks for the tints of the page `gray`, whose thresholded, cleaned bitmap of the same size is `ink`.
+    ///
+    /// Print is never taken from `ink`: what leaves it is only the scribble that the threshold makes of a tint itself,
+    /// which the dots replace. That is the ink of an ornament of equal squares, and on a wide tint the crumbs and streaks
+    /// along its outer outline. Everything else stays, and the tint's pixels leave it out.
+    /// - Parameter keepingTintsWithPrint: `false` leaves a tint that has print on it out, with its ink as it is.
+    public func search(
+        in gray: borrowing GrayscaleBuffer, ink: borrowing BinaryBitmap, keepingTintsWithPrint: Bool = true
+    ) -> Findings {
+        precondition(gray.width == ink.width && gray.height == ink.height, "the bitmap must be the page's own")
         var mask = BinaryBitmap(width: gray.width, height: gray.height, initialBlack: false)
         var print = copy ink
-        var regions: [TintRegion] = []
-        let bounds = Rect2I(x: 0, y: 0, width: gray.width, height: gray.height)
+        guard gray.width >= 64, gray.height >= 64 else { return Findings(layer: TintLayer(regions: [], mask: mask), print: print, doubtful: []) }
+        let map = Self.lightnessMap(of: gray)
         let f = map.factor, margin = 4
-        for region in found {
+        let bounds = Rect2I(x: 0, y: 0, width: gray.width, height: gray.height)
+        func pageBox(_ box: Rect2I) -> Rect2I {
+            Rect2I(minX: box.minX * f, minY: box.minY * f, maxX: min(gray.width, box.maxX * f), maxY: min(gray.height, box.maxY * f))
+        }
+        let candidates = regions(in: map)
+        var doubtful = candidates.doubtful.map(pageBox)
+        let found = candidates.sure
+        guard !found.isEmpty else { return Findings(layer: TintLayer(regions: [], mask: mask), print: print, doubtful: doubtful) }
+
+        let shares = found.map { inkedShare(of: $0, ink: ink, factor: f) }
+        let ornaments = ornaments(among: found, shares: shares, ink: ink, gray: gray, map: map)
+        let inkPixels = ink.countBlackPixels()
+        var regions: [TintRegion] = []
+        for (i, region) in found.enumerated() {
+            // What the threshold has drawn is not lost, whatever its lightness.
+            let isOrnament = ornaments.contains(i)
+            guard isOrnament || shares[i] <= configuration.maximumInkedShare else { continue }
+            let place = place(of: region, inkInside: ink.cropped(to: pageBox(region.box)).countBlackPixels(), inkPixels: inkPixels, map: map)
+            if place == .paper { continue }
+
             // The outline at the page's own resolution: where the lightness, interpolated, crosses half way between
             // the tint and the paper.
             let box = Rect2I(
@@ -155,31 +210,51 @@ extension TintDetector {
                 pixels = BinaryMorphology.closeBrick(pixels, width: side, height: side, borderFillBlack: false)
                 pixels = BinaryMorphology.openBrick(pixels, width: side, height: side)
             }
+            guard pixels.countBlackPixels() > 0 else { continue }
 
-            let area = pixels.countBlackPixels()
-            guard area > 0 else { continue }
-            guard region.lightness >= configuration.inkLightness * region.paper || Double(ink.cropped(to: page).bitwiseAnd(pixels).countBlackPixels())
-                <= configuration.maximumInkedShare * Double(area) else { continue }
-
-            // The ink on the tint: a piece with a core much darker than the tint is print and stays; the others are
-            // the tint's grain and rim, which the threshold took for ink.
+            // The ink on the tint: print, which stays, and the tint's own scribble, which the dots replace.
+            let whole = Self.fillingHoles(of: pixels)
             let around = BinaryMorphology.dilateBrick(pixels, width: 2 * f + 1, height: 2 * f + 1)
+            let inside = BinaryMorphology.erodeBrick(whole, width: 16 * f + 1, height: 16 * f + 1, borderFillBlack: false)
+            let scribbles = isOrnament || isWide(region, share: shares[i])
+            // White lettering on the tint: the threshold draws a black halo round it, which is all that shows it.
+            let lettering = BinaryMorphology.dilateBrick(whole.subtracting(pixels), width: 4 * f + 1, height: 4 * f + 1)
             var printed = BinaryBitmap(width: page.width, height: page.height, initialBlack: false)
+            var crumbs: [(piece: ConnectedComponentWithMask, core: Double)] = []
             var texture: [ConnectedComponentWithMask] = []
             var holdsPrint = false
             for piece in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: ink.cropped(to: page)) {
-                let origin = Point2I(x: piece.component.boundingBox.minX, y: piece.component.boundingBox.minY)
-                var overlap = around.cropped(to: piece.component.boundingBox)
+                let b = piece.component.boundingBox
+                var overlap = around.cropped(to: b)
                 overlap.formBitwiseAnd(piece.mask)
                 let touching = overlap.countBlackPixels()
                 guard touching > 0 else { continue }
-                if hasDarkCore(piece, at: page, in: gray, map: map, tint: region.lightness) {
-                    printed.blit(from: piece.mask, at: origin, blendMode: .or)
-                    // A letter that only touches the outline does not lie on the tint.
-                    if touching * 2 > piece.component.pixelCount { holdsPrint = true }
-                } else if touching * 2 > piece.component.pixelCount {
-                    texture.append(piece)
+                let core = darkestCore(of: piece, at: page, in: gray, map: map) / region.lightness
+                // A letter that only touches the outline does not lie on the tint.
+                let liesOnIt = touching * 2 > piece.component.pixelCount
+                var deep = inside.cropped(to: b)
+                deep.formBitwiseAnd(piece.mask)
+                let isDeep = deep.countBlackPixels() * 2 > piece.component.pixelCount
+                if core < 0.5 || (core < configuration.printLightness && (isDeep || 4 * max(b.width, b.height) > gray.dpi)) {
+                    printed.blit(from: piece.mask, at: Point2I(x: b.minX, y: b.minY), blendMode: .or)
+                    if liesOnIt { holdsPrint = true }
+                } else if liesOnIt && scribbles && (isOrnament || (!isDeep && lettering.cropped(to: b).bitwiseAnd(piece.mask).countBlackPixels() == 0)) {
+                    if core < configuration.printLightness { crumbs.append((piece, core)) } else { texture.append(piece) }
                 }
+            }
+            // A dark crumb on the outline is a dot of the tint's rim, but beside print it may be a comma or a hyphen.
+            if holdsPrint {
+                for (piece, _) in crumbs {
+                    let b = piece.component.boundingBox
+                    printed.blit(from: piece.mask, at: Point2I(x: b.minX, y: b.minY), blendMode: .or)
+                }
+            } else {
+                texture += crumbs.map(\.piece)
+            }
+            let density = 1 - region.lightness / region.paper
+            if place == .doubtful || (place == .edge && !holdsPrint) || (holdsPrint && density > configuration.maximumDensityUnderPrint) {
+                doubtful.append(pageBox(region.box))
+                continue
             }
             if holdsPrint && !keepingTintsWithPrint { continue }
             for piece in texture {
@@ -193,17 +268,100 @@ extension TintDetector {
             // A white rim of a pixel or two round the print keeps it apart from the dots.
             pixels = pixels.subtracting(BinaryMorphology.dilateBrick(printed, width: 2 * f + 1, height: 2 * f + 1))
             mask.blit(from: pixels, at: Point2I(x: page.minX, y: page.minY), blendMode: .or)
-            regions.append(TintRegion(
-                box: Rect2I(
-                    minX: region.box.minX * f, minY: region.box.minY * f,
-                    maxX: min(gray.width, region.box.maxX * f), maxY: min(gray.height, region.box.maxY * f)
-                ),
-                density: 1 - region.lightness / region.paper, holdsPrint: holdsPrint
-            ))
+            regions.append(TintRegion(box: pageBox(region.box), density: density, holdsPrint: holdsPrint))
         }
-        guard !regions.isEmpty else { return nil }
+        mask = mask.subtracting(print)
         Self.harmonize(&regions)
-        return (TintLayer(regions: regions, mask: mask), print)
+        return Findings(layer: TintLayer(regions: regions, mask: mask), print: print, doubtful: doubtful)
+    }
+
+    /// The share of the region that `ink` draws, read at the middle of every map pixel.
+    private func inkedShare(of region: Found, ink: borrowing BinaryBitmap, factor f: Int) -> Double {
+        var inked = 0, total = 0
+        forEachPixel(of: region.mask) { x, y in
+            total += 1
+            if ink[(region.box.minX + x) * f + f / 2, (region.box.minY + y) * f + f / 2] { inked += 1 }
+        }
+        return total > 0 ? Double(inked) / Double(total) : 0
+    }
+
+    private static func isSquare(_ region: Found) -> Bool {
+        let w = region.box.width, h = region.box.height
+        return 4 * max(w, h) <= 5 * min(w, h) + 4 && Double(region.mask.countBlackPixels()) >= 0.92 * Double(region.box.area)
+    }
+
+    /// The light squares that stand in a row or a column with others of their size and lightness and that the threshold
+    /// has not drawn solid: an ornament. A square that stands alone may be a bullet, and those beside pale letters are
+    /// a full stop, a colon or an ellipsis; they are print, like the letters.
+    private func ornaments(
+        among found: [Found], shares: [Double], ink: borrowing BinaryBitmap, gray: borrowing GrayscaleBuffer, map: LightnessMap
+    ) -> Set<Int> {
+        let squares = found.indices.filter { Self.isSquare(found[$0]) && found[$0].lightness >= configuration.inkLightness * found[$0].paper }
+        var ornaments: Set<Int> = [], seen: Set<Int> = []
+        for first in squares where !seen.contains(first) {
+            var group = [first], next = 0
+            seen.insert(first)
+            while next < group.count {
+                for j in squares where !seen.contains(j) && Self.areSiblings(found[group[next]], found[j]) { group.append(j); seen.insert(j) }
+                next += 1
+            }
+            if group.count > 1, group.contains(where: { shares[$0] < configuration.solidShare }),
+               !standsBesidePaleType(group.map { found[$0] }, ink: ink, gray: gray, map: map) { ornaments.formUnion(group) }
+        }
+        return ornaments
+    }
+
+    /// Whether a piece of ink of the lightness of `squares`, and longer than they are, stands in their line (0.3 in to
+    /// the sides, 0.1 in up and down).
+    private func standsBesidePaleType(
+        _ squares: [Found], ink: borrowing BinaryBitmap, gray: borrowing GrayscaleBuffer, map: LightnessMap
+    ) -> Bool {
+        let f = map.factor
+        guard let first = squares.first else { return false }
+        let all = squares.dropFirst().reduce(first.box) { $0.union($1.box) }
+        let around = Rect2I(minX: (all.minX - 90) * f, minY: (all.minY - 30) * f, maxX: (all.maxX + 90) * f, maxY: (all.maxY + 30) * f)
+        guard let page = around.clamped(to: Rect2I(x: 0, y: 0, width: gray.width, height: gray.height)), !page.isEmpty else { return false }
+        let side = max(first.box.width, first.box.height) * f
+        return ConnectedComponentAnalyzer.extractComponentsWithMasks(from: ink.cropped(to: page)).contains { piece in
+            let b = piece.component.boundingBox
+            guard 2 * max(b.width, b.height) >= 3 * side else { return false }
+            let box = Rect2I(x: page.minX + b.minX, y: page.minY + b.minY, width: b.width, height: b.height)
+            // A square of the group whose scribble runs into something is no letter.
+            guard !squares.contains(where: { s in
+                let own = Rect2I(minX: s.box.minX * f, minY: s.box.minY * f, maxX: s.box.maxX * f, maxY: s.box.maxY * f)
+                return own.intersection(box).map { !$0.isEmpty } ?? false
+            }) else { return false }
+            return abs(darkestCore(of: piece, at: page, in: gray, map: map) - first.lightness) <= 0.10
+        }
+    }
+
+    /// Whether a region is an area, not a bullet or a stroke of pale type: the threshold has drawn hardly more than its
+    /// rim, it is at least 0.25 in wide, and it is a filled shape or more than half an inch across.
+    private func isWide(_ region: Found, share: Double) -> Bool {
+        let side = Double(min(region.box.width, region.box.height)), area = Double(region.box.area)
+        return share <= configuration.maximumRimShare && side >= configuration.wideSideInches * 300
+            && (side >= 150 || Double(region.mask.countBlackPixels()) >= 0.75 * area
+                || Double(Self.fillingHoles(of: region.mask).countBlackPixels()) >= 0.92 * area)
+    }
+
+    /// Where a region lies: `edge` is along the edge of the scan, where only print on it shows that it belongs to the page.
+    private enum Place { case page, edge, doubtful, paper }
+
+    /// Whether a region lies on the page, or may be the paper itself, or the edge of something beside it.
+    private func place(of region: Found, inkInside: Int, inkPixels: Int, map: LightnessMap) -> Place {
+        let box = region.box, width = map.width, height = map.height
+        // A sheet on a white bed or a masked desk holds the page's print. A quarter of the scan with nothing outside it
+        // is the paper; a smaller one, or one with a little ink beside it, could still be a shaded box.
+        if Double(box.area) >= configuration.sheetSquareInches * 90_000, 10 * inkInside >= 9 * inkPixels {
+            return 4 * box.area >= width * height && 200 * (inkPixels - inkInside) <= inkPixels ? .paper : .doubtful
+        }
+        let near = Int(configuration.edgeMarginInches * 300)
+        let atSide = box.minX < near || box.maxX > width - near, atEnd = box.minY < near || box.maxY > height - near
+        guard atSide || atEnd else { return .page }
+        let side = Double(min(box.width, box.height)), long = Double(max(box.width, box.height))
+        let isStrip = long >= configuration.stripAspect * side && side < configuration.stripWidthInches * 300
+        let runsAlong = (atSide && 3 * box.height >= height) || (atEnd && 3 * box.width >= width)
+        return isStrip ? .doubtful : runsAlong ? .edge : .page
     }
 
     /// The squares of one ornament were printed with one tint: densities closer than 0.05 to each other on a page get
@@ -224,11 +382,12 @@ extension TintDetector {
         close(&regions)
     }
 
-    /// Whether a piece of ink has a core (3 × 3 page pixels) at most half as light as the tint it lies on.
-    private func hasDarkCore(
-        _ piece: ConnectedComponentWithMask, at page: Rect2I, in gray: borrowing GrayscaleBuffer, map: LightnessMap, tint: Double
-    ) -> Bool {
+    /// The lightness of the darkest 3 × 3 pixels round a pixel of a piece of ink, as a share of the paper's.
+    private func darkestCore(
+        of piece: ConnectedComponentWithMask, at page: Rect2I, in gray: borrowing GrayscaleBuffer, map: LightnessMap
+    ) -> Double {
         let b = piece.component.boundingBox
+        var darkest = Double.infinity
         for y in 0..<b.height {
             for x in 0..<b.width where piece.mask[x, y] {
                 let px = page.minX + b.minX + x, py = page.minY + b.minY + y
@@ -236,10 +395,10 @@ extension TintDetector {
                 var sum = 0
                 for dy in -1...1 { for dx in -1...1 { sum += Int(gray.pixels[(py + dy) * gray.width + px + dx]) } }
                 let mx = min(map.width - 1, px / map.factor), my = min(map.height - 1, py / map.factor)
-                if Double(sum) / 9 < 0.5 * tint * Double(map.paper[my * map.width + mx]) { return true }
+                darkest = min(darkest, Double(sum) / 9 / Double(map.paper[my * map.width + mx]))
             }
         }
-        return false
+        return darkest
     }
 
     /// A region that passed the tests, in map pixels.
@@ -254,6 +413,8 @@ extension TintDetector {
     }
 
     private enum Grade {
+        /// Sharply bounded like a tint, but less even inside: not drawn.
+        case doubtful
         /// Falls a little short of a limit: a tint only beside a better twin.
         case weak
         /// Small, and not on clean paper: a tint only beside a twin that is not weak.
@@ -261,8 +422,8 @@ extension TintDetector {
         case sure
     }
 
-    /// The flat, sharp-edged regions of the map.
-    func regions(in map: LightnessMap) -> [Found] {
+    /// The flat, sharp-edged regions of the map, and the bounds of the doubtful ones.
+    func regions(in map: LightnessMap) -> (sure: [Found], doubtful: [Rect2I]) {
         let width = map.width, height = map.height
         let scale = 300.0
         let low = UInt8(configuration.lightness.lowerBound * 255), high = UInt8(configuration.lightness.upperBound * 255)
@@ -310,11 +471,12 @@ extension TintDetector {
             }
         }
         // One square of an ornament whose outline is a little less sharp than its neighbours' belongs to them.
-        return graded.indices.filter { i in
-            graded[i].grade == .sure || graded.indices.contains { j in
-                j != i && graded[j].grade != .weak && Self.areSiblings(graded[j].region, graded[i].region)
-            }
-        }.map { graded[$0].region }
+        let sure = graded.indices.filter { i in
+            graded[i].grade == .sure || (graded[i].grade != .doubtful && graded.indices.contains { j in
+                j != i && (graded[j].grade == .sure || graded[j].grade == .needsTwin) && Self.areSiblings(graded[j].region, graded[i].region)
+            })
+        }
+        return (sure.map { graded[$0].region }, graded.filter { $0.grade == .doubtful }.map(\.region.box))
     }
 
     /// Whether two regions are of one size and lightness and stand close to each other in a row or a column.
@@ -354,18 +516,28 @@ extension TintDetector {
         forEachPixel(of: inner) { x, y in
             guard let v = value(x, y) else { return }
             levels.add(v)
-            sums[y / 12 * tilesAcross + x / 12] += Double(v)
-            counts[y / 12 * tilesAcross + x / 12] += 1
         }
         guard levels.count >= 30 else { return nil }
         let lightness = Double(levels.percentile(0.5)) / 255
+        // Pixels a tenth darker than the tint are the type on it and its soft edges, no unevenness of the tint.
+        let floor = levels.percentile(0.5) - 25
+        for v in 0..<max(0, floor) { levels.count -= levels.bins[v]; levels.bins[v] = 0 }
+        forEachPixel(of: inner) { x, y in
+            guard let v = value(x, y), Int(v) >= floor else { return }
+            sums[y / 12 * tilesAcross + x / 12] += Double(v)
+            counts[y / 12 * tilesAcross + x / 12] += 1
+        }
         let spread = levels.spread
-        guard configuration.lightness.contains(lightness), spread <= configuration.maximumSpread else { return nil }
+        guard configuration.lightness.contains(lightness), spread <= 2 * configuration.maximumSpread else { return nil }
+        // Less even than a tint, but no picture: a wide area of this kind is not drawn, and is named.
+        var isUneven = spread > configuration.maximumSpread
         if side >= 36 {
             let means = zip(sums, counts).filter { $0.1 >= 48 }.map { $0.0 / Double($0.1) }.sorted()
             if means.count >= 2 {
                 let trim = means.count / 33
-                guard (means[means.count - 1 - trim] - means[trim]) / 255 <= configuration.maximumDrift else { return nil }
+                let drift = (means[means.count - 1 - trim] - means[trim]) / 255
+                guard drift <= 2 * configuration.maximumDrift else { return nil }
+                if drift > configuration.maximumDrift { isUneven = true }
             }
         }
 
@@ -380,8 +552,8 @@ extension TintDetector {
         guard beside.count >= 20, atTwo.count > 0 else { return nil }
         let paper = Double(beside.percentile(0.5)) / 255
         let contrast = 1 - lightness / max(0.01, paper)
-        guard paper >= 0.80, contrast >= (isSmall ? configuration.minimumContrastOfSmall : configuration.minimumContrast),
-              contrast >= 5 * spread else { return nil }
+        guard paper >= 0.80, contrast >= (isSmall ? configuration.minimumContrastOfSmall : configuration.minimumContrast) else { return nil }
+        if contrast < 5 * spread { isUneven = true }
         let step = (Double(atTwo.percentile(0.5)) / 255 - lightness) / (paper - lightness)
 
         // The outline: 3 pixels outside it, most of the step to the paper is done.
@@ -398,9 +570,19 @@ extension TintDetector {
         guard total > 0 else { return nil }
         let share = Double(sharp) / Double(total)
         guard share >= 0.60, step >= 0.65 else { return nil }
+        if isUneven {
+            // A stained or mottled stretch of old paper has a ragged outline.
+            let isArea = Double(side) >= configuration.wideSideInches * 300 && 4 * filled.countBlackPixels() >= 3 * box.area
+            return isArea && share >= configuration.minimumSharpOutline && step >= configuration.minimumStepAtTwoPixels
+                ? (lightness, paper, .doubtful) : nil
+        }
         guard share >= configuration.minimumSharpOutline, step >= configuration.minimumStepAtTwoPixels,
-              contrast >= configuration.minimumContrastToSpread * spread else { return (lightness, paper, .weak) }
-        return (lightness, paper, isSmall && beside.spread > configuration.maximumPaperSpreadOfSmall ? .needsTwin : .sure)
+              contrast >= configuration.minimumContrastToSpread * spread else {
+            return (lightness, paper, .weak)
+        }
+        // A small spot, or a round or ragged one under 0.25 in, is a stain unless the paper round it is clean.
+        let isSpot = isSmall || (Double(side) < configuration.wideSideInches * 300 && Double(filled.countBlackPixels()) < configuration.minimumFillOfSmall * Double(box.area))
+        return (lightness, paper, isSpot && beside.spread > configuration.maximumPaperSpreadOfSmall ? .needsTwin : .sure)
     }
 
     /// `mask` with its holes black. A white frame round it keeps a gap that opens at its bounds outside.
