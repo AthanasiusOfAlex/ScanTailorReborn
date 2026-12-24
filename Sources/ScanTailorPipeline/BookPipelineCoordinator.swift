@@ -1208,6 +1208,13 @@ public struct BookPipelineCoordinator: Sendable {
         overrides.indices.filter { !(overrides[$0]?.setsContentBox ?? false) }
     }
 
+    /// Gives `pages` (by index) the text blocks settled over the book (``ContentBoxDetector/settleTextBlocks(_:dpi:)``).
+    private static func settleTextBlocks(of pages: [Int], in detections: inout [ContentBoxDetector.DetectionResult], dpi: Int) {
+        for (k, settled) in zip(pages, ContentBoxDetector.settleTextBlocks(pages.map { detections[$0] }, dpi: dpi)) {
+            detections[k] = settled
+        }
+    }
+
     /// Lays a page's hand-made content box over its automatic `detection`. A nudge moves the absolute box if one was
     /// given, otherwise the detected one, and is stored as an absolute box, so the stored override stays idempotent.
     /// - Returns: `false` when a nudge could not be applied.
@@ -2059,6 +2066,8 @@ public struct BookPipelineCoordinator: Sendable {
         let learnablePages = Self.marginaliaModelPages(numbered.map(\.manualOverride)).filter { k in
             !scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex].drawnWhole
         }
+        // The text blocks of a tight book with side notes, from its column profiles, before the zones measure from them.
+        Self.settleTextBlocks(of: learnablePages, in: &finalDetections, dpi: configuration.processingDPI)
         let marginaliaModel = ContentBoxDetector.learnMarginalia(
             from: learnablePages.map { finalDetections[$0] }, dpi: configuration.processingDPI
         )
@@ -2266,6 +2275,7 @@ public struct BookPipelineCoordinator: Sendable {
                     }
                 }
                 let learnable = Self.marginaliaModelPages(overrides).filter { !pass1Pages[$0].drawnWhole }
+                Self.settleTextBlocks(of: learnable, in: &detections, dpi: configuration.processingDPI)
                 let model = ContentBoxDetector.learnMarginalia(from: learnable.map { detections[$0] }, dpi: configuration.processingDPI)
                 for k in learnable {
                     detections[k] = ContentBoxDetector.applyMarginalia(model, to: detections[k], dpi: configuration.processingDPI)

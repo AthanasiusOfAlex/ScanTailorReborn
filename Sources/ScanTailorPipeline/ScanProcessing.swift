@@ -281,6 +281,7 @@ extension BookPipelineCoordinator {
             String(reflecting: c.binarizerConfiguration),
             String(reflecting: c.cleanerConfiguration),
             String(reflecting: c.contentDetectorConfiguration),
+            "detection=columnProfile",
             String(reflecting: c.fontScaleConfiguration),
             "rectify=\(c.enablePerspectiveRectification);flatCopy=1",
             String(reflecting: c.quadDetectorConfiguration),

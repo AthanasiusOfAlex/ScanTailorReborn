@@ -251,6 +251,10 @@ public struct ContentBoxDetector: Sendable {
         /// kept rather than print lost). A cluster retained only because it lies under the rectangle of a rule's
         /// chain is not. Empty when there are none and in results written before it was recorded.
         public let marginaliaBoxes: [Rect2I]
+        /// The column profile of the body's rows, for the text blocks settled over the book
+        /// (``ContentBoxDetector/settleTextBlocks(_:dpi:)``). `nil` for a blank page, on a camera page, and in results
+        /// written before it was recorded; later steps need not carry it on.
+        public let columnProfile: ColumnProfile?
         /// Detection confidence in `[0, 1]`.
         public let confidence: Double
 
@@ -263,6 +267,7 @@ public struct ContentBoxDetector: Sendable {
             creaseJoinedPieces: [Rect2I] = [],
             textBlockBox: Rect2I? = nil,
             marginaliaBoxes: [Rect2I] = [],
+            columnProfile: ColumnProfile? = nil,
             confidence: Double
         ) {
             self.contentBox = contentBox
@@ -273,6 +278,7 @@ public struct ContentBoxDetector: Sendable {
             self.creaseJoinedPieces = creaseJoinedPieces
             self.textBlockBox = textBlockBox
             self.marginaliaBoxes = marginaliaBoxes
+            self.columnProfile = columnProfile
             self.confidence = min(max(0.0, confidence), 1.0)
         }
 
@@ -295,7 +301,7 @@ public struct ContentBoxDetector: Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case contentBox, mainBodyBox, retainedClusters, rejectedBoxes, rejectedClusters, hangingMarks, creaseJoinedPieces
-            case textBlockBox, marginaliaBoxes, confidence
+            case textBlockBox, marginaliaBoxes, columnProfile, confidence
         }
 
         /// Reads results written before reasons existed: their `rejectedBoxes` become clusters without a reason.
@@ -312,6 +318,7 @@ public struct ContentBoxDetector: Sendable {
                 creaseJoinedPieces: try container.decodeIfPresent([Rect2I].self, forKey: .creaseJoinedPieces) ?? [],
                 textBlockBox: try container.decodeIfPresent(Rect2I.self, forKey: .textBlockBox),
                 marginaliaBoxes: try container.decodeIfPresent([Rect2I].self, forKey: .marginaliaBoxes) ?? [],
+                columnProfile: try container.decodeIfPresent(ColumnProfile.self, forKey: .columnProfile),
                 confidence: try container.decode(Double.self, forKey: .confidence)
             )
         }
@@ -328,6 +335,7 @@ public struct ContentBoxDetector: Sendable {
             if !creaseJoinedPieces.isEmpty { try container.encode(creaseJoinedPieces, forKey: .creaseJoinedPieces) }
             try container.encodeIfPresent(textBlockBox, forKey: .textBlockBox)
             if !marginaliaBoxes.isEmpty { try container.encode(marginaliaBoxes, forKey: .marginaliaBoxes) }
+            try container.encodeIfPresent(columnProfile, forKey: .columnProfile)
             try container.encode(confidence, forKey: .confidence)
         }
 
@@ -1238,6 +1246,7 @@ public struct ContentBoxDetector: Sendable {
             marginaliaBoxes: Self.marginaliaBoxes(
                 of: retainedAll.map(\.exactBounds).filter { !coveredByChains.contains($0) }, beside: marginal.textBlock
             ),
+            columnProfile: strict ? nil : ColumnProfile.measure(bitmap, body: mainBodyBox, scale: scale),
             confidence: confidence
         )
     }
