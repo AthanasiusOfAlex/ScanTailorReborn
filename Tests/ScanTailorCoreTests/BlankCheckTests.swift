@@ -486,4 +486,67 @@ struct BlankCheckTests {
         let record = try JSONDecoder().decode(PrunedPageRecord.self, from: Data(json.utf8))
         #expect(record.possiblyPrinted == nil)
     }
+
+    // MARK: - Between 1 % and 2 % ink (session 9: long.2015 p23)
+
+    /// A page of 5 x 7 in at 300 dpi.
+    static func sheet(_ draw: (inout GrayscaleBuffer) -> Void) -> GrayscaleBuffer {
+        var gray = GrayscaleBuffer(width: 1500, height: 2100, dpi: 300, initialValue: 235)
+        draw(&gray)
+        return gray
+    }
+
+    /// The edges of the leaves underneath: a bar 0.3 in wide of upright lines broken here and there, 1.7 % of the page.
+    static func leafEdges(into gray: inout GrayscaleBuffer) {
+        for (k, length) in [90, 130, 110, 150, 100, 170, 120, 140, 95, 160].enumerated() {
+            for y in 100..<1980 where (y - 100) % length >= 4 {
+                for x in (1300 + 9 * k)..<(1303 + 9 * k) { gray.pixels[y * gray.width + x] = 20 }
+            }
+        }
+    }
+
+    static func ink(_ gray: GrayscaleBuffer) -> Double {
+        Double(gray.pixels.filter { $0 < 128 }.count) / Double(gray.pixels.count)
+    }
+
+    static func layout(of last: GrayscaleBuffer) async throws -> BookProcessingManifest {
+        let text = BookScopeTests.paper(width: 1500, height: 2100)
+        return try await pipeline(prune: false)
+            .processGrayscalePages([text, text, text, last, text], writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+            .manifest
+    }
+
+    @Test("A page that holds only a bar of leaf edges, 1.7 % ink, is drawn blank")
+    func leafEdgesOnlyAreBlank() async throws {
+        let page = Self.sheet { Self.leafEdges(into: &$0) }
+        #expect(Self.ink(page) > 0.014 && Self.ink(page) < 0.019)
+        let manifest = try await Self.layout(of: page)
+        #expect(manifest.pages.count == 5)
+        #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil, "\(String(describing: manifest.pages[3].blankEvidence))")
+    }
+
+    @Test("A sparse printed page of 1.5 to 1.8 % ink stays a page: six letters beside the bar of leaf edges, or six large letters alone")
+    func sparsePrintIsNotBlank() async throws {
+        let besideTheBar = Self.sheet { gray in
+            Self.leafEdges(into: &gray)
+            Self.glyphs(6, x0: 500, y: 700, dpi: 300, into: &gray)
+        }
+        // Letters 0.25 x 0.35 in, taller than the glyphs the check counts in a row: each is a picture to it.
+        let large = Self.sheet { gray in
+            for k in 0..<6 { Self.fill(Rect2I(x: 300 + 110 * k, y: 600, width: 75, height: 105), into: &gray) }
+        }
+        for (page, titleIsDrawn) in [(besideTheBar, false), (large, true)] {
+            #expect(Self.ink(page) > 0.014 && Self.ink(page) < 0.019)
+            let manifest = try await Self.layout(of: page)
+            #expect(manifest.pages.count == 5)
+            let box = try #require(manifest.pages[3].layoutPlan.sourceContentBox, "the page is not blank")
+            if titleIsDrawn {
+                #expect(box.minX <= 305 && box.maxX >= 920 && box.minY <= 605 && box.maxY >= 700, "\(box) holds the title")
+            } else {
+                // Beside a bar with so much more ink the detector takes the short title for a smudge in the margin
+                // (as before this check reached 2 %); the page is not blank, so the loss guard lists it.
+                #expect(ScanTailorCLI.reviewFindings(manifest).contains { $0.page == 4 && $0.lossKinds.contains("outside") })
+            }
+        }
+    }
 }

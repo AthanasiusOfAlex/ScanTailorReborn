@@ -627,7 +627,9 @@ public struct BookPipelineCoordinator: Sendable {
         public var coverHandling: CoverHandling
         /// The scope the options above came from (`--scope`), recorded in the manifest (`nil`: not recorded).
         public var scope: BookScope? = nil
-        /// Maximum foreground ink density threshold (fraction in `[0, 1]`) to qualify as a blank page candidate (default: `0.010`, i.e. 1.0%).
+        /// Maximum foreground ink density threshold (fraction in `[0, 1]`) to qualify as a blank page candidate (default: `0.020`, i.e. 2.0%).
+        /// Such a page is only checked; what makes it blank is ``BlankEvidence``. A blank page with a bar of leaf edges on
+        /// it can hold more than 1 % ink (long.2015 p23: 1.1 %).
         public var blankPageInkDensityThreshold: Double
         /// Whether 3D cubic-sheet curvature dewarping is enabled (default: `true`).
         public var enableDewarp: Bool
@@ -735,7 +737,7 @@ public struct BookPipelineCoordinator: Sendable {
             gutterTrimWidth: Int = 24,
             autoPruneBlankPages: Bool = true,
             coverHandling: CoverHandling = .auto,
-            blankPageInkDensityThreshold: Double = 0.010,
+            blankPageInkDensityThreshold: Double = 0.020,
             enableDewarp: Bool = true,
             minDewarpSagPixelsAt600DPI: Double = 12.0,
             binarizerConfiguration: AdaptiveBinarizer.Configuration = AdaptiveBinarizer.Configuration(
