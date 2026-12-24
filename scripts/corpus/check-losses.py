@@ -2,6 +2,7 @@
 """check-losses.py: turn the confirmed losses of printed content of v1.1.0 into pass/fail on a run of the CLI.
 
   check-losses.py build-targets [--run v110] [--boxes Tests/Corpus/claim-boxes.*.json ...]
+                       [--marks Tests/Corpus/mark-boxes.*.json ...]
                        [--exclude Tests/Corpus/excluded-targets.v110.json] -o Tests/Corpus/confirmed-losses.v110.json
   check-losses.py check <run-id> [--variant default] [--baseline <check result>] [--only-cause B1] [--samples a,b]
                        [--targets <list>] [--dir <variant dir> --sample <book> --cache <cache dir>] [-o <result>]
@@ -17,6 +18,14 @@ the supplementary box file names the entry and page, from its boxes (cleaned px)
 a 'region' check above (a strip of line ends, a foot of the page), which passes on ink rather than on every target.
 Targets that a look showed to be junk (gutter shadow, paper rim, desk) are listed with the reason in the exclusion
 file and dropped by exact box when the list is built.
+
+Print that was lost before the cleaned page (small marks under a dither, line starts cut with a border) has no
+component to select there. The mark files name it by hand: the page then gets a 'mark' check, whose targets are boxes
+[x0, y0, x1, y1, inkPx, name] around the print on the cleaned page of a run (`ref`, default the run of the list). The
+place is found on the run's cleaned page by the text around it (`context` px on each side, default 150; more where a
+whole block of print was lost), whether the mark is there or not, and the output must
+be black there on at least half of inkPx. A target with inkPx 0 is the white inside a letter (the hole of an o) that was
+filled: at least half of its box must be white on the output. Every target of a mark check must hold.
 
 When a run's cleaned page moved the ink (a change of deskew or dewarp), check relocates a target whose component is no
 longer at its place: it is found by shape on the run's cleaned page against the cleaned page of the run the list was
@@ -49,6 +58,7 @@ RUNS = os.path.join(CORPUS, 'runs')
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_TARGETS = os.path.join(REPO, 'Tests', 'Corpus', 'confirmed-losses.v110.json')
 DEFAULT_BOXES = sorted(glob.glob(os.path.join(REPO, 'Tests', 'Corpus', 'claim-boxes.*.json')))
+DEFAULT_MARKS = sorted(glob.glob(os.path.join(REPO, 'Tests', 'Corpus', 'mark-boxes.*.json')))
 DEFAULT_EXCLUDE = os.path.join(REPO, 'Tests', 'Corpus', 'excluded-targets.v110.json')
 JOBS = 4
 LOST = 0.30            # a component is lost when under 30 % of its pixels are black on the output
@@ -67,6 +77,9 @@ RELOCATE_CONTEXT_MIN = 0.85  # cosine of the context bitmaps at the match
 RELOCATE_UNIQUE = 0.95     # the best other place (more than 6 px away) must match under this fraction of the best
 RELOCATE_SHAPE = 0.75      # IoU of the components found with the target's component on the reference page, sheared
 RELOCATE_SHEARS = np.round(np.arange(-0.40, 0.401, 0.04), 2)   # vertical shears of the columns tried (dy per px of x)
+MARK_CONTEXT = 150         # cleaned px of the page around a mark by which its place is found (the mark itself may be missing)
+MARK_IN_PLACE = 0.98       # the page around it is the same at the same place: taken without a search
+MARK_CONTEXT_MIN = 0.70    # cosine of the context bitmaps at that place
 EDGE_TOL = 2               # cleaned px each edge of a component may differ from the target's box
 SCALED_EDGE_TOL = 4        # the same on a run of another scale: its page was rendered and binarized anew
 SCALED_SHAPE = 0.60        # RELOCATE_SHAPE on a run of another scale, for the same reason
@@ -431,29 +444,13 @@ def _shear(a, s, cx):
     return out
 
 
-def relocate_target(t, ref, cl, od, geo, diag=None, scaled=False):
-    """Find a target whose component is no longer at its place on a run's cleaned page (a change of deskew or dewarp
-    moved the ink). The target's component on the reference cleaned page (the run the targets were built from), with
-    RELOCATE_CONTEXT px of the page around it, is matched against the run's cleaned page within RELOCATE_RADIUS px,
-    allowing a vertical shear of the columns (a dewarp moves the columns of a line by different amounts): normalised
-    correlation at half resolution over shears of -0.4..0.4, then refined at full resolution. The match is accepted
-    only when it is strict: the context matches (cosine >= RELOCATE_CONTEXT_MIN), no offset more than 6 px away
-    matches nearly as well (under RELOCATE_UNIQUE of the best), and the run has at that place one or more components
-    with the target's shape (the sheared reference component; bounding box within 3 px, IoU >= RELOCATE_SHAPE).
-    Returns (status, expected px, recovered fraction, dx, dy, shear), with (dx, dy) the move of the target's centre,
-    or None when no such match exists (the target is then evaluated in place, as before); diag, a dict, gets the
-    reason and the scores. scaled: t and ref were brought to the run's scale (ScaledReference), and the component's
-    edges and shape are held to the wider tolerances of a page that was binarized anew."""
-    diag = {} if diag is None else diag
-    box_tol, shape_min = (SCALED_EDGE_TOL, SCALED_SHAPE) if scaled else (3, RELOCATE_SHAPE)
-    tm = target_mask(t, ref)
-    if tm is None:
-        diag['why'] = 'not on the reference page'
-        return None
-    m0, a0, b0 = tm
-    x0, y0, x1, y1, ink = t
+def match_context(t, ref, cl, context):
+    """Where the page around a target's box (context px on each side) lies on a run's cleaned page: the match of
+    relocate_target. (score, second best / best, dx, dy, shear, the patch (cx, cy, half width, half height, pad)), or
+    None when there is nothing to match."""
+    x0, y0, x1, y1 = t[:4]
     icx, icy = (x0 + x1) // 2, (y0 + y1) // 2
-    C, R, k = RELOCATE_CONTEXT, RELOCATE_RADIUS, 2
+    C, R, k = context, RELOCATE_RADIUS, 2
     hw, hh = (x1 - x0) // 2 + C, (y1 - y0) // 2 + C
     pad = int(np.ceil(max(abs(RELOCATE_SHEARS[0]), abs(RELOCATE_SHEARS[-1])) * hw)) + 2
     A = _crop(ref, icx - hw, icy - hh - pad, icx + hw, icy + hh + pad)
@@ -495,11 +492,38 @@ def relocate_target(t, ref, cl, od, geo, diag=None, scaled=False):
     if fine is None:
         return None
     score, s, dx, dy = fine
-    diag.update(context=round(score, 3), second=round(second / best[0], 3), dx=int(dx), dy=int(dy), shear=round(float(s), 2))
+    return score, second / best[0], dx, dy, s, (icx, icy, hw, hh, pad)
+
+
+def relocate_target(t, ref, cl, od, geo, diag=None, scaled=False):
+    """Find a target whose component is no longer at its place on a run's cleaned page (a change of deskew or dewarp
+    moved the ink). The target's component on the reference cleaned page (the run the targets were built from), with
+    RELOCATE_CONTEXT px of the page around it, is matched against the run's cleaned page within RELOCATE_RADIUS px,
+    allowing a vertical shear of the columns (a dewarp moves the columns of a line by different amounts): normalised
+    correlation at half resolution over shears of -0.4..0.4, then refined at full resolution. The match is accepted
+    only when it is strict: the context matches (cosine >= RELOCATE_CONTEXT_MIN), no offset more than 6 px away
+    matches nearly as well (under RELOCATE_UNIQUE of the best), and the run has at that place one or more components
+    with the target's shape (the sheared reference component; bounding box within 3 px, IoU >= RELOCATE_SHAPE).
+    Returns (status, expected px, recovered fraction, dx, dy, shear), with (dx, dy) the move of the target's centre,
+    or None when no such match exists (the target is then evaluated in place, as before); diag, a dict, gets the
+    reason and the scores. scaled: t and ref were brought to the run's scale (ScaledReference), and the component's
+    edges and shape are held to the wider tolerances of a page that was binarized anew."""
+    diag = {} if diag is None else diag
+    box_tol, shape_min = (SCALED_EDGE_TOL, SCALED_SHAPE) if scaled else (3, RELOCATE_SHAPE)
+    tm = target_mask(t, ref)
+    if tm is None:
+        diag['why'] = 'not on the reference page'
+        return None
+    m0, a0, b0 = tm
+    found = match_context(t, ref, cl, RELOCATE_CONTEXT)
+    if found is None:
+        return None
+    score, second, dx, dy, s, (icx, icy, hw, hh, pad) = found
+    diag.update(context=round(score, 3), second=round(second, 3), dx=int(dx), dy=int(dy), shear=round(float(s), 2))
     if score < RELOCATE_CONTEXT_MIN:
         diag['why'] = 'context'
         return None
-    if second >= RELOCATE_UNIQUE * best[0]:
+    if second >= RELOCATE_UNIQUE:
         diag['why'] = 'not unique'
         return None
     # the target's component, sheared, at the place found: the run's components there must have its shape
@@ -577,7 +601,7 @@ class Reference:
 
 def scale_target(t, k):
     """A target's box and ink on a page k times as large."""
-    return [int(round(v * k)) for v in t[:4]] + [int(round(t[4] * k * k))]
+    return [int(round(v * k)) for v in t[:4]] + [int(round(t[4] * k * k))] + list(t[5:])
 
 
 def scale_bitmap(cl, k, shape):
@@ -618,17 +642,44 @@ def place_target(t, cl, od, geo, ref, scaled=False):
     return evaluate_target(t, cl, od, geo, tol), None, None
 
 
+def place_mark(t, ref, cl, out, geo, context=MARK_CONTEXT):
+    """A target of a mark check: found by the page around it (match_context), not by its own ink, which a run may
+    lack. Returns the same as place_target: recovered when the output is black there on half of the mark's ink (inkPx
+    0: white on half of the box), stale when the place is not found."""
+    if ref is None:
+        return ('stale', 0, 0.0), None, 'no reference page'
+    x0, y0, x1, y1, ink = t[:5]
+    A, B = (_crop(b, x0 - context, y0 - context, x1 + context, y1 + context) for b in (ref, cl))
+    if A.sum() and (A * B).sum() >= MARK_IN_PLACE * np.sqrt(float(A.sum()) * float(B.sum())):
+        dx, dy, s, patch = 0, 0, 0.0, (0,)          # the page did not move here: no search
+    else:
+        found = match_context(t, ref, cl, context)
+        if found is None or found[0] < MARK_CONTEXT_MIN:
+            return ('stale', 0, 0.0), None, 'context'
+        _, second, dx, dy, s, patch = found
+        if second >= RELOCATE_UNIQUE:
+            return ('stale', 0, 0.0), None, 'not unique'
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    xx, yy = xx.ravel(), yy.ravel()
+    X, Y = geo.f2o(xx + dx, yy + dy + np.round(s * (xx - patch[0])))
+    v, on = black_at(out, X, Y)
+    n, exp = (int(v.sum()), ink) if ink else (int((on & ~v).sum()), len(v))
+    f = min(1.0, n / max(1, exp))
+    move = (int(dx), int(dy), round(float(s), 2)) if dx or dy else None
+    return ('recovered' if f >= 0.5 else 'lost', exp, f), move, None
+
+
 def check_passes(sel, n_rec, n_eval, ink_rec=None, ink_eval=None):
-    """claim, box: all targets when there are up to 3, else 90 % of them. page (B1): 90 %. region: the recovered
-    targets hold 90 % of the evaluated ink and are 80 % of the evaluated targets (a region of line ends may hold a few
-    fragments of a gutter shadow or paper edge that a fix rightly leaves out; ink keeps a crumb from weighing like a
-    word)."""
+    """mark: all targets. claim, box: all targets when there are up to 3, else 90 % of them. page (B1): 90 %. region:
+    the recovered targets hold 90 % of the evaluated ink and are 80 % of the evaluated targets (a region of line ends
+    may hold a few fragments of a gutter shadow or paper edge that a fix rightly leaves out; ink keeps a crumb from
+    weighing like a word)."""
     if n_eval == 0:
         return False
     if sel == 'region':
         return (ink_eval is not None and ink_eval > 0 and ink_rec >= REGION_INK * ink_eval
                 and n_rec >= math.ceil(REGION_COUNT * n_eval - 1e-9))
-    if sel in ('claim', 'box') and n_eval <= 3:
+    if sel == 'mark' or (sel in ('claim', 'box') and n_eval <= 3):
         return n_rec == n_eval
     return n_rec >= math.ceil(0.9 * n_eval - 1e-9)
 
@@ -734,8 +785,20 @@ def build_sample(job):
         return res
 
     checks = {}
-    for (idx, cause, n, claims, supp) in items:
+    for (idx, cause, n, claims, supp, mark) in items:
         rec = dict(page=n, scan=None, side=None)
+        if mark is not None:
+            # print named by hand: it is not on the cleaned page of this run
+            page = V.pages[n]
+            rec.update(scan=page['sourcePageIndex'], side=page.get('splitSide'))
+            if claims:
+                rec['claims'] = [c['id'] for c in claims]
+            rec.update(method='mark', selection='mark', frame=mark['frame'], targets=mark['marks'])
+            if mark.get('ref', run) != run:
+                rec['ref'] = mark['ref']
+            if mark.get('context'):
+                rec['context'] = mark['context']
+            checks[(idx, n)] = rec; continue
         if n is None or cause == 'C6':
             rec.update(method='manual', why='pruned')
             checks[(idx, n)] = rec; continue
@@ -873,7 +936,14 @@ def cmd_build(a):
             if k in supp:
                 problems.append('boxes: entry %d page %d given twice' % k)
             supp[k] = r
-    used = set()
+    marks, notes_of = {}, {}
+    for mp in [m for m in (a.marks or []) if os.path.exists(m)]:
+        M = json.load(open(mp))
+        if M.get('run', run) != run:
+            sys.exit('%s holds marks for the list of run %s, not %s' % (mp, M.get('run'), run))
+        marks.update({(r['entry'], r['page']): r for r in M['records']})
+        notes_of.update({int(k): v for k, v in (M.get('entries') or {}).items()})
+    used, marked = set(), set()
     for i, e in enumerate(cl['losses']):
         t = tri[i]
         if t['sample'] != e['sample'] or t['pages'] != e['pages'] or t.get('index', i) != i:
@@ -897,7 +967,16 @@ def cmd_build(a):
                 used.add((i, n))
                 if sp['sample'] != e['sample']:
                     problems.append('boxes: entry %d is %s, not %s' % (i, e['sample'], sp['sample']))
-            per_sample[e['sample']].append((i, t['cause'], n, [c for c in cs if n in claim_pages(c)], sp))
+            mk = marks.get((i, n))
+            if mk is not None:
+                marked.add((i, n))
+                if mk['sample'] != e['sample']:
+                    problems.append('marks: entry %d is %s, not %s' % (i, e['sample'], mk['sample']))
+            per_sample[e['sample']].append((i, t['cause'], n, [c for c in cs if n in claim_pages(c)], sp, mk))
+        if i in notes_of:
+            entries[-1]['reanchored'] = notes_of[i]
+    for k in sorted(set(marks) - marked):
+        problems.append('marks: entry %d page %d matches no page of the list' % k)
     for k in sorted(set(supp) - used):
         problems.append('boxes: entry %d page %d matches no page of the list' % k)
     # claim/page consistency: the claim's scan label against the manifest page
@@ -992,7 +1071,7 @@ def cmd_build(a):
                 whys[(e['cause'], c['why'])] += 1
     print('checks by cause (ink / manual):')
     for k in sorted(by):
-        print('  %-3s %3d ink %3d manual' % (k, by[k]['ink'], by[k]['manual']))
+        print('  %-3s %3d ink %3d manual%s' % (k, by[k]['ink'], by[k]['manual'], ' %3d mark' % by[k]['mark'] if by[k]['mark'] else ''))
     print('manual checks by cause and reason:')
     for (k, w), n in sorted(whys.items()):
         print('  %-3s %-20s %d' % (k, w, n))
@@ -1051,7 +1130,16 @@ def check_sample(job):
         return dict(sample=sample, missing=True)
     V = Variant(vdir, cache, tmp)
     R = Reference(*ref_dirs, tmp) if ref_dirs else None
-    memo = {}
+    memo, others = {}, {}
+
+    def reference(rec):
+        """The run the targets of a record were built on: the run of the list, or the record's own (`ref`)."""
+        if R is None or not rec.get('ref'):
+            return R
+        if rec['ref'] not in others:
+            others[rec['ref']] = Reference(os.path.join(RUNS, rec['ref'], sample, 'default'),
+                                           os.path.join(RUNS, rec['ref'], sample, 'cache'), tmp)
+        return others[rec['ref']]
 
     def page_state(scan, side):
         key = (scan, side)
@@ -1064,14 +1152,14 @@ def check_sample(job):
             cl = V.cleaned(page)
             if cl is not None:
                 out = V.out(n)
-                st.update(n=n, cl=cl, od=ndimage.binary_dilation(out, STRUCT8), geo=V.geo(page, out.shape))
+                st.update(n=n, cl=cl, out=out, od=ndimage.binary_dilation(out, STRUCT8), geo=V.geo(page, out.shape))
             st['n'] = n
         memo[key] = st
         return st
 
     results = {}
     for key, rec in items:
-        if rec['method'] != 'ink':
+        if rec['method'] not in ('ink', 'mark'):
             results[key] = dict(status='manual', why=rec.get('why'))
             continue
         st = page_state(rec['scan'], rec['side'])
@@ -1079,17 +1167,20 @@ def check_sample(job):
             results[key] = dict(status='fail', why='page absent'); continue
         if 'cl' not in st:
             results[key] = dict(status='stale', why='no cleaned page', run_page=st.get('n')); continue
-        k = page_scale(R, V, rec, st['cl'])
+        mark, base = rec['method'] == 'mark', reference(rec)
+        k = page_scale(base, V, rec, st['cl'])
         if k is None:
             results[key] = dict(status='stale', why='frame size changed', run_page=st['n']); continue
         scaled = k != 1.0
         targets = [scale_target(t, k) for t in rec['targets']] if scaled else rec['targets']
         ref = None
-        if R is not None and any(target_mask(t, st['cl'], SCALED_EDGE_TOL if scaled else EDGE_TOL) is None for t in targets):
-            ref = R.cleaned(rec['scan'], rec['side'], rec['frame'])
+        if base is not None and (mark or any(target_mask(t, st['cl'], SCALED_EDGE_TOL if scaled else EDGE_TOL) is None
+                                             for t in targets)):
+            ref = base.cleaned(rec['scan'], rec['side'], rec['frame'])
             if scaled and ref is not None:
                 ref = scale_bitmap(ref, k, st['cl'].shape)
-        placed = [place_target(t, st['cl'], st['od'], st['geo'], ref, scaled) for t in targets]
+        placed = [place_mark(t, ref, st['cl'], st['out'], st['geo'], rec.get('context', MARK_CONTEXT)) if mark else
+                  place_target(t, st['cl'], st['od'], st['geo'], ref, scaled) for t in targets]
         tst = [p[0] for p in placed]
         n_st = sum(1 for s in tst if s[0] == 'stale')
         n_rec = sum(1 for s in tst if s[0] == 'recovered')
@@ -1101,6 +1192,8 @@ def check_sample(job):
                  fractions=[round(s[2], 2) for s in tst][:200])
         if scaled:
             r['scaled'] = round(k, 4)
+        if mark:
+            r['names_lost'] = [t[5] for t, s in zip(targets, tst) if s[0] == 'lost' and len(t) > 5]
         moves = [[i] + list(p[1]) for i, p in enumerate(placed) if p[1] is not None]
         if moves:
             # targets found moved on the run's cleaned page: [target index, dx, dy, shear] (cleaned px)
@@ -1171,7 +1264,7 @@ def cmd_check(a):
     tmp = tempfile.mkdtemp(prefix='check-losses-')
     try:
         jobs = [(s, samples[s][0], samples[s][1], items[s], tmp, refs[s]) for s in samples if items.get(s)]
-        jobs.sort(key=lambda j: -sum(1 for _, c in j[3] if c['method'] == 'ink'))
+        jobs.sort(key=lambda j: -sum(1 for _, c in j[3] if c['method'] != 'manual'))
         with ProcessPoolExecutor(max_workers=JOBS) as ex:
             res = {}
             for r in ex.map(check_sample, jobs):
@@ -1230,6 +1323,9 @@ def cmd_check(a):
     for e in fails:
         fp = [c['page'] for c in e['checks'] if c['status'] == 'fail']
         print('  %3d %-3s %-18s pages %s: %s' % (e['index'], e['cause'], e['sample'], fp, e['lost'][:70]))
+        for c in e['checks']:
+            if c.get('names_lost'):
+                print('        p%d lacks: %s' % (c['page'], '; '.join(c['names_lost'])))
     cf = [c for c in out_controls if c['status'] not in ('pass',)]
     print('controls: %d, not passing: %d' % (len(out_controls), len(cf)))
     for c in cf:
@@ -1460,7 +1556,7 @@ def cmd_sheet(a):
         tiles = []
         CW, CH = 300, 120
         for c in e['checks']:
-            if c['method'] != 'ink':
+            if c['method'] not in ('ink', 'mark'):
                 continue
             page = V.by_scan.get((c['scan'], c['side']))
             if page is None:
@@ -1472,18 +1568,21 @@ def cmd_sheet(a):
             out = V.out(n)
             geo = V.geo(page, out.shape)
             od = ndimage.binary_dilation(out, STRUCT8)
-            ref = R.cleaned(c['scan'], c['side'], c['frame']) if R is not None else None
-            f = page_scale(R, V, c, cl)
+            base = R
+            if c.get('ref'):
+                base = Reference(os.path.join(RUNS, c['ref'], e['sample'], 'default'), os.path.join(RUNS, c['ref'], e['sample'], 'cache'), tmp)
+            ref = base.cleaned(c['scan'], c['side'], c['frame']) if base is not None else None
+            f = page_scale(base, V, c, cl)
             scaled = f is not None and f != 1.0
             if scaled and ref is not None:
                 ref = scale_bitmap(ref, f, cl.shape)
             for k, t in enumerate(c['targets']):
-                if len(tiles) >= 40:
+                if len(tiles) >= 80:
                     break
                 if scaled:
                     t = scale_target(t, f)
-                st, mv, _ = place_target(t, cl, od, geo, ref, scaled)
-                x0, y0, x1, y1, ink = t
+                st, mv, _ = place_mark(t, ref, cl, out, geo, c.get('context', MARK_CONTEXT)) if c['method'] == 'mark' else place_target(t, cl, od, geo, ref, scaled)
+                x0, y0, x1, y1, ink = t[:5]
                 if mv is not None:      # the target moved on this run's cleaned page: show it where it was found
                     x0, y0, x1, y1 = x0 + mv[0], y0 + mv[1], x1 + mv[0], y1 + mv[1]
                 cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
@@ -1509,7 +1608,8 @@ def cmd_sheet(a):
                 for off in (0, w + 30):
                     d.rectangle([off + x0 - fx0 - 3, 18 + y0 - fy0 - 3, off + x1 - fx0 + 2, 18 + y1 - fy0 + 2], outline=(220, 0, 0))
                 d.text((2, 2), 'p%d #%d  %dx%d px, ink %d  %s %.2f%s' % (c['page'], k, x1 - x0, y1 - y0, ink, st[0], st[2],
-                                                                     '  moved %+d,%+d' % mv[:2] if mv else ''), fill=(0, 0, 160))
+                                                                     ('  moved %+d,%+d' % mv[:2] if mv else '')
+                                                                     + ('  ' + t[5] if len(t) > 5 else '')), fill=(0, 0, 160))
                 d.text((w + 32, 2), 'output (%s p%d)' % (os.path.basename(os.path.dirname(vdir)) if not a.dir else 'dir', n), fill=(0, 0, 160))
                 tiles.append(im)
         if not tiles:
@@ -1604,6 +1704,7 @@ def main():
     b.add_argument('-o', required=True)
     b.add_argument('--samples', help='only these samples (for trials; the list is then partial)')
     b.add_argument('--boxes', nargs='*', default=DEFAULT_BOXES, help='supplementary box files (cleaned px) that replace the claim boxes of a page (default: every Tests/Corpus/claim-boxes.*.json)')
+    b.add_argument('--marks', nargs='*', default=DEFAULT_MARKS, help='print named by hand that is not on the cleaned page of the run (default: every Tests/Corpus/mark-boxes.*.json)')
     b.add_argument('--exclude', default=DEFAULT_EXCLUDE, help='targets that are not print, dropped by exact box (entry, page, box, why)')
     c = sub.add_parser('check')
     c.add_argument('run', nargs='?')
