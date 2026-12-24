@@ -53,6 +53,23 @@ struct TintReviewFTests {
         #expect(ink.subtracting(found.print).bitwiseAnd(c.printMask()).countBlackPixels() == 0)
     }
 
+    @Test("A shaded box on a soft scan is drawn or named", arguments: [0, 2, 4])
+    func namesATintOnASoftScan(radius: Int) {
+        let c = TintInvariantTests.box(212) { c in for i in 0..<8 { c.text("Shaded box, line \(i): the council held that nothing is lost.", 460, 730 + 115 * i, points: 9.5, 40) } }
+        let page = c.scan(), found = Self.search(radius == 0 ? page : Self.softened(page, radius: radius)).found
+        #expect(found.layer.regions.count + found.doubtful.count == 1)
+    }
+
+    @Test("A shaded box in a black frame is found, whatever the weight of the frame", arguments: [2, 6, 8, 12, 16])
+    func findsAFramedBox(weight t: Int) {
+        let c = TintInvariantTests.box(212) { c in
+            c.text("In a frame", 480, 900, points: 11, 40)
+            c.rule(400, 600, 2100, t, 40); c.rule(400, 1700 - t, 2100, t, 40); c.rule(400, 600, t, 1100, 40); c.rule(2500 - t, 600, t, 1100, 40)
+        }
+        let found = Self.search(c.scan()).found
+        #expect(found.layer.regions.count + found.doubtful.count == 1)
+    }
+
     @Test("Two greys that touch are not drawn as one", arguments: [185, 150])
     func partsTwoGreys(lower: Int) {
         let c = TintInvariantTests.box(218) { c in c.tint(400, 1200, 2100, 500, lower); c.text("Upper", 480, 900, points: 11, 40); c.text("Lower", 480, 1450, points: 11, 40) }

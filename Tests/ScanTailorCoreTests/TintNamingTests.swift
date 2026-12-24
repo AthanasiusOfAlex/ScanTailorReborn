@@ -85,5 +85,13 @@ struct TintNamingTests {
         return c.scan(at: dpi)
     }
 
+    @Test("The whole run draws a shaded box with eight lines, at three resolutions of the scan, and when the page is turned", arguments: [(300, 0.0), (400, 0), (600, 0), (600, 0.7)])
+    func theRunDrawsABoxWithType(dpi: Int, turn: Double) async throws {
+        var page = Self.boxScanned(at: dpi)
+        if turn != 0 { page = SkewEstimator.deskew(page, by: turn, accelerator: PortableComputeAccelerator()) }
+        let record = try #require(try await TintTests.run(page, tint: .halftone).manifest.pages.first)
+        let drawn = record.tints?.count ?? 0, named = record.doubtfulTintBoxes?.count ?? 0
+        #expect(drawn == 1 && named == 0)
+    }
 }
 #endif

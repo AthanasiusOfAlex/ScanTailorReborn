@@ -76,6 +76,9 @@ public struct TintDetector: Sendable {
         public var minimumSharpOutline = 0.90
         /// The least share of the step that is done two map pixels (0.007 in) outside the outline.
         public var minimumStepAtTwoPixels = 0.84
+        /// The same for an area at least `wideSideInches` wide that fills three quarters of its bounds. A sharp made-up scan
+        /// has 0.87, one at 300 DPI brought to 600 less than 0.84.
+        public var minimumStepOfWide = 0.65
         /// The darkest paper (grey level) that counts as paper: the ground of a dark cover does not.
         public var minimumPaperLevel = 128.0
         /// A region that the threshold has drawn to more than this share is print that is not lost: grey or coloured
@@ -524,7 +527,7 @@ extension TintDetector {
             guard Double(max(box.width, box.height)) <= configuration.maximumAspectOfSmall * Double(side),
                   Double(filled.countBlackPixels()) >= configuration.minimumFillOfSmall * Double(box.area) else { return nil }
         }
-        let pad = 10
+        let pad = 18
         let w = box.width + 2 * pad, h = box.height + 2 * pad
         var m = BinaryBitmap(width: w, height: h, initialBlack: false)
         m.blit(from: mask, at: Point2I(x: pad, y: pad))
@@ -584,6 +587,21 @@ extension TintDetector {
         var beside = Histogram(), atTwo = Histogram()
         forEachPixel(of: BinaryMorphology.dilateBrick(m, width: 15, height: 15).subtracting(three)) { x, y in value(x, y).map { beside.add($0) } }
         forEachPixel(of: two.subtracting(one)) { x, y in value(x, y).map { atTwo.add($0) } }
+        // A black rule round the tint: the paper lies beyond it, and the edge between the two is a sharp one.
+        let dark = Int(lightness * 255) - 25
+        var ruled = 0
+        for v in 0..<max(0, dark) { ruled += atTwo.bins[v] }
+        let isRuled = side >= 36 && 10 * ruled >= atTwo.count
+        if isRuled {
+            let old = beside
+            beside = Histogram()
+            forEachPixel(of: BinaryMorphology.dilateBrick(m, width: 33, height: 33).subtracting(BinaryMorphology.dilateBrick(m, width: 15, height: 15))) { x, y in
+                if let v = value(x, y), Int(v) > dark { beside.add(v) }
+            }
+            if beside.count < 20 { beside = old }
+            for v in 0..<max(0, dark) { atTwo.count -= atTwo.bins[v]; atTwo.bins[v] = 0 }
+            if 5 * atTwo.count < ruled { atTwo = beside }
+        }
         guard beside.count >= 20, atTwo.count > 0 else { return nil }
         let paper = Double(beside.percentile(0.5)) / 255
         let contrast = 1 - lightness / max(0.01, paper)
@@ -598,20 +616,22 @@ extension TintDetector {
             total += 1
             for ny in max(0, y - 1)...min(h - 1, y + 1) {
                 for nx in max(0, x - 1)...min(w - 1, x + 1) where !one[nx, ny] {
-                    if let v = value(nx, ny), Double(v) > level { sharp += 1; return }
+                    if let v = value(nx, ny), Double(v) > level || (isRuled && Int(v) < dark) { sharp += 1; return }
                 }
             }
         }
         guard total > 0 else { return nil }
         let share = Double(sharp) / Double(total)
         guard share >= 0.60, step >= 0.65 else { return nil }
+        // A scan at 300 DPI, or one that was turned by a hair, has a softer outline all round. On a wide, filled, even area
+        // that is no stain.
+        let isWideAndFull = Double(side) >= configuration.wideSideInches * 300 && 4 * filled.countBlackPixels() >= 3 * box.area
         if isUneven {
             // A stained or mottled stretch of old paper has a ragged outline.
-            let isArea = Double(side) >= configuration.wideSideInches * 300 && 4 * filled.countBlackPixels() >= 3 * box.area
-            return isArea && share >= configuration.minimumSharpOutline && step >= configuration.minimumStepAtTwoPixels
+            return isWideAndFull && share >= configuration.minimumSharpOutline && step >= configuration.minimumStepOfWide
                 ? (lightness, paper, .doubtful) : nil
         }
-        guard share >= configuration.minimumSharpOutline, step >= configuration.minimumStepAtTwoPixels,
+        guard share >= configuration.minimumSharpOutline, step >= (isWideAndFull ? configuration.minimumStepOfWide : configuration.minimumStepAtTwoPixels),
               contrast >= configuration.minimumContrastToSpread * spread else {
             return (lightness, paper, .weak)
         }
