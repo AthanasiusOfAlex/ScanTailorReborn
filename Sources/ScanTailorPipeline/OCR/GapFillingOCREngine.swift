@@ -17,7 +17,7 @@ import ScanTailorCore
 /// (``recognizePage(in:dpi:languages:)``).
 public struct GapFillingOCREngine: OCREngine, Sendable {
     /// Goes into the cache key: raise it when the choice of regions or of lines changes.
-    public static let ruleVersion = 1
+    public static let ruleVersion = 2
 
     /// The engine that reads the page.
     public let primary: any OCREngine
@@ -76,7 +76,7 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
                 isComplete = false
                 continue
             }
-            for line in lines where Self.isText(line, in: region.kind) {
+            for line in lines where Self.isText(line) {
                 let b = line.boundingBox
                 let pixels = Rect2D(
                     x: Double(frame.minX) + b.minX * Double(frame.width), y: Double(frame.minY) + b.minY * Double(frame.height),
@@ -93,15 +93,12 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
         return (Self.merging(filled, into: read), isComplete)
     }
 
-    /// The least confidence of a filled line. Tesseract's lines of old Latin print under 0.3 have hardly a word right.
-    static let lineConfidence: Float = 0.3
-    /// That of a lone figure and of a line of up to three letters: under 0.6 they are specks, or misread more often than not.
-    static let figureConfidence: Float = 0.6
-
+    /// The least confidence of a filled line, whatever its length: a garbled line is worse than none. Of the lines
+    /// Tesseract gives less, more are misread than right.
+    static let leastConfidence: Float = 0.8
     /// Whether what the filler read is worth keeping: it holds a letter or a figure, and is of enough confidence.
-    static func isText(_ line: RecognizedTextObservation, in kind: UncoveredPrint.Region.Kind) -> Bool {
-        let characters = line.text.count { $0.isLetter || $0.isNumber }
-        return characters > 0 && line.confidence >= (kind == .figure || characters < 4 ? figureConfidence : lineConfidence)
+    static func isText(_ line: RecognizedTextObservation) -> Bool {
+        line.confidence >= leastConfidence && line.text.contains { $0.isLetter || $0.isNumber }
     }
 
     /// Whether more than half of a filled line lies in the box of a line that is there already.

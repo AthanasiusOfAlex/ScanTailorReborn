@@ -1,7 +1,7 @@
 import Foundation
 import ScanTailorContracts
 import ScanTailorCore
-import ScanTailorPipeline
+@testable import ScanTailorPipeline
 import Testing
 
 @Suite("Second read of the print the first OCR engine leaves out")
@@ -188,7 +188,7 @@ struct GapFillingOCREngineTests {
                 Rect2D(x: b.minX + x * b.width, y: b.minY + y / 146 * b.height, width: w * b.width, height: h / 146 * b.height)
             }
             return [("first", at(0, 50)), ("mirrored", at(58, 30)), ("last", at(96, 50)), ("nothing", at(0, 50, x: 1.002, w: 0.01))]
-                .map { RecognizedTextObservation(text: $0.0, confidence: 0.9, boundingBox: $0.1) }
+                .map { RecognizedTextObservation(text: $0.0, confidence: 0.95, boundingBox: $0.1) }
         })
         let result = try await rig.engine(Primary(lines: lines)).recognizeText(in: page, dpi: 600, languages: ["en-US"])
         #expect(rig.block.crops.count == 1 && rig.asked == 1)
@@ -240,6 +240,19 @@ struct GapFillingOCREngineTests {
             #expect(rig.line.crops.count == 1)
             #expect(result == lines)
         }
+    }
+
+    @Test("A line is kept from a confidence of 0.8, whatever its length")
+    func confidenceBar() async throws {
+        var page = BinaryBitmap(width: Self.width, height: Self.height)
+        let boxes = (0..<3).map { Self.line(at: 300, 400 + $0 * 100, in: &page) }
+        let lines = [0, 2].map { Self.read(boxes[$0], "line \($0)") }
+        for text in ["a long line of the page's print", "tis"] { for confidence: Float in [0.79, 0.81] {
+            var rig = Rig()
+            rig.line = Filler("line") { [RecognizedTextObservation(text: text, confidence: confidence, boundingBox: $0)] }
+            let result = try await rig.engine(Primary(lines: lines)).recognizeText(in: page, dpi: 600, languages: ["en-US"])
+            #expect(result.map(\.text).contains(text) == (confidence > 0.8), "\(text) at \(confidence)")
+        } }
     }
 
     @Test("A filler that fails leaves the primary's result; a failing primary fails; a cancelled filler cancels")
