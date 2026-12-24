@@ -75,6 +75,13 @@ struct PageOfItsBookTests {
         #expect(again.manifest.leftOutMarks?.map(\.scans) == [[scan]] && again.manifest.keptLightMarks == nil)
         #expect(ScanTailorCLI.formatLeftOutMarks(again.manifest)?.hasPrefix("Left out: a light mark that recurs at the foot of 1 scan ") == true)
 
+        // `--manifest book.json --page-range 3` writes the manifest of the page over that of the book; the same command again
+        // finds only the former.
+        let same = try await Self.run(Self.marked, range: scan...scan, book: again.manifest)
+        #expect(same.output.cleanedBitmapsAtProcessingDPI == again.output.cleanedBitmapsAtProcessingDPI)
+        #expect(same.manifest.leftOutMarks == again.manifest.leftOutMarks && same.manifest.isPartOfItsBook == true)
+        #expect(book.manifest.isPartOfItsBook == nil)
+
         // Its own manifest has what it takes to draw the page a third time.
         let third = try await Self.run(Self.marked, range: scan...scan, book: again.manifest) { $0.takesBookDecisionsFromManifest = true }
         #expect(third.output.cleanedBitmapsAtProcessingDPI == again.output.cleanedBitmapsAtProcessingDPI)

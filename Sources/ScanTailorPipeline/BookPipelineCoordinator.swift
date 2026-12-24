@@ -460,6 +460,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     public var coverHandling: String?
     /// Whether the run left out blank pages at the ends (`nil` for manifests written before it was recorded).
     public var autoPruneBlankPages: Bool?
+    /// `true` when the run drew a part of a book and took what the whole of it decided from the book's manifest: a further
+    /// run of these pages can take it from this one (`nil` otherwise, and in older manifests).
+    public var isPartOfItsBook: Bool?
     /// The covers found among the scans, kept or left out (empty when there are none; `nil` for manifests written before
     /// they were recorded).
     public var covers: [FoundCover]?
@@ -585,6 +588,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case coverHandling
         case autoPruneBlankPages
         case covers
+        case isPartOfItsBook
         case leftOutMarks
         case keptLightMarks
         case keepsLightMarks
@@ -630,6 +634,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
         self.coverHandling = try container.decodeIfPresent(String.self, forKey: .coverHandling)
         self.autoPruneBlankPages = try container.decodeIfPresent(Bool.self, forKey: .autoPruneBlankPages)
+        self.isPartOfItsBook = try container.decodeIfPresent(Bool.self, forKey: .isPartOfItsBook)
         self.covers = try container.decodeIfPresent([FoundCover].self, forKey: .covers)
         self.leftOutMarks = try container.decodeIfPresent([LeftOutMark].self, forKey: .leftOutMarks)
         self.keptLightMarks = try container.decodeIfPresent([KeptLightMark].self, forKey: .keptLightMarks)
@@ -1272,13 +1277,14 @@ public struct BookPipelineCoordinator: Sendable {
     }
 
     /// The manifest whose decisions for the whole book hold for a run of `scans` too, so that a page drawn again comes out
-    /// as in its book: `manifest`, when its run saw all these scans at this resolution, and either saw more than them or was
-    /// given for its decisions (`--apply-manifest`). `nil` otherwise: the run then judges from its own pages.
+    /// as in its book: `manifest`, when its run saw all these scans at this resolution, and either saw more than them, or was
+    /// given for its decisions (`--apply-manifest`), or took them from its book itself (a `--manifest` that a run of these
+    /// pages has overwritten). `nil` otherwise: the run then judges from its own pages.
     func decidingBook(_ manifest: BookProcessingManifest?, scans: [Int]) -> BookProcessingManifest? {
         guard let manifest, manifest.processingDPI == configuration.processingDPI else { return nil }
         let seen = Set(manifest.sourceScanNumbers), own = Set(scans)
         guard !own.isEmpty, own.isSubset(of: seen) else { return nil }
-        return configuration.takesBookDecisionsFromManifest || seen.count > own.count ? manifest : nil
+        return configuration.takesBookDecisionsFromManifest || seen.count > own.count || manifest.isPartOfItsBook == true ? manifest : nil
     }
 
     /// The scale an earlier manifest recorded, for a run of `scans`; `nil` when the run has to judge it.
@@ -2949,6 +2955,7 @@ public struct BookPipelineCoordinator: Sendable {
             sourceScanNumbers: scanNumbers
         )
         (manifest.scaleBasis, manifest.scaleGiven) = manifest.scaleBasisFromFacts(canvasWasClamped: anyPageCanvasClamped)
+        manifest.isPartOfItsBook = book.flatMap { $0.isPartOfItsBook == true || Set($0.sourceScanNumbers).count > Set(scanNumbers).count ? true : nil }
         manifest.scope = configuration.scope?.rawValue
         manifest.coverHandling = configuration.coverHandling.rawValue
         manifest.autoPruneBlankPages = configuration.autoPruneBlankPages
