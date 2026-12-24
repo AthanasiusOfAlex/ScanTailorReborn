@@ -297,6 +297,91 @@ struct GapFillingOCREngineTests {
         #expect(rig.figure.crops.map(\.black) == [ink])
     }
 
+    @Test("Of a block, a line more than half over an observation is not kept: the first engine has read it")
+    func filledOverRead() async throws {
+        var page = BinaryBitmap(width: Self.width, height: Self.height)
+        let block = (0..<3).map { Self.line(at: 300, 400 + $0 * 90, in: &page) }
+        // Read on the line of the block's second row, over its last third.
+        let end = Rect2I(minX: block[1].minX + 1080, minY: block[1].minY, maxX: block[1].maxX, maxY: block[1].maxY)
+        let whole = block.map { Self.read($0, "") }
+        let over = Self.read(end, "").boundingBox
+        let rig = Rig(block: Filler("block") { b in
+            // The crop is in pixels of the page about the block; give its three rows and the end of the second again.
+            let u = whole[0].boundingBox.union(whole[2].boundingBox)
+            func inCrop(_ r: Rect2D) -> Rect2D {
+                Rect2D(x: b.minX + (r.minX - u.minX) / u.width * b.width, y: b.minY + (r.minY - u.minY) / u.height * b.height,
+                       width: r.width / u.width * b.width, height: r.height / u.height * b.height)
+            }
+            let wider = Rect2D(x: over.minX - 0.4 * over.width, y: over.minY, width: 1.4 * over.width, height: over.height)
+            return [("first", whole[0].boundingBox), ("again", wider), ("last", whole[2].boundingBox)]
+                .map { RecognizedTextObservation(text: $0.0, confidence: 0.95, boundingBox: inCrop($0.1)) }
+        })
+        let result = try await rig.engine(Primary(lines: [Self.read(end, "end")])).recognizeText(in: page, dpi: 600, languages: ["en-US"])
+        #expect(rig.block.crops.count == 1)
+        #expect(result.map(\.text) == ["first", "end", "last"])
+    }
+
+    @Test("A figure lighter than the page's type is not read, one of the same weight is")
+    func lightFigure() async throws {
+        // A letter of the page has 1,024 px of ink; the marks have the size of a figure and 0.38 and 0.75 of that.
+        for (stroke, read) in [(4, false), (6, true)] {
+            var page = BinaryBitmap(width: Self.width, height: Self.height)
+            let lines = (0..<3).map { Self.read(Self.line(at: 300, 400 + $0 * 100, in: &page), "line \($0)") }
+            let outer = Rect2I(x: 1500, y: 3000, width: 20, height: 44)
+            Self.fill(outer, in: &page)
+            Self.fill(outer.insetBy(dx: stroke, dy: stroke), in: &page, black: false)
+            let mark = Double(page.cropped(to: outer).countBlackPixels())
+            let letter = Double(page.cropped(to: Rect2I(x: 300, y: 400, width: 30, height: 50)).countBlackPixels())
+            #expect(mark > UncoveredPrint.rowInk * letter)   // heavy enough for a row
+            #expect((mark > UncoveredPrint.figureInk * letter) == read)
+            let rig = Rig()
+            _ = try await rig.engine(Primary(lines: lines)).recognizeText(in: page, dpi: 600, languages: ["en-US"])
+            #expect((rig.figure.crops.count == 1) == read)
+        }
+    }
+
+    @Test("Print at the edge of the page: the crop reaches over it, the box does not")
+    func edgeOfPage() async throws {
+        var page = BinaryBitmap(width: Self.width, height: Self.height)
+        Self.letter(at: 4, 4, in: &page)
+        let rig = Rig(figure: Filler("figure") { b in
+            // Tesseract's boxes can reach into the white round the crop.
+            [RecognizedTextObservation(text: "7", confidence: 0.95, boundingBox: Rect2D(x: 0, y: 0, width: b.maxX, height: b.maxY))]
+        })
+        let result = try await rig.engine(Primary()).recognizeText(in: page, dpi: 600, languages: ["en-US"])
+        #expect(result.count == 1)
+        let box = try #require(result.first?.boundingBox)
+        #expect(box.minX == 0)
+        #expect(box.minY == 0)
+        #expect(box.maxX > 0 && box.maxX < 0.1)
+    }
+
+    @Test("A crop leaves out the ink the first engine has read, rules and tall pieces")
+    func cropFilters() async throws {
+        // Two rows of a block; between or beside them, wholly inside the crop: a line already read, a rule, a tall stroke.
+        let width = 28 * 40 - 10
+        for foreign in ["read", "rule", "tall"] {
+            var page = BinaryBitmap(width: Self.width, height: Self.height)
+            var rows: [Rect2I] = []
+            for y in stride(from: 1000, to: 1800, by: foreign == "read" ? 98 : 90) { rows.append(Self.line(at: 300, y, count: 28, in: &page)) }
+            let ink = page.countBlackPixels()
+            var read: [RecognizedTextObservation] = []
+            switch foreign {
+            case "read":
+                // A short line in the space between two rows, with a box of its own.
+                for i in 0..<8 { Self.fill(Rect2I(x: 600 + i * 40, y: 1061, width: 24, height: 26), in: &page) }
+                read = [Self.read(Rect2I(x: 600, y: 1061, width: 304, height: 26), "read")]
+            case "rule":
+                Self.fill(Rect2I(x: 320, y: 1066, width: width - 60, height: 6), in: &page)
+            default:
+                Self.fill(Rect2I(x: 300 + width + 12, y: 1010, width: 6, height: 600), in: &page)
+            }
+            let rig = Rig()
+            _ = try await rig.engine(Primary(lines: read)).recognizeText(in: page, dpi: 600, languages: ["en-US"])
+            #expect(rig.block.crops.map(\.black) == [ink], "\(foreign)")
+        }
+    }
+
     @Test("A filler that fails leaves the primary's result; a failing primary fails; a cancelled filler cancels")
     func failures() async throws {
         var page = BinaryBitmap(width: Self.width, height: Self.height)

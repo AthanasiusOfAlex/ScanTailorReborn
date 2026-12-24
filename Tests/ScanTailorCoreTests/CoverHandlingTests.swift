@@ -145,6 +145,32 @@ struct CoverHandlingTests {
         #expect(manifest.prunedPages[1].reason.contains("JSTOR"))
     }
 
+    @Test("The second read of what OCR leaves out does not make a page a library sheet")
+    func secondReadIsNotAsked() async throws {
+        /// Reads the words of a JSTOR sheet in whatever it is given.
+        struct Sheet: OCREngine {
+            func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] {
+                [RecognizedTextObservation(
+                    text: "Stable URL: http://www.jstor.org/stable/23579290 Your use of the JSTOR archive indicates your acceptance",
+                    confidence: 0.95, boundingBox: Rect2D(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+                )]
+            }
+        }
+        struct Word: OCREngine {
+            func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] {
+                [RecognizedTextObservation(text: "word", confidence: 0.9, boundingBox: Rect2D(x: 0.1, y: 0.01, width: 0.2, height: 0.01))]
+            }
+        }
+        func pruned(_ engine: any OCREngine) async throws -> [String?] {
+            try await Self.pipeline(.auto)
+                .processGrayscalePages(
+                    [Self.text(), Self.text(), Self.text()], writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: engine
+                ).manifest.prunedPages.map(\.kind)
+        }
+        #expect(try await pruned(Sheet()).contains("coverSheet"))
+        #expect(try await pruned(GapFillingOCREngine(primary: Word(), blockFiller: Sheet(), lineFiller: Sheet(), figureFiller: Sheet())) == [])
+    }
+
     @Test("keep leaves the library sheet in the book; the blanks at the ends still go")
     func keepMode() async throws {
         let manifest = try await Self.run(.keep, pages: Self.book())
