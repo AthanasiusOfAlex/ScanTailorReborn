@@ -138,4 +138,40 @@ struct LightMarkAndPrintTests {
         #expect(line.contains("too few scans"), "\(line)")
         #expect(!line.contains("whole book"), "\(line)")
     }
+
+    @Test("A mark a little too dark to go stays, and is named; the same line on pages that stand still, or moving with its page, is print")
+    func markTooDarkToGo() async throws {
+        let shifted = try await T.run((0..<10).map { Sheet.render(Sheet.body($0) + [Sheet.mark(0.44)], shift: Sheet.shift($0)) })
+        #expect(shifted.manifest.leftOutMarks == nil)
+        #expect(shifted.manifest.keptLightMarks?.map(\.scans) == [Array(1...10)])
+        let line: String = ScanTailorCLI.formatKeptLightMarks(shifted.manifest) ?? ""
+        #expect(line.hasPrefix("Kept: a grey mark recurs at one place of 10 scans, at the foot") && line.contains(#""s1": { "erase": [["#), "\(line)")
+        let still = try await T.run((0..<10).map { Sheet.render(Sheet.body($0) + [Sheet.mark(0.44)]) })
+        var printed = Sheet.mark(0.44)
+        printed.onPage = true
+        let moving = try await T.run((0..<10).map { Sheet.render(Sheet.body($0) + [printed], shift: Sheet.shift($0)) })
+        #expect(still.manifest.keptLightMarks == nil && moving.manifest.keptLightMarks == nil)
+    }
+
+    @Test("Smaller scans of the file on which the mark stands at another place from the left keep it, and are named")
+    func scansOfTwoSizes() async throws {
+        // The even scans are 350 px narrower and 600 px less tall; the mark keeps its distance from the right edge and the foot.
+        let pages = (0..<12).map { i -> GrayscaleBuffer in
+            guard i % 2 == 1 else { return Sheet.render(Sheet.body(i) + [Sheet.mark()], shift: Sheet.shift(i)) }
+            let page = Sheet.render(Sheet.body(i).dropFirst(5).map { var line = $0; line.x += 350; line.to = 1550; return line } + [Sheet.mark()], shift: Sheet.shift(i))
+            var small = GrayscaleBuffer(width: Sheet.width - 350, height: Sheet.height - 600, dpi: 300, initialValue: 235)
+            for y in 0..<small.height { for x in 0..<small.width { small.pixels[y * small.width + x] = page.pixels[(y + 600) * Sheet.width + x + 350] } }
+            return small
+        }
+        let run = try await T.run(pages)
+        #expect(run.manifest.leftOutMarks?.map(\.scans) == [[1, 3, 5, 7, 9, 11]])
+        #expect(run.manifest.keptLightMarks?.map(\.scans) == [[2, 4, 6, 8, 10, 12]])
+        let line: String = ScanTailorCLI.formatKeptLightMarks(run.manifest) ?? ""
+        #expect(line.hasPrefix("Kept: the light mark at the foot of scans 2, 4, 6, 8, 10, 12. It was left out of other scans"), "\(line)")
+        // The rectangle it names takes the mark off that scan.
+        let from = try #require(line.range(of: #""s2": { "erase": [["#)), end = try #require(line.range(of: "]] }", range: from.upperBound..<line.endIndex))
+        let erased = try await T.run(pages, json: "{ \"pages\": { \(line[from.lowerBound..<end.upperBound]) } }")
+        let foot = Rect2I(x: 0, y: 1850, width: 1450, height: 250)
+        #expect(erased.ink(2, foot) == 0 && erased.ink(4, foot) > 2000)
+    }
 }

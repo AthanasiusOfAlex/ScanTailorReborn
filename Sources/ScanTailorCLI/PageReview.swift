@@ -530,6 +530,14 @@ extension ScanTailorCLI {
             text(lines.filter { $0.reason == .inkRunsIn }, { scans, one in
                 "the light mark\(one ? "" : "s") at the foot of \(on(scans)). Other light ink runs into \(one ? "it" : "them") there (print, a note or a stain), and to erase the mark would cut that ink."
             }, erase: nil),
+            text(lines.filter { $0.reason == .standsElsewhere }, { scans, one in
+                "the light mark\(one ? "" : "s") at the foot of \(on(scans)). \(one ? "It was" : "They were") left out of other scans, but \(scans.count == 1 ? "here" : "on these") "
+                    + "\(one ? "it stands" : "they stand") at another place or in another grey."
+            }, erase: "To leave \(lines.filter { $0.reason == .standsElsewhere }.count == 1 ? "it" : "them") out here too,"),
+            text(lines.filter { $0.reason == .tooDark }, { scans, one in
+                "\(one ? "a grey mark recurs" : "\(lines.filter { $0.reason == .tooDark }.count) grey marks recur") at one place of \(scans.count) scans, at the foot, while the pages lie elsewhere from scan to scan. "
+                    + "\(one ? "It is" : "They are") probably a watermark, but too dark to be left out unasked."
+            }, erase: "If so,"),
         ].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
