@@ -825,7 +825,7 @@ extension ScanTailorCLI {
         if !strokes.isEmpty {
             loss.kinds.append("stroke")
             let one = strokes.count == 1
-            loss.reasons.append("\(count(strokes.count, "pen stroke")) (\(one ? "" : "largest ")\(size(largest(strokes)))) at the place of the light mark left out: "
+            loss.reasons.append("\(count(strokes.count, "dark mark")) (\(one ? "" : "largest ")\(size(largest(strokes)))) at the place of the light mark left out: "
                 + "\(one ? "it does" : "they do") not count for the layout"
                 + (strokes.contains(where: fallsOff) ? ", and what lies past the page's edge is cut off" : "")
                 + "; if \(one ? "it is" : "they are") print, set contentBox")

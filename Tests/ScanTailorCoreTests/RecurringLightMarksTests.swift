@@ -211,7 +211,7 @@ struct RecurringLightMarksTests {
         #expect(plain.manifest.pages.allSatisfy { $0.strokesAtMarkBoxes == nil })
         let findings = ScanTailorCLI.reviewFindings(run.manifest)
         let reasons: String = findings.first { $0.page == 7 }?.reasons.joined(separator: "; ") ?? ""
-        #expect(reasons.contains("1 pen stroke (0.1"), "\(reasons)")
+        #expect(reasons.contains("1 dark mark (0.1"), "\(reasons)")
         #expect(reasons.contains("at the place of the light mark left out: it does not count for the layout"), "\(reasons)")
         #expect(!reasons.contains("at a line end"), "\(reasons)")
 
