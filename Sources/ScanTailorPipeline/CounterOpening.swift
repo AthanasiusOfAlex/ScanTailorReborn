@@ -1,0 +1,152 @@
+import Foundation
+import ScanTailorContracts
+import ScanTailorCore
+
+/// Whether the small shapes that fill in on a soft scan are opened again (`--open-counters`).
+public enum CounterOpeningMode: String, Sendable, Equatable, Codable, CaseIterable {
+    /// Decided once per book, from how many of them are filled in on its pages.
+    case auto
+    case on
+    case off
+}
+
+/// The decision of a run about opening filled-in shapes, and the measure behind it (``CounterOpener``).
+public struct CounterOpeningReport: Sendable, Equatable, Codable {
+    /// Where ``CounterOpeningMode/auto`` starts to open: filled openings per 1000 pieces of type on the median page. The
+    /// soft samples have 72 and more, the others 30 and less.
+    public static let threshold = 50.0
+    /// Pages with fewer pieces of type say nothing about the book.
+    static let leastPieces = 50
+
+    public var mode: CounterOpeningMode
+    /// Whether the pages were opened.
+    public var isOpen: Bool
+    /// Filled openings per 1000 pieces of type on the median page (`nil` when no page had enough type to measure).
+    public var medianPerThousand: Double?
+    /// The pages behind the median.
+    public var pagesMeasured: Int
+
+    public init(mode: CounterOpeningMode, isOpen: Bool, medianPerThousand: Double?, pagesMeasured: Int) {
+        self.mode = mode
+        self.isOpen = isOpen
+        self.medianPerThousand = medianPerThousand
+        self.pagesMeasured = pagesMeasured
+    }
+
+    /// The decision for a book with these pages.
+    public static func decide(_ mode: CounterOpeningMode, pages: [CounterOpener.Census?]) -> CounterOpeningReport {
+        let rates = pages.compactMap { $0 }.filter { $0.pieces >= leastPieces }.map(\.perThousand).sorted()
+        let median = rates.isEmpty ? nil : (rates[(rates.count - 1) / 2] + rates[rates.count / 2]) / 2
+        let isOpen = switch mode {
+        case .on: true
+        case .off: false
+        case .auto: (median ?? 0) >= threshold
+        }
+        return CounterOpeningReport(mode: mode, isOpen: isOpen, medianPerThousand: median, pagesMeasured: rates.count)
+    }
+}
+
+/// The filled-in shapes of one page.
+public struct PageOpenings: Sendable, Equatable, Codable {
+    /// How many there were before any was opened.
+    public var census: CounterOpener.Census
+    /// Whether the page was drawn with them opened.
+    public var isOpen: Bool
+
+    public init(census: CounterOpener.Census, isOpen: Bool) {
+        self.census = census
+        self.isOpen = isOpen
+    }
+}
+
+/// The ink of a cleaned page that fills openings, as pass 1 finds it: kept beside the page (compressed, it is mostly
+/// white) until the book's decision is made.
+struct PageFillings: Sendable, Codable {
+    private var width: Int
+    private var height: Int
+    private var compressedWords: Data
+    /// Width of the strokes of the page's type in pixels.
+    var strokeWidth: Double
+
+    init?(_ bitmap: borrowing BinaryBitmap, strokeWidth: Double) {
+        guard let words = PipelineCache.compress(bitmap.words.withUnsafeBytes { Data($0) }) else { return nil }
+        width = bitmap.width
+        height = bitmap.height
+        compressedWords = words
+        self.strokeWidth = strokeWidth
+    }
+
+    var bitmap: BinaryBitmap? {
+        guard let words = PipelineCache.decompress(compressedWords) else { return nil }
+        return CachedBitmap(width: width, height: height, words: words).bitmap
+    }
+
+    /// For the page resampled by `scale` (``TextBlockScaleNormalizer``): `cleaned` is the page as it was, `resampled` as it is.
+    func resampled(by scale: Size2D, cleaned: borrowing BinaryBitmap, resampled: borrowing BinaryBitmap) -> PageFillings? {
+        guard let bitmap, bitmap.width == cleaned.width, bitmap.height == cleaned.height else { return nil }
+        let opened = TextBlockScaleNormalizer.resample(cleaned.subtracting(bitmap), by: scale)
+        guard opened.width == resampled.width, opened.height == resampled.height else { return nil }
+        return PageFillings(resampled.subtracting(opened), strokeWidth: strokeWidth * (scale.width * scale.height).squareRoot())
+    }
+}
+
+/// A page of the book as the opening step sees it.
+struct CounterOpeningPage: Sendable {
+    var bitmap: BinaryBitmap
+    /// `nil` for a cover drawn whole.
+    var fillings: PageFillings?
+    var contentBox: Rect2I?
+    /// Height of a lower-case letter of the body, in pixels.
+    var coreHeight: Double
+
+    /// Counts the filled openings in the content box.
+    func census(dpi: Int) -> CounterOpener.Census? {
+        guard let box = contentBox?.intersection(Rect2I(x: 0, y: 0, width: bitmap.width, height: bitmap.height)),
+              box.width > 0, box.height > 0, let filled = fillings?.bitmap,
+              filled.width == bitmap.width, filled.height == bitmap.height else { return nil }
+        return CounterOpener.census(of: bitmap, fillings: filled, in: box, coreHeight: coreHeight, dpi: dpi)
+    }
+
+    /// The page with its openings open; `nil` when it stays as it is.
+    func opened() -> BinaryBitmap? {
+        guard let fillings, let filled = fillings.bitmap,
+              filled.width == bitmap.width, filled.height == bitmap.height else { return nil }
+        return CounterOpener.open(bitmap, removing: filled, coreHeight: coreHeight, strokeWidth: fillings.strokeWidth)
+    }
+}
+
+extension BookPipelineCoordinator {
+    /// Measures the filled openings of every page, decides for the book, and hands the opened pages to `replace`.
+    ///
+    /// It runs when the layout is settled, so that a book is laid out the same with and without it. Pages are taken a
+    /// few at a time: the book is never held twice.
+    func openCounters(
+        count: Int, page: (Int) -> CounterOpeningPage, replace: (Int, BinaryBitmap) -> Void
+    ) async -> (report: CounterOpeningReport, pages: [PageOpenings?]) {
+        let dpi = configuration.processingDPI
+        let batch = 4 * configuration.jobs
+        var census: [CounterOpener.Census?] = []
+        for start in stride(from: 0, to: count, by: batch) {
+            let pages = (start..<min(count, start + batch)).map(page)
+            census += await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> CounterOpener.Census? in
+                pages[i].census(dpi: dpi)
+            }
+        }
+        let report = CounterOpeningReport.decide(configuration.openCounters, pages: census)
+        var isOpen = [Bool](repeating: false, count: count)
+        if report.isOpen {
+            for start in stride(from: 0, to: count, by: batch) {
+                let pages = (start..<min(count, start + batch)).map(page)
+                let opened = await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> BinaryBitmap? in
+                    pages[i].opened()
+                }
+                for (i, bitmap) in opened.enumerated() {
+                    guard let bitmap else { continue }
+                    isOpen[start + i] = true
+                    replace(start + i, bitmap)
+                }
+            }
+        }
+        return (report, census.enumerated().map { i, c in c.map { PageOpenings(census: $0, isOpen: isOpen[i]) } })
+    }
+}

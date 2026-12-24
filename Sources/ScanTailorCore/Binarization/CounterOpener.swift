@@ -1,0 +1,318 @@
+import Foundation
+import ScanTailorContracts
+
+/// What ``AdaptiveBinarizer`` looked at when it thresholded a page, for a step that goes back to the gray levels.
+public final class ThresholdTrace {
+    /// The page the threshold was taken on: its paper evened out, at the page's own resolution.
+    private(set) var gray: GrayscaleBuffer?
+    /// Its threshold margin (``AdaptiveBinarizer/marginValue(threshold:pixel:)``; `nil` where none was computed).
+    var margin: GrayscaleBuffer?
+    private(set) var smoothing = EdgeSmoothing.both
+    private var measuredStrokeWidth: Double?
+
+    public init() {}
+
+    func record(_ gray: borrowing GrayscaleBuffer, strokeWidth: Double?, smoothing: EdgeSmoothing) {
+        self.gray = copy gray
+        margin = nil
+        measuredStrokeWidth = strokeWidth
+        self.smoothing = smoothing
+    }
+
+    /// Width of the strokes of the page's type in pixels: as measured, else that of ordinary body type (10 px at 600 DPI).
+    public var strokeWidth: Double {
+        let usual = 10 * Double(gray?.dpi ?? 600) / 600
+        guard let measured = measuredStrokeWidth, measured.isFinite else { return usual }
+        return min(2.5 * usual, max(0.4 * usual, measured))
+    }
+}
+
+/// Opens the small shapes that fill in when a soft gray page is thresholded: the eyes of "e" and "a", the insides of
+/// figures and ornaments, the gaps between the letters of a word.
+///
+/// On a soft source (a blurred scan, or one of low resolution) these openings are darker than the paper and lighter than
+/// the letters. The threshold stands close to the paper's tone, so as to keep faint strokes, and counts them as ink. The
+/// opener looks at the sharpened page and asks of every pixel whether it is nearer to the paper than to the ink around it.
+/// **It only takes ink away**, and it leaves alone:
+/// - strokes thinner than the type's own (hairlines, the bar of an "e"), where taking the ink would break or shorten them;
+/// - pieces of ink that are not of the size of text (large letters, rules, pictures);
+/// - pieces that would lose more than ``leastInkKept`` allows, so that no piece of the first result vanishes.
+///
+/// It thins every stroke a little, and breaks weak ones on a crisp page, so it is meant for books that need it: see
+/// ``Census``.
+public enum CounterOpener {
+    /// The height of a piece of type in units of the body's core height, up to which it is opened (2.6 x-heights).
+    public static let textHeight = 2.8
+    /// Lines of text run together are opened up to twice that height when their strokes are at most this many times as wide
+    /// as those of the page's type (joined lines: 0.9 to 1.3; running heads, drop capitals: 1.4 to 3).
+    static let textStroke = 1.3
+    /// A piece keeps its first form when less than this share of its ink would be left (on the soft samples a piece
+    /// keeps 0.8 of its ink, and one in some thousands less than 0.6).
+    static let leastInkKept = 0.6
+
+    // MARK: - The gray page
+
+    /// The ink of `page` that fills openings: what a second look at the gray page takes away.
+    /// - Parameters:
+    ///   - page: The page as thresholded with `trace` and cleaned.
+    ///   - trace: What the binarizer recorded.
+    /// - Returns: A part of the ink of `page`, for ``open(_:removing:coreHeight:strokeWidth:)``; `nil` without a trace of
+    ///   the size of the page.
+    public static func fillings(
+        of page: borrowing BinaryBitmap, trace: ThresholdTrace, accelerator: any ComputeAccelerator
+    ) -> BinaryBitmap? {
+        guard let gray = trace.gray, gray.width == page.width, gray.height == page.height else { return nil }
+        let strokeWidth = trace.strokeWidth
+        var margin = trace.margin ?? ContourSmoother.margin(of: page, dpi: gray.dpi)
+        raise(&margin, gray: gray, strokeWidth: strokeWidth, accelerator: accelerator)
+        var opened = ContourSmoother.smoothed(margin: margin, filtering: trace.smoothing.smoothsGray, halving: false)
+        if trace.smoothing.smoothsBinary { opened = BinaryMorphology.smoothEdges(opened) }
+        opened.formBitwiseAnd(page)
+        return page.subtracting(keepingThinStrokes(of: page, in: opened, strokeWidth: strokeWidth))
+    }
+
+    /// Raises the margin of every pixel that is nearer to the paper than to the ink around it on the sharpened page.
+    private static func raise(
+        _ margin: inout GrayscaleBuffer, gray: borrowing GrayscaleBuffer, strokeWidth: Double, accelerator: any ComputeAccelerator
+    ) {
+        /// How far the sharpening goes, how far from the ink's level to white the border lies, the level of paper.
+        let sharpening = 2.0, share = 0.6, white = 250.0
+        /// A pixel this much darker than its surroundings is the middle of a stroke and keeps its margin.
+        let ridge = 12.0
+        let blurred = accelerator.gaussianBlur(gray, sigma: max(0.8, 0.45 * strokeWidth))
+        // The level of the ink around a pixel: the darkest tone within a stroke and a half, evened out.
+        var ink = accelerator.gaussianBlur(gray, sigma: 1)
+        ink.pixels.withUnsafeMutableBufferPointer { p in for i in p.indices { p[i] = 255 - p[i] } }
+        let radius = max(2, Int((1.5 * strokeWidth).rounded()))
+        ink = accelerator.gaussianBlur(BackgroundNormalizer.grayscaleDilateSeparable(ink, radius: radius), sigma: Double(radius) / 2)
+
+        let count = gray.width * gray.height
+        gray.pixels.withUnsafeBufferPointer { g in
+            blurred.pixels.withUnsafeBufferPointer { b in
+                ink.pixels.withUnsafeBufferPointer { d in
+                    margin.pixels.withUnsafeMutableBufferPointer { m in
+                        for i in 0..<count where m[i] < 255 {
+                            let pixel = Double(g[i]), around = Double(b[i]), dark = 255 - Double(d[i])
+                            let sharp = min(255, max(0, pixel + sharpening * (pixel - around)))
+                            let second = Double(AdaptiveBinarizer.marginValue(threshold: dark + share * (white - dark), pixel: sharp))
+                            let first = Double(m[i])
+                            let onRidge = min(1, max(0, (around - pixel) / ridge))
+                            m[i] = UInt8(max(first, second + onRidge * (first - second)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Thin strokes
+
+    /// `opened` with the thin strokes of `page` that it broke or cut short: the parts thinner than 0.9 of the type's
+    /// strokes whose loss parts the ink on two sides of them, or that reach out from the ink that is left.
+    static func keepingThinStrokes(
+        of page: borrowing BinaryBitmap, in opened: consuming BinaryBitmap, strokeWidth: Double
+    ) -> BinaryBitmap {
+        var opened = opened
+        let radius = max(1, Int(0.45 * strokeWidth))
+        let thick = dilated(eroded(page, radius: radius), radius: radius)
+        let lost = page.subtracting(thick).subtracting(opened)
+        guard !lost.isEmpty else { return opened }
+        let far = lost.subtracting(dilated(opened, radius: max(1, Int((0.5 * strokeWidth).rounded()))))
+        let ends = SeedFill.reconstruct(seed: far, mask: lost)
+        let bridges = parting(lost.subtracting(ends), ink: opened)
+        opened.formBitwiseOr(ends)
+        opened.formBitwiseOr(bridges)
+        return opened
+    }
+
+    /// The pieces of `lost` that touch `ink` at two places or more.
+    private static func parting(_ lost: borrowing BinaryBitmap, ink: borrowing BinaryBitmap) -> BinaryBitmap {
+        var result = BinaryBitmap(width: lost.width, height: lost.height)
+        let pieces = InkRuns(lost)
+        var runs = [[Int32]](repeating: [], count: pieces.pieces.count)
+        for (i, run) in pieces.runs.enumerated() { runs[Int(run.piece)].append(Int32(i)) }
+        var cells: [UInt8] = []
+        var stack: [Int] = []
+        for (k, piece) in pieces.pieces.enumerated() {
+            // The piece and a rim around it: 1 = the piece, 2 = ink beside it.
+            let x0 = piece.minX - 2, y0 = piece.minY - 2, w = piece.width + 4, h = piece.height + 4
+            cells.removeAll(keepingCapacity: true)
+            cells.append(contentsOf: repeatElement(0, count: w * h))
+            for i in runs[k] {
+                let run = pieces.runs[Int(i)]
+                for x in Int(run.start)..<Int(run.end) { cells[(Int(run.y) - y0) * w + x - x0] = 1 }
+            }
+            for i in runs[k] {
+                let run = pieces.runs[Int(i)]
+                for y in max(0, Int(run.y) - 1)...min(ink.height - 1, Int(run.y) + 1) {
+                    for x in max(0, Int(run.start) - 1)..<min(ink.width, Int(run.end) + 1) where ink[x, y] {
+                        cells[(y - y0) * w + x - x0] = 2
+                    }
+                }
+            }
+            var places = 0
+            for start in cells.indices where cells[start] == 2 {
+                places += 1
+                if places == 2 { break }
+                cells[start] = 0
+                stack.append(start)
+                while let c = stack.popLast() {
+                    for dy in -1...1 {
+                        for dx in -1...1 where cells[c + dy * w + dx] == 2 {
+                            cells[c + dy * w + dx] = 0
+                            stack.append(c + dy * w + dx)
+                        }
+                    }
+                }
+            }
+            guard places == 2 else { continue }
+            for i in runs[k] {
+                BinaryBitmap.forEachWord(of: pieces.runs[Int(i)], wordsPerRow: result.wordsPerRow) { result.words[$0] |= $1 }
+            }
+        }
+        return result
+    }
+
+    /// Erosion by an octagon of the given radius; what lies beyond the page counts as ink.
+    private static func eroded(_ bitmap: borrowing BinaryBitmap, radius: Int) -> BinaryBitmap {
+        var paper = dilated(bitmap.inverted(), radius: radius)
+        paper.invert()
+        return paper
+    }
+
+    /// Dilation by an octagon of the given radius.
+    private static func dilated(_ bitmap: borrowing BinaryBitmap, radius: Int) -> BinaryBitmap {
+        let square = Int((0.414 * Double(radius)).rounded())
+        var result = BinaryMorphology.dilateBrick(bitmap, width: 2 * square + 1, height: 2 * square + 1)
+        for _ in 0..<(radius - square) {
+            var cross = BinaryMorphology.dilateBrick(result, width: 3, height: 1)
+            cross.formBitwiseOr(BinaryMorphology.dilateBrick(result, width: 1, height: 3))
+            result = cross
+        }
+        return result
+    }
+
+    // MARK: - The page as drawn
+
+    /// `page` without `fillings`, in the pieces of ink that are of the size of text.
+    /// - Parameters:
+    ///   - page: The cleaned page.
+    ///   - fillings: From ``fillings(of:trace:accelerator:)``, on the raster of `page`.
+    ///   - coreHeight: Height of a lower-case letter of the body, in pixels.
+    ///   - strokeWidth: Width of the strokes of the page's type, in pixels.
+    public static func open(
+        _ page: borrowing BinaryBitmap, removing fillings: borrowing BinaryBitmap, coreHeight: Double, strokeWidth: Double
+    ) -> BinaryBitmap {
+        precondition(page.width == fillings.width && page.height == fillings.height, "The fillings are those of another page")
+        var result = copy page
+        let ink = InkRuns(page)
+        let wordsPerRow = page.wordsPerRow
+        var filled = [Int](repeating: 0, count: ink.pieces.count)
+        fillings.withUnsafeWords { words in
+            for run in ink.runs {
+                BinaryBitmap.forEachWord(of: run, wordsPerRow: wordsPerRow) { filled[Int(run.piece)] += (words[$0] & $1).nonzeroBitCount }
+            }
+        }
+        let opens = ink.pieces.indices.map { i in
+            let piece = ink.pieces[i]
+            return filled[i] > 0 && Double(piece.ink - filled[i]) >= leastInkKept * Double(piece.ink)
+                && isText(piece, coreHeight: coreHeight, strokeWidth: strokeWidth)
+        }
+        fillings.withUnsafeWords { words in
+            result.withUnsafeMutableWords { target in
+                for run in ink.runs where opens[Int(run.piece)] {
+                    BinaryBitmap.forEachWord(of: run, wordsPerRow: wordsPerRow) { target[$0] &= ~(words[$0] & $1) }
+                }
+            }
+        }
+        return result
+    }
+
+    /// Whether a piece of ink is of the size of text: a letter, letters run together, or two lines of them; no large
+    /// letter, no rule, no picture.
+    static func isText(_ piece: InkRuns.Piece, coreHeight: Double, strokeWidth: Double) -> Bool {
+        let width = Double(piece.width) / coreHeight, height = Double(piece.height) / coreHeight
+        if height <= textHeight { return !(height < 0.5 && width > 4) }
+        return height <= 2 * textHeight && width >= 0.5 && piece.strokeWidth <= textStroke * strokeWidth
+    }
+
+    // MARK: - Measures
+
+    /// How many openings of a page are filled in: what ``open(_:removing:coreHeight:strokeWidth:)`` would open, against the
+    /// number of pieces of type.
+    public struct Census: Sendable, Equatable, Codable {
+        /// Openings inside the ink of pieces of the height of text.
+        public var filledOpenings: Int
+        /// Pieces of ink of the height of text.
+        public var pieces: Int
+
+        public init(filledOpenings: Int, pieces: Int) {
+            self.filledOpenings = filledOpenings
+            self.pieces = pieces
+        }
+
+        /// Filled openings per 1000 pieces.
+        public var perThousand: Double { 1000 * Double(filledOpenings) / Double(max(1, pieces)) }
+    }
+
+    /// Counts the filled openings of the part of `page` in `box`, at the resolution of the output (300 DPI for a page at 600).
+    public static func census(
+        of page: borrowing BinaryBitmap, fillings: borrowing BinaryBitmap, in box: Rect2I, coreHeight: Double, dpi: Int
+    ) -> Census {
+        let before = page.cropped(to: box)
+        let after = before.subtracting(fillings.cropped(to: box))
+        let halves = dpi >= 450 && before.width >= 2 && before.height >= 2
+        let first = halves ? BinaryDownsampler.downsample2xPreservingWeight(before) : before
+        let second = halves ? BinaryDownsampler.downsample2xPreservingWeight(after) : after
+        let core = halves ? coreHeight / 2 : coreHeight
+        // The least size of a piece (12 px) and of an opening (2 px) at 300 DPI.
+        let scale = Double(halves ? dpi / 2 : dpi) / 300
+        let leastPiece = Int((12 * scale * scale).rounded()), leastOpening = Int((2 * scale * scale).rounded(.up))
+
+        let ink = InkRuns(first)
+        let isType = ink.pieces.map { Double($0.height) <= textHeight * core }
+        let count = ink.pieces.indices.filter { isType[$0] && ink.pieces[$0].ink >= leastPiece }.count
+        // Within the ink, not along its edge: the opening of a letter, not the thinning of its strokes.
+        let openings = InkRuns(BinaryMorphology.erodeBrick(first, width: 3, height: 3, borderFillBlack: false).subtracting(second))
+        var isCounted = [Bool](repeating: false, count: openings.pieces.count)
+        for run in openings.runs where !isCounted[Int(run.piece)] && openings.pieces[Int(run.piece)].ink >= leastOpening {
+            if let piece = ink.piece(atX: Int(run.start), y: Int(run.y)), isType[piece] { isCounted[Int(run.piece)] = true }
+        }
+        return Census(filledOpenings: isCounted.filter { $0 }.count, pieces: count)
+    }
+
+    /// The words of the part of `page` in `box` that are solid bars of ink: pieces of the height of a line of text, longer
+    /// than high, that are at least 86 % ink over a band of 0.6 of the core height.
+    public static func solidWords(in page: borrowing BinaryBitmap, box: Rect2I, coreHeight: Double, dpi: Int) -> [Rect2I] {
+        let part = page.cropped(to: box)
+        let halves = dpi >= 450 && part.width >= 2 && part.height >= 2
+        let ink = InkRuns(halves ? BinaryDownsampler.downsample2xPreservingWeight(part) : part)
+        let core = halves ? coreHeight / 2 : coreHeight
+        let band = max(3, Int((0.6 * core).rounded()))
+        var rows = [Int: [Int]]()   // by piece, the ink of its rows
+        for (i, piece) in ink.pieces.enumerated() {
+            let width = Double(piece.width), height = Double(piece.height)
+            guard height >= 0.65 * core, height <= 1.9 * core, piece.height >= band,
+                  width >= 1.6 * core, width >= 1.3 * height, width <= 16 * core else { continue }
+            rows[i] = [Int](repeating: 0, count: piece.height)
+        }
+        guard !rows.isEmpty else { return [] }
+        for run in ink.runs {
+            rows[Int(run.piece)]?[Int(run.y) - ink.pieces[Int(run.piece)].minY] += Int(run.end - run.start)
+        }
+        let factor = halves ? 2 : 1
+        return rows.keys.sorted().compactMap { i in
+            guard let counts = rows[i] else { return nil }
+            let piece = ink.pieces[i]
+            var sum = counts[..<band].reduce(0, +), most = sum
+            for y in band..<max(band, counts.count) {
+                sum += counts[y] - counts[y - band]
+                most = max(most, sum)
+            }
+            guard Double(most) >= 0.86 * Double(band * piece.width) else { return nil }
+            return Rect2I(
+                minX: box.minX + factor * piece.minX, minY: box.minY + factor * piece.minY,
+                maxX: box.minX + factor * piece.maxX, maxY: box.minY + factor * piece.maxY)
+        }
+    }
+}

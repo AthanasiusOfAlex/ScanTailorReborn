@@ -142,12 +142,14 @@ public struct AdaptiveBinarizer: Sendable {
     ///   - accelerator: Compute accelerator used for integral buffer construction and optional background smoothing.
     ///   - glyphScale: Optional pre-measured glyph scale in `source` pixel coordinates.
     ///   - supersampling: Overrides the configuration's ``Configuration/supersampling`` for this page.
+    ///   - trace: Filled with the gray page the threshold was taken on, for ``CounterOpener``; it changes nothing here.
     /// - Returns: A `BinaryBitmap` of the same width and height as `source`.
     public func binarize(
         _ source: borrowing GrayscaleBuffer,
         accelerator: any ComputeAccelerator,
         glyphScale: BackgroundNormalizer.GlyphScale? = nil,
-        supersampling: Int? = nil
+        supersampling: Int? = nil,
+        trace: ThresholdTrace? = nil
     ) -> BinaryBitmap {
         let factor = min(2, max(1, supersampling ?? configuration.supersampling))
         if let bgConfig = configuration.backgroundNormalization {
@@ -161,10 +163,11 @@ public struct AdaptiveBinarizer: Sendable {
                 normResult.buffer,
                 accelerator: accelerator,
                 glyphScale: normResult.parameters.resolvedGlyphScale ?? glyphScale,
-                supersampling: factor
+                supersampling: factor,
+                trace: trace
             )
         } else {
-            return smoothAndThreshold(source, accelerator: accelerator, glyphScale: glyphScale, supersampling: factor)
+            return smoothAndThreshold(source, accelerator: accelerator, glyphScale: glyphScale, supersampling: factor, trace: trace)
         }
     }
 
@@ -178,15 +181,18 @@ public struct AdaptiveBinarizer: Sendable {
         _ gray: borrowing GrayscaleBuffer,
         accelerator: any ComputeAccelerator,
         glyphScale: BackgroundNormalizer.GlyphScale?,
-        supersampling: Int
+        supersampling: Int,
+        trace: ThresholdTrace?
     ) -> BinaryBitmap {
         let smoothing = configuration.smoothing
+        trace?.record(gray, strokeWidth: glyphScale?.strokeWidthPixels, smoothing: smoothing)
         guard smoothing.smoothsGray || supersampling > 1 else {
             let binary = binarize(gray, integralBuffer: accelerator.integralImage(of: gray), glyphScale: glyphScale)
             return smoothing.smoothsBinary ? BinaryMorphology.smoothEdges(binary) : binary
         }
 
         let margin = thresholdMargin(gray, integralBuffer: accelerator.integralImage(of: gray), glyphScale: glyphScale)
+        trace?.margin = margin
         let binary: BinaryBitmap
         if supersampling > 1 {
             // The threshold surface is smooth, so the margin interpolated to the finer raster is the margin of

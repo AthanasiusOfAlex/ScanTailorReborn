@@ -123,7 +123,7 @@ struct PipelineCache: Sendable {
         }
     }
 
-    private static func compress(_ data: Data) -> Data? {
+    static func compress(_ data: Data) -> Data? {
         #if canImport(Darwin)
         return try? (data as NSData).compressed(using: .lzfse) as Data
         #else
@@ -131,7 +131,7 @@ struct PipelineCache: Sendable {
         #endif
     }
 
-    private static func decompress(_ data: Data) -> Data? {
+    static func decompress(_ data: Data) -> Data? {
         #if canImport(Darwin)
         return try? (data as NSData).decompressed(using: .lzfse) as Data
         #else
@@ -191,6 +191,12 @@ struct CachedBitmap: Codable {
         width = bitmap.width
         height = bitmap.height
         words = bitmap.words.withUnsafeBytes { Data($0) }
+    }
+
+    init(width: Int, height: Int, words: Data) {
+        self.width = width
+        self.height = height
+        self.words = words
     }
 
     /// The bitmap, or `nil` when the stored words do not match the size.

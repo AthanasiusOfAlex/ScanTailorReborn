@@ -156,6 +156,17 @@ Ink on a 300 DPI 1-bit test page (6.89 sq in in the source):
 | 1.0.1, 300 DPI | 8.24 | combs kept |
 | Now, 300 or 600 DPI, any smoothing mode | 7.08–7.18 | smooth unless `off` |
 
+### Openings that fill in
+
+On a soft scan (blurred, or of low resolution) the eyes of "e" and "a", the insides of figures and small ornaments and the gaps between letters are darker than the paper. The threshold stands close to the paper's tone, so as to keep faint strokes, and counts them as ink. `CounterOpener` ([`CounterOpener.swift`](../Sources/ScanTailorCore/Binarization/CounterOpener.swift)) opens them again, in the books that need it (`--open-counters auto|on|off`, default `auto`).
+
+- **What is taken away** (`fillings`, pass 1, on every page but a cover drawn whole; cached with the page). The gray page is sharpened, and a pixel nearer to the paper than to the ink around it (above 0.6 of the way from the darkest tone within a stroke and a half to white) is not ink, unless it is the middle of a stroke. The result goes through the same contour smoothing as the page. Only ink of the page can go; none is added.
+- **Thin strokes.** A part thinner than 0.9 of the type's stroke keeps its ink when its loss would part the ink on two sides of it, or when it reaches farther than half a stroke out of the ink that is left. Without this rule about twice as many letters came apart on vasquez.1614 (hairlines, the joins of a, p and b).
+- **Which pieces are opened** (`open`, end of pass 2). Connected pieces up to 2.8 core heights tall (2.6 x-heights), and pieces up to twice that whose strokes are at most 1.3 times as wide as the type's (two lines run together). Large letters, running heads in larger type, rules and pictures keep every pixel. So does a piece that would keep less than 0.6 of its ink: no piece of ink vanishes.
+- **The book's decision** (`CounterOpeningReport.decide`). On each page the filled openings inside pieces of text height are counted in the content box, per 1000 such pieces, at 300 DPI. `auto` opens the book when the median page has 50 or more. Pages with fewer than 50 pieces have no say. The soft samples have 72 to 1458, the others 30 or less.
+- **The layout does not change with it.** Content boxes, running headers and registration are measured on the page before the opening; only the drawn page, the text layer and the type telemetry see it.
+- **Records.** `counterOpening { mode, isOpen, medianPerThousand, pagesMeasured }` in the manifest and `openings { census, isOpen }` in each page record; one line at the end of a run and in `inspect`. With `--page-range`, `auto` measures the pages of the range only.
+
 ### 1-bit scans
 
 A page that is one upright 1-bit image covering the page is not drawn by the PDF renderer. `PDFSourceReader.nativeRaster` reads it on the image's own pixel grid, and `BilevelPageRenderer` ([`BilevelDescreener.swift`](../Sources/ScanTailorCore/Binarization/BilevelDescreener.swift)) draws it at the working size. This happens when the scan is loaded, before rectification.

@@ -236,6 +236,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// Pen strokes left at the place of such a mark, in the same frame: they do not count for the layout, and are drawn
     /// where they stand as far as the page reaches (`nil` on a page without one and in older manifests).
     public var strokesAtMarkBoxes: [Rect2I]?
+    /// The small shapes filled in on this page (`nil` on a cover drawn whole, on a page without content and in older
+    /// manifests).
+    public var openings: PageOpenings?
 
     public init(
         outputPageIndex: Int,
@@ -264,8 +267,10 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
         handMadeBoxInk: HandMadeBoxInk? = nil,
         eraseEdgeInk: EraseEdgeInk? = nil,
         leftOutMarkBoxes: [Rect2I]? = nil,
-        strokesAtMarkBoxes: [Rect2I]? = nil
+        strokesAtMarkBoxes: [Rect2I]? = nil,
+        openings: PageOpenings? = nil
     ) {
+        self.openings = openings
         self.strokesAtMarkBoxes = strokesAtMarkBoxes
         self.leftOutMarkBoxes = leftOutMarkBoxes
         self.blankEvidence = blankEvidence
@@ -442,6 +447,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// Whether the run was told to keep such marks (`--keep-light-marks`; `nil` for manifests written before the option
     /// existed). `--apply-manifest` takes it from the manifest.
     public var keepsLightMarks: Bool?
+    /// Whether the small shapes that filled in on a soft scan were opened, and the measure behind the decision (`nil` for
+    /// manifests written before it was recorded).
+    public var counterOpening: CounterOpeningReport?
 
     /// Scan number of the scan a page came from.
     public func scanNumber(of record: PageProcessingRecord) -> Int {
@@ -544,6 +552,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case autoPruneBlankPages
         case leftOutMarks
         case keepsLightMarks
+        case counterOpening
     }
 
     public init(from decoder: Decoder) throws {
@@ -584,6 +593,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.autoPruneBlankPages = try container.decodeIfPresent(Bool.self, forKey: .autoPruneBlankPages)
         self.leftOutMarks = try container.decodeIfPresent([LeftOutMark].self, forKey: .leftOutMarks)
         self.keepsLightMarks = try container.decodeIfPresent(Bool.self, forKey: .keepsLightMarks)
+        self.counterOpening = try container.decodeIfPresent(CounterOpeningReport.self, forKey: .counterOpening)
     }
 }
 
@@ -632,6 +642,8 @@ public struct BookPipelineCoordinator: Sendable {
         public var coverHandling: CoverHandling
         /// The scope the options above came from (`--scope`), recorded in the manifest (`nil`: not recorded).
         public var scope: BookScope? = nil
+        /// Whether the small shapes that fill in on a soft scan are opened again (`--open-counters`).
+        public var openCounters: CounterOpeningMode = .auto
         /// Whether light marks that recur at the head or the foot of the scans stay in the book (`--keep-light-marks`).
         public var keepsLightMarks = false
         /// Maximum foreground ink density threshold (fraction in `[0, 1]`) to qualify as a blank page candidate (default: `0.020`, i.e. 2.0%).
@@ -1285,7 +1297,7 @@ public struct BookPipelineCoordinator: Sendable {
         let dewarpCoveredSagPixels: Double
         let dewarpResidualRMSPixels: Double
         let tracedLines: [PolyLine2D]
-        let cleanedBitmap: BinaryBitmap
+        var cleanedBitmap: BinaryBitmap
         var detection: ContentBoxDetector.DetectionResult
         var manualOverride: PageManualOverride?
         let borderFallback: MacroBorderResult?
@@ -1294,6 +1306,8 @@ public struct BookPipelineCoordinator: Sendable {
         var drawnWhole = false
         /// The blank check's evidence on a page laid out blank or drawn as found with glyphs in a row.
         var blankEvidence: BlankEvidence? = nil
+        /// The ink that fills small openings of the type, on the raster of ``cleanedBitmap``.
+        var fillings: PageFillings? = nil
     }
 
     /// Runs the complete 3-pass pipeline directly on an array of source `GrayscaleBuffer` scans
@@ -2056,6 +2070,7 @@ public struct BookPipelineCoordinator: Sendable {
 
         let scaledPages = textBlockScales.indices.filter { textBlockScales[$0] != nil }
         var resampledBitmaps = [BinaryBitmap?](repeating: nil, count: numbered.count)
+        var resampledFillings = [PageFillings?](repeating: nil, count: numbered.count)
         var scaleClock = StageClock()
         if !scaledPages.isEmpty {
             let start = ContinuousClock.now
@@ -2069,6 +2084,11 @@ public struct BookPipelineCoordinator: Sendable {
                 for rect in numbered[k].manualOverride?.eraseRects ?? [] { bitmap.clear(rect) }
                 resampledBitmaps[k] = bitmap
             }
+            let fillings = scaledPages.map { scanResults[numbered[$0].sourceIndex].slices[numbered[$0].sliceIndex].fillings }
+            let scaledFillings = await BoundedParallel.map(count: scaledPages.count, jobs: jobCount) { (i: Int) async -> PageFillings? in
+                fillings[i]?.resampled(by: factors[i], cleaned: sources[i], resampled: resampled[i])
+            }
+            for (i, k) in scaledPages.enumerated() { resampledFillings[k] = scaledFillings[i] }
             scaleClock.add("pass1.textBlockScale", ContinuousClock.now - start)
         }
 
@@ -2148,7 +2168,8 @@ public struct BookPipelineCoordinator: Sendable {
                     borderFallback: slice.borderFallback,
                     textBlockScale: textBlockScale,
                     drawnWhole: slice.drawnWhole,
-                    blankEvidence: slice.isBlank == true ? slice.blankEvidence : nil
+                    blankEvidence: slice.isBlank == true ? slice.blankEvidence : nil,
+                    fillings: textBlockScale == nil ? slice.fillings : resampledFillings[k]
                 )
             )
         }
@@ -2481,6 +2502,18 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
         let handMadeBoxInk = Dictionary(uniqueKeysWithValues: zip(boxedPages, boxInk))
+
+        // The small openings of the type that filled in on a soft scan. The layout above was measured with them filled.
+        let openingStart = ContinuousClock.now
+        let openings = await openCounters(count: pass1Pages.count) { k in
+            let p = pass1Pages[k]
+            return CounterOpeningPage(
+                bitmap: p.cleanedBitmap, fillings: p.fillings, contentBox: finalPlans[k].sourceContentBox,
+                coreHeight: PrintSize.coreHeight(of: runningHeaderModel, side: p.bookSide, dpi: configuration.processingDPI))
+        } replace: { k, bitmap in
+            pass1Pages[k].cleanedBitmap = bitmap
+        }
+        workClock.add("pass2.openCounters", ContinuousClock.now - openingStart)
         let pass2Elapsed = ContinuousClock.now - pass2Start
 
         // Render, downsample and recognize the pages in parallel (a run that stops after the layout renders nothing).
@@ -2672,7 +2705,8 @@ public struct BookPipelineCoordinator: Sendable {
                     },
                     leftOutMarkBoxes: inPlanFrame(lightMarks.places[.init(scan: p1.sourcePageIndex, side: p1.splitSide)], of: p1),
                     strokesAtMarkBoxes: p1.manualOverride?.overrideContentBox != nil
-                        ? nil : inPlanFrame(lightMarks.strokes[.init(scan: p1.sourcePageIndex, side: p1.splitSide)], of: p1)
+                        ? nil : inPlanFrame(lightMarks.strokes[.init(scan: p1.sourcePageIndex, side: p1.splitSide)], of: p1),
+                    openings: openings.pages[idx]
                 )
             )
             if let renderedBitmap { outputBitmaps.append(renderedBitmap) }
@@ -2786,6 +2820,7 @@ public struct BookPipelineCoordinator: Sendable {
             (configuration.harmonizerConfiguration.marginalFitClearanceInches * Double(configuration.processingDPI)).rounded())
 
         manifest.smoothing = configuration.binarizerConfiguration.smoothing.rawValue
+        manifest.counterOpening = openings.report
         manifest.binarizeDPI = configuration.processingDPI * configuration.binarizerConfiguration.supersampling
 
         func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) * 1e-18 }

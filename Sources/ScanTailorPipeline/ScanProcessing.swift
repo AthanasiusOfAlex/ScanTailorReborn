@@ -147,11 +147,13 @@ struct SliceOutcome: Sendable, Codable {
     /// How dark the ink near the head and the foot is in the scan (`nil` for a 1-bit scan, a cover drawn whole, and in
     /// results cached before it was measured). Dropped once the book's light marks are known.
     var edgeGrey: EdgeInkGrey? = nil
+    /// The ink that fills small openings of the type (`nil` on a cover drawn whole).
+    var fillings: PageFillings? = nil
 
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
-        case drawnWhole, blankEvidence, ocrFailed, edgeGrey
+        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, fillings
     }
 
     init(
@@ -200,6 +202,7 @@ struct SliceOutcome: Sendable, Codable {
         blankEvidence = try c.decodeIfPresent(BlankEvidence.self, forKey: .blankEvidence)
         ocrFailed = try c.decodeIfPresent(Bool.self, forKey: .ocrFailed) ?? false
         edgeGrey = try c.decodeIfPresent(EdgeInkGrey.self, forKey: .edgeGrey)
+        fillings = try c.decodeIfPresent(PageFillings.self, forKey: .fillings)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -222,6 +225,7 @@ struct SliceOutcome: Sendable, Codable {
         try c.encodeIfPresent(blankEvidence, forKey: .blankEvidence)
         if ocrFailed { try c.encode(ocrFailed, forKey: .ocrFailed) }
         try c.encodeIfPresent(edgeGrey, forKey: .edgeGrey)
+        try c.encodeIfPresent(fillings, forKey: .fillings)
     }
 }
 
@@ -288,7 +292,7 @@ extension BookPipelineCoordinator {
             String(reflecting: c.binarizerConfiguration),
             String(reflecting: c.cleanerConfiguration),
             String(reflecting: c.contentDetectorConfiguration),
-            "detection=columnProfile",
+            "detection=columnProfile;fillings=1",
             String(reflecting: c.fontScaleConfiguration),
             "rectify=\(c.enablePerspectiveRectification);flatCopy=1",
             String(reflecting: c.quadDetectorConfiguration),
@@ -505,8 +509,9 @@ extension BookPipelineCoordinator {
 
         // 1b. Binarize for text-line tracing and possible 3D cubic-sheet dewarping.
         let supersampling = edits.supersampling(processingDPI: configuration.processingDPI)
+        let trace = ThresholdTrace()
         let initialBinary = clock.measure("pass1.binarize") {
-            context.binarizer.binarize(deskewedGray, accelerator: accelerator, supersampling: supersampling)
+            context.binarizer.binarize(deskewedGray, accelerator: accelerator, supersampling: supersampling, trace: trace)
         }
         let fallbackContext = configuration.enableBorderFallback
             ? geometry.borderFallbackContext(
@@ -554,7 +559,7 @@ extension BookPipelineCoordinator {
                         ocrObservations: []
                     ).map { BackgroundNormalizer.GlyphScale(metrics: $0) }
                     let dewarpedBinary = clock.measure("pass1.binarize") {
-                        context.binarizer.binarize(dewarpedGray, accelerator: accelerator, glyphScale: glyphScale, supersampling: supersampling)
+                        context.binarizer.binarize(dewarpedGray, accelerator: accelerator, glyphScale: glyphScale, supersampling: supersampling, trace: trace)
                     }
                     let (dewarpedCleaned, dewarpedFallback) = clock.measure("pass1.clean") {
                         context.cleaner.clean(dewarpedBinary, fallback: fallbackContext)
@@ -568,6 +573,11 @@ extension BookPipelineCoordinator {
         }
 
         let measured = await measureCleanedPage(finalCleaned, side: side, geometry: geometry, context: context, clock: &clock)
+        // 1e. The ink that fills the small openings of the type. Whether it is taken away is decided for the whole book.
+        let fillings = clock.measure("pass1.fillings") {
+            CounterOpener.fillings(of: finalCleaned, trace: trace, accelerator: accelerator)
+                .flatMap { PageFillings($0, strokeWidth: trace.strokeWidth) }
+        }
 
         var outcome = SliceOutcome(
             side: side,
@@ -592,6 +602,7 @@ extension BookPipelineCoordinator {
                 EdgeInkGrey.measure(finalCleaned, gray: finalGray, dpi: configuration.processingDPI)
             }
         }
+        outcome.fillings = fillings
         return outcome
     }
 

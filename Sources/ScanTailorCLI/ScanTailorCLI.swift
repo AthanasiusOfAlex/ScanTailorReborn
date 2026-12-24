@@ -117,6 +117,8 @@ public struct ScanTailorCLI {
         public var binarizationMethod: AdaptiveBinarizer.Method = .wolfJolion
         /// Contour smoothing around thresholding (`--smoothing`).
         public var smoothing: EdgeSmoothing = .both
+        /// Whether small shapes that filled in on a soft scan are opened (`--open-counters`).
+        public var openCounters: CounterOpeningMode = .auto
         /// Resolution at which pages are smoothed and thresholded (`--binarize-dpi`): 600 or 1200.
         public var binarizeDPI: Int = 600
         /// Resolution of the bitmap given to the OCR engine (`--ocr-dpi`): 600 or 300.
@@ -219,6 +221,7 @@ public struct ScanTailorCLI {
         var tessdataDir: String? = nil
         var binarizeMethod: AdaptiveBinarizer.Method = .wolfJolion
         var smoothing: EdgeSmoothing = .both
+        var openCounters: CounterOpeningMode = .auto
         var binarizeDPI = 600
         var ocrDPI = 600
         var outputDPI = 300
@@ -396,6 +399,13 @@ public struct ScanTailorCLI {
                 case "off", "none": smoothing = .off
                 default: throw .invalidOptionValue(flag: arg, value: args[i + 1])
                 }
+                i += 2
+            case "--open-counters":
+                guard i + 1 < args.count else { throw .missingValue(flag: arg) }
+                guard let mode = CounterOpeningMode(rawValue: args[i + 1].lowercased()) else {
+                    throw .invalidOptionValue(flag: arg, value: args[i + 1])
+                }
+                openCounters = mode
                 i += 2
             case "--binarize-dpi":
                 guard i + 1 < args.count else { throw .missingValue(flag: arg) }
@@ -607,6 +617,7 @@ public struct ScanTailorCLI {
         opts.tessdataDir = tessdataDir
         opts.binarizationMethod = binarizeMethod
         opts.smoothing = smoothing
+        opts.openCounters = openCounters
         opts.binarizeDPI = binarizeDPI
         opts.ocrDPI = ocrDPI
         opts.outputDPI = outputDPI
@@ -818,6 +829,7 @@ public struct ScanTailorCLI {
         )
         pipeConfig.scope = options.scope
         pipeConfig.keepsLightMarks = options.keepsLightMarks
+        pipeConfig.openCounters = options.openCounters
 
         let coordinator = BookPipelineCoordinator(configuration: pipeConfig)
         print("Processing '\(inputURL.lastPathComponent)' (\(reader.pageCount) source page(s))...")
@@ -876,6 +888,7 @@ public struct ScanTailorCLI {
         }
 
         print(Self.formatScaleSummary(result.manifest))
+        if let line = Self.formatOpeningLine(result.manifest) { print(line) }
 
         if let target = Self.manifestTarget(options: options, outputURL: outputURL) {
             do {
@@ -1286,6 +1299,7 @@ public struct ScanTailorCLI {
             lines.append(formatAdjustmentReport(report))
         }
         lines.append(formatScaleLine(manifest))
+        if let line = formatOpeningLine(manifest) { lines.append(line) }
         if manifest.physicalScaleAmbiguous {
             lines.append("Physical Scale Status: AMBIGUOUS (physicalScaleAmbiguous=true) — escalate to user for --page-size (octavo, trade-paperback, a5, a4, letter) or --input-dpi")
         }
@@ -1422,6 +1436,10 @@ public struct ScanTailorCLI {
       --binarize-dpi <dpi>         Resolution at which pages are smoothed and thresholded: 600 (default) or 1200.
                                    1200 places contours more finely on difficult pages, for 1 to 2 s and 0.4 GB
                                    more per page. A single page: "binarizeDPI" in the adjustments file's "pages"
+      --open-counters <mode>       Open the small shapes that fill in on a soft scan (the eyes of e and a, the insides
+                                   of figures and ornaments): auto (default: in a book with 50 or more of them filled
+                                   in per 1000 letters on the median page), on, off. With --page-range, auto measures
+                                   only those pages: give on or off to match the rest of the book
       --ocr-dpi <dpi>              Resolution of the page given to OCR: 600 (default) or 300 (faster)
       --output-dpi <dpi>           Resolution of the images in the PDF: 300 (default) or 600 (keeps the full detail
                                    of the smoothed page; larger files)
