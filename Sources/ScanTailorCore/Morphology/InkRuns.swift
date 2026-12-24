@@ -1,6 +1,6 @@
 import ScanTailorContracts
 
-/// The connected pieces of ink of a bitmap (8-connected), kept as runs of black pixels that know their piece.
+/// The connected pieces of ink of a bitmap, kept as runs of black pixels that know their piece.
 struct InkRuns {
     /// Black pixels `start..<end` of row `y`.
     struct Run {
@@ -41,7 +41,10 @@ struct InkRuns {
     /// Index of the first run of every row, and the number of runs at the end.
     private var firstRun: [Int] = []
 
-    init(_ bitmap: borrowing BinaryBitmap) {
+    /// - Parameter diagonal: Whether pixels that touch at a corner belong together. That is so for ink; the paper around it,
+    ///   the ink of the inverted page, holds together over the sides of its pixels only.
+    init(_ bitmap: borrowing BinaryBitmap, diagonal: Bool = true) {
+        let reach = diagonal ? 0 : 1
         let width = bitmap.width, height = bitmap.height, wordsPerRow = bitmap.wordsPerRow
         var parent: [Int32] = []
         func root(_ i: Int32) -> Int32 {
@@ -76,9 +79,9 @@ struct InkRuns {
                     let end = next(black: false, from: x)
                     var piece = Piece(minX: x, minY: y, maxX: end, maxY: y + 1, ink: end - x)
                     var id: Int32 = -1
-                    while first < above.upperBound, Int(runs[first].end) < x { first += 1 }
+                    while first < above.upperBound, Int(runs[first].end) < x + reach { first += 1 }
                     var k = first
-                    while k < above.upperBound, Int(runs[k].start) <= end {
+                    while k < above.upperBound, Int(runs[k].start) <= end - reach {
                         piece.covered += max(0, min(end, Int(runs[k].end)) - max(x, Int(runs[k].start)))
                         let other = root(runs[k].piece)
                         if id < 0 {

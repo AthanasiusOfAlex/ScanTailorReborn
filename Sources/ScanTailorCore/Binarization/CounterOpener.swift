@@ -35,11 +35,12 @@ public final class ThresholdTrace {
 /// opener looks at the sharpened page and asks of every pixel whether it is nearer to the paper than to the ink around it.
 /// **It only takes ink away**, and it leaves alone:
 /// - strokes thinner than the type's own (hairlines, the bar of an "e"), where taking the ink would break or shorten them;
+/// - the wall between two openings and the ink that holds a piece together (``walls(in:of:tone:)``): no letter comes apart,
+///   and an eye that is open on the page stays closed off from the paper beside it;
 /// - pieces of ink that are not of the size of text (large letters, rules, pictures);
 /// - pieces that would lose more than ``leastInkKept`` allows, so that no piece of the first result vanishes.
 ///
-/// It thins every stroke a little, and breaks weak ones on a crisp page, so it is meant for books that need it: see
-/// ``Census``.
+/// It thins every stroke a little, so it is meant for books that need it: see ``Census``.
 public enum CounterOpener {
     /// The height of a piece of type in units of the body's core height, up to which it is opened (2.6 x-heights).
     public static let textHeight = 2.8
@@ -64,17 +65,23 @@ public enum CounterOpener {
         guard let gray = trace.gray, gray.width == page.width, gray.height == page.height else { return nil }
         let strokeWidth = trace.strokeWidth
         var margin = trace.margin ?? ContourSmoother.margin(of: page, dpi: gray.dpi)
-        raise(&margin, gray: gray, strokeWidth: strokeWidth, accelerator: accelerator)
+        let tone = raise(&margin, gray: gray, strokeWidth: strokeWidth, accelerator: accelerator)
         var opened = ContourSmoother.smoothed(margin: margin, filtering: trace.smoothing.smoothsGray, halving: false)
         if trace.smoothing.smoothsBinary { opened = BinaryMorphology.smoothEdges(opened) }
         opened.formBitwiseAnd(page)
-        return page.subtracting(keepingThinStrokes(of: page, in: opened, strokeWidth: strokeWidth))
+        let lost = page.subtracting(keepingThinStrokes(of: page, in: opened, strokeWidth: strokeWidth))
+        var taken = lost.subtracting(walls(in: lost, of: page, tone: tone))
+        // No stroke is left thinner than the output can hold: one that would be gets a pixel back on either side.
+        let left = page.subtracting(taken)
+        let thin = left.subtracting(BinaryMorphology.openBrick(left, width: 3, height: 3))
+        taken = taken.subtracting(BinaryMorphology.dilateBrick(thin, width: 3, height: 3))
+        return taken
     }
 
     /// Raises the margin of every pixel that is nearer to the paper than to the ink around it on the sharpened page.
     private static func raise(
         _ margin: inout GrayscaleBuffer, gray: borrowing GrayscaleBuffer, strokeWidth: Double, accelerator: any ComputeAccelerator
-    ) {
+    ) -> [UInt8] {
         /// How far the sharpening goes, how far from the ink's level to white the border lies, the level of paper.
         let sharpening = 2.0, share = 0.6, white = 250.0
         /// A pixel this much darker than its surroundings is the middle of a stroke and keeps its margin.
@@ -87,12 +94,14 @@ public enum CounterOpener {
         ink = accelerator.gaussianBlur(BackgroundNormalizer.grayscaleDilateSeparable(ink, radius: radius), sigma: Double(radius) / 2)
 
         let count = gray.width * gray.height
+        var tone = [UInt8](repeating: 0, count: count)
         gray.pixels.withUnsafeBufferPointer { g in
             blurred.pixels.withUnsafeBufferPointer { b in
                 ink.pixels.withUnsafeBufferPointer { d in
                     margin.pixels.withUnsafeMutableBufferPointer { m in
                         for i in 0..<count where m[i] < 255 {
                             let pixel = Double(g[i]), around = Double(b[i]), dark = 255 - Double(d[i])
+                            tone[i] = UInt8(min(255, max(0, 255 * (pixel - dark) / max(1, white - dark))))
                             let sharp = min(255, max(0, pixel + sharpening * (pixel - around)))
                             let second = Double(AdaptiveBinarizer.marginValue(threshold: dark + share * (white - dark), pixel: sharp))
                             let first = Double(m[i])
@@ -103,6 +112,7 @@ public enum CounterOpener {
                 }
             }
         }
+        return tone
     }
 
     // MARK: - Thin strokes
