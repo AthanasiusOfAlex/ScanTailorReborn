@@ -154,6 +154,8 @@ struct SliceOutcome: Sendable, Codable {
     /// The flat printed tints of the page (`nil` when it has none, or they are not looked for). Their pixels are black
     /// in ``cleaned``, so that everything that measures the page takes them for print; the screen is drawn last.
     var tint: TintLayer? = nil
+    /// Tints found on the page and left as the threshold leaves them (`nil` when there are none).
+    var undrawnTints: [Rect2I]? = nil
     /// A cover drawn as a picture in dots (`--tint halftone`), the size of ``cleaned``. It is what the output shows;
     /// ``cleaned`` stays the page that is measured and read.
     var picture: BinaryBitmap? = nil
@@ -161,7 +163,7 @@ struct SliceOutcome: Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
-        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, scanFoot, fillings, tintRegions, tintMask, picture
+        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, scanFoot, fillings, tintRegions, tintMask, picture, undrawnTints
     }
 
     init(
@@ -218,6 +220,7 @@ struct SliceOutcome: Sendable, Codable {
             }
             tint = TintLayer(regions: regions, mask: mask)
         }
+        undrawnTints = try c.decodeIfPresent([Rect2I].self, forKey: .undrawnTints)
         if let stored = try c.decodeIfPresent(CachedBitmap.self, forKey: .picture) {
             guard let bitmap = stored.bitmap else {
                 throw DecodingError.dataCorruptedError(forKey: .picture, in: c, debugDescription: "bitmap size mismatch")
@@ -252,6 +255,7 @@ struct SliceOutcome: Sendable, Codable {
             try c.encode(tint.regions, forKey: .tintRegions)
             try c.encode(CachedBitmap(tint.mask), forKey: .tintMask)
         }
+        try c.encodeIfPresent(undrawnTints, forKey: .undrawnTints)
         if let picture { try c.encode(CachedBitmap(picture), forKey: .picture) }
     }
 }
@@ -326,7 +330,7 @@ extension BookPipelineCoordinator {
             String(reflecting: c.rectifierConfiguration),
             "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=marksOfType;edgeGrey=foot;scanFoot=1",
             String(reflecting: c.deskMaskerConfiguration),
-            "tint=\(c.tint.rawValue)",
+            "tint=\(c.tint.rawValue);undrawnTints=1",
             "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence);depth=sustained",
             "pageSize=\(String(reflecting: effectivePageSize))",
             "accelerator=\(String(reflecting: type(of: accelerator)))",
@@ -481,7 +485,7 @@ extension BookPipelineCoordinator {
                 geometry: geometry,
                 drawWhole: job.drawsWhole(slice.side),
                 measuresGrey: !loaded.isBilevel,
-                findsTints: configuration.tint != .off && !loaded.isBilevel,
+                findsTints: !loaded.isBilevel,
                 context: context,
                 clock: &clock
             )
@@ -603,9 +607,9 @@ extension BookPipelineCoordinator {
         }
 
         // 1b'. Flat printed tints, which the threshold leaves white.
-        let tint = findsTints ? clock.measure("pass1.tint") {
+        let (tint, undrawnTints) = findsTints ? clock.measure("pass1.tint") {
             applyTints(to: &finalCleaned, page: finalGray)
-        } : nil
+        } : (nil, [])
 
         let measured = await measureCleanedPage(finalCleaned, tint: tint, side: side, geometry: geometry, context: context, clock: &clock)
         // 1e. The ink that fills the small openings of the type. Whether it is taken away is decided for the whole book.
@@ -641,17 +645,31 @@ extension BookPipelineCoordinator {
         }
         outcome.fillings = fillings
         outcome.tint = tint
+        outcome.undrawnTints = undrawnTints.isEmpty ? nil : undrawnTints
         return outcome
     }
 
     /// Finds the tints of `page` and draws them black in `cleaned`, its cleaned bitmap; the scribble that the threshold
-    /// made of their grain goes. With ``TintRendering/solid`` a tint that holds print is left as it was.
-    func applyTints(to cleaned: inout BinaryBitmap, page: borrowing GrayscaleBuffer) -> TintLayer? {
-        guard var (layer, print) = TintDetector().detect(in: page, ink: cleaned, keepingTintsWithPrint: configuration.tint == .halftone) else { return nil }
+    /// made of their grain goes. With ``TintRendering/solid`` a tint that holds print is left as it was, and with
+    /// ``TintRendering/off`` every one: `undrawn` holds their bounds.
+    func applyTints(
+        to cleaned: inout BinaryBitmap, page: borrowing GrayscaleBuffer
+    ) -> (drawn: TintLayer?, undrawn: [Rect2I]) {
+        let detector = TintDetector()
+        guard var (layer, print) = detector.detect(in: page, ink: cleaned) else { return (nil, []) }
+        guard configuration.tint != .off else { return (nil, layer.regions.map(\.box)) }
+        var undrawn: [Rect2I] = []
+        if configuration.tint == .solid {
+            undrawn = layer.regions.filter(\.holdsPrint).map(\.box)
+            if !undrawn.isEmpty {
+                guard let others = detector.detect(in: page, ink: cleaned, keepingTintsWithPrint: false) else { return (nil, undrawn) }
+                (layer, print) = others
+            }
+        }
         layer.mask = layer.mask.subtracting(print)
         print.formBitwiseOr(layer.mask)
         cleaned = print
-        return layer
+        return (layer, undrawn)
     }
 
     /// What pass 1 measures on a cleaned page.
@@ -807,7 +825,9 @@ extension BookPipelineCoordinator {
             slice.cleaned.clear(rect)
             slice.tint?.mask.clear(rect)
             slice.picture?.clear(rect)
+            slice.undrawnTints?.removeAll { rect.union($0) == rect }
         }
+        if slice.undrawnTints?.isEmpty == true { slice.undrawnTints = nil }
         // Text lines traced through a stamp go with it.
         slice.tracedLines.removeAll { line in
             rects.contains { r in

@@ -495,6 +495,14 @@ extension ScanTailorCLI {
             + "\"\(name)\": { \"erase\": [[\(edges)]] }"
     }
 
+    /// One line on the printed tints that were found and left white (`nil` when there are none).
+    public static func formatUndrawnTints(_ manifest: BookProcessingManifest) -> String? {
+        let pages = manifest.pages.filter { $0.undrawnTintBoxes?.isEmpty == false }.map { String($0.outputPageIndex + 1) }
+        guard !pages.isEmpty, let tint = manifest.tint else { return nil }
+        return "Printed tints left white (--tint \(tint)\(tint == TintRendering.solid.rawValue ? ", print lies on them" : ""))"
+            + " on \(pages.count) page\(pages.count == 1 ? "" : "s"): [\(pages.joined(separator: ", "))]. To draw them, give --tint halftone."
+    }
+
     /// The loss guard on one page: see ``reviewFindings(_:)``.
     static func pageLoss(
         _ record: PageProcessingRecord, manifest: BookProcessingManifest, stamps: Set<Rect2I>, stampRuns: Set<Rect2I>, maskedFraction: Double

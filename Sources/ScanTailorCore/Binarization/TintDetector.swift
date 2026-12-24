@@ -3,11 +3,12 @@ import ScanTailorContracts
 
 /// How a flat printed tint (a grey square, a shaded box) is drawn on the 1-bit page (`--tint`).
 public enum TintRendering: String, Sendable, Equatable, Codable, CaseIterable {
-    /// Not looked for: a light tint comes out white, as the threshold leaves it.
+    /// Not drawn: a light tint comes out white, as the threshold leaves it. The page is named in the summary.
     case off
-    /// Drawn black. A tint with print on it is left as the threshold leaves it, so that the print stays readable.
+    /// Drawn black. A tint with print on it is left as the threshold leaves it, so that the print stays readable,
+    /// and the page is named in the summary.
     case solid
-    /// Drawn as a regular screen of dots that covers as much of the paper as the tint is dark.
+    /// Drawn as a regular screen of dots that covers as much of the paper as the tint is dark (the default).
     case halftone
 }
 

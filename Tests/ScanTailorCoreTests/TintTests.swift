@@ -4,7 +4,7 @@ import ScanTailorContracts
 @testable import ScanTailorCore
 @testable import ScanTailorPipeline
 import ScanTailorPortableBackend
-import ScanTailorCLI
+@testable import ScanTailorCLI
 
 /// Finding B4: a flat grey tint with sharp edges (the ornament of long.2015: grey 210 on white paper) is print.
 @Suite("Flat printed tints")
@@ -254,7 +254,9 @@ struct TintTests {
     func rendersTheOrnament() async throws {
         let page = Self.ornamentPage()
         let off = try await Self.run(page, tint: .off), solid = try await Self.run(page, tint: .solid), halftone = try await Self.run(page, tint: .halftone)
-        #expect(off.manifest.tint == nil && off.manifest.pages[0].tints == nil)
+        #expect(off.manifest.tint == "off" && off.manifest.pages[0].tints == nil)
+        #expect(off.manifest.pages[0].undrawnTintBoxes?.count == 3)
+        #expect(solid.manifest.pages[0].undrawnTintBoxes == nil && halftone.manifest.pages[0].undrawnTintBoxes == nil)
         #expect(solid.manifest.tint == "solid" && solid.manifest.pages[0].tints?.count == 3)
         for square in Self.ornament {
             let inner = Rect2I(x: square.minX + 4, y: square.minY + 4, width: 52, height: 52)
@@ -277,8 +279,11 @@ struct TintTests {
         let off = try await Self.run(page, tint: .off), halftone = try await Self.run(page, tint: .halftone)
         #expect(off.outputBitmapsAtOutputDPI == halftone.outputBitmapsAtOutputDPI)
         let json = try JSONEncoder().encode(off.manifest)
-        #expect(!String(decoding: json, as: UTF8.self).contains("\"tint"))
-        #expect(try JSONDecoder().decode(BookProcessingManifest.self, from: json).tint == nil)
+        #expect(!String(decoding: json, as: UTF8.self).contains("\"tints\""))
+        var fields = try #require(try JSONSerialization.jsonObject(with: json) as? [String: Any])
+        fields["tint"] = nil
+        let older = try JSONDecoder().decode(BookProcessingManifest.self, from: JSONSerialization.data(withJSONObject: fields))
+        #expect(older.tint == nil && ScanTailorCLI.formatUndrawnTints(older) == nil)
     }
 
     @Test("A large tint changes nothing in what is kept beside it, and the content box holds it")
@@ -379,9 +384,48 @@ struct TintTests {
         #expect(picture.countBlackPixels() > 600 * 600 * 8 / 10)
     }
 
-    @Test("--tint takes solid, halftone and off, and is off unless asked for")
+    @Test("A tint that is found and not drawn is named in the summary: every one with off, one with print on it with solid")
+    func namesTheTintsLeftWhite() async throws {
+        var page = Self.ornamentPage()
+        let box = Rect2I(x: 300, y: 2330, width: 700, height: 200)
+        Self.fill(&page, box, 205)
+        Self.type(&page, in: Rect2I(x: 380, y: 2390, width: 500, height: 90))
+        let off = try await Self.run(page, tint: .off), solid = try await Self.run(page, tint: .solid), halftone = try await Self.run(page, tint: .halftone)
+        #expect(off.manifest.pages[0].undrawnTintBoxes?.count == 4)
+        #expect(solid.manifest.pages[0].undrawnTintBoxes?.count == 1 && solid.manifest.pages[0].tints?.count == 3)
+        #expect(halftone.manifest.pages[0].undrawnTintBoxes == nil && halftone.manifest.pages[0].tints?.count == 4)
+        let line = "Printed tints left white (--tint off) on 1 page: [1]. To draw them, give --tint halftone."
+        #expect(ScanTailorCLI.formatReviewSummary(off.manifest)?.contains(line) == true, "\(ScanTailorCLI.formatReviewSummary(off.manifest) ?? "")")
+        #expect(ScanTailorCLI.formatPageTable(off.manifest).contains(line))
+        #expect(ScanTailorCLI.formatUndrawnTints(solid.manifest) == "Printed tints left white (--tint solid, print lies on them) on 1 page: [1]. To draw them, give --tint halftone.")
+        #expect(ScanTailorCLI.formatUndrawnTints(halftone.manifest) == nil)
+        let stored = try JSONDecoder().decode(BookProcessingManifest.self, from: JSONEncoder().encode(off.manifest))
+        #expect(stored.pages[0].undrawnTintBoxes == off.manifest.pages[0].undrawnTintBoxes)
+    }
+
+    @Test("An earlier manifest brings its setting along; one from before the option means off; the command line wins")
+    func appliesTheManifestsSetting() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tint-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let args = ["in.pdf", "-o", "out.pdf", "--apply-manifest", url.path]
+        func loaded(_ json: String, _ more: [String] = []) throws -> TintRendering {
+            try Data(json.utf8).write(to: url)
+            return try ScanTailorCLI.loadAdjustments(into: ScanTailorCLI.parseProcessOptions(args + more), arguments: args + more).tint
+        }
+        let older = #"{"processingDPI":600,"pages":[]}"#
+        #expect(try loaded(older) == .off)
+        #expect(try loaded(older, ["--tint", "halftone"]) == .halftone)
+        #expect(try loaded(#"{"processingDPI":600,"pages":[],"tint":"solid"}"#) == .solid)
+        #expect(try loaded(#"{"processingDPI":600,"pages":[],"tint":"halftone"}"#, ["--tint", "off"]) == .off)
+        // An adjustments file is no earlier run: the default holds.
+        #expect(try loaded(#"{"version":1,"book":{}}"#) == .halftone)
+        #expect(try loaded(#"{"version":1,"book":{"tint":"solid"}}"#) == .solid)
+    }
+
+    @Test("--tint takes solid, halftone and off, and is halftone unless told otherwise")
     func parsesTheOption() throws {
-        #expect(try ScanTailorCLI.parseProcessOptions(["in.pdf", "-o", "out.pdf"]).tint == .off)
+        #expect(try ScanTailorCLI.parseProcessOptions(["in.pdf", "-o", "out.pdf"]).tint == .halftone)
+        #expect(BookPipelineCoordinator.Configuration().tint == .halftone)
         for mode in TintRendering.allCases {
             let options = try ScanTailorCLI.parseProcessOptions(["in.pdf", "--tint", mode.rawValue, "-o", "out.pdf"])
             #expect(options.tint == mode && options.outputPDFPath == "out.pdf")

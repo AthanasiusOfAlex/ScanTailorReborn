@@ -239,9 +239,12 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// The small shapes filled in on this page (`nil` on a cover drawn whole, on a page without content and in older
     /// manifests).
     public var openings: PageOpenings?
-    /// The flat printed tints found on the page, in the frame of the content box (`nil` on a page without them, with
+    /// The flat printed tints drawn on the page, in the frame of the content box (`nil` on a page without them, with
     /// `--tint off`, and in older manifests).
     public var tints: [TintRegion]?
+    /// Tints found and left white, in the same frame: every one with `--tint off`, one that holds print with
+    /// `--tint solid` (`nil` on a page without them and in older manifests).
+    public var undrawnTintBoxes: [Rect2I]?
 
     public init(
         outputPageIndex: Int,
@@ -433,8 +436,8 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// Resolution at which the run's pages were smoothed and thresholded, before any per-page `binarizeDPI`
     /// (`nil` for manifests written before the setting existed).
     public var binarizeDPI: Int?
-    /// How the run drew flat printed tints (`solid`, `halftone`; `nil` when it did not look for them, and in older
-    /// manifests).
+    /// How the run drew flat printed tints (`halftone`, `solid`, `off`; `nil` in manifests written before they were
+    /// looked for, which `--apply-manifest` takes for `off`).
     public var tint: String?
     /// How the run went: parallel jobs, cache reuse and timings (`nil` for manifests written before Substep 6.3.2).
     /// It changes from run to run, so leave it out when comparing results.
@@ -744,7 +747,8 @@ public struct BookPipelineCoordinator: Sendable {
         /// turns it off).
         public var enableDescreen: Bool
         /// How flat printed tints are drawn (`--tint`); `.off` leaves them to the threshold, which makes them white.
-        public var tint: TintRendering = .off
+        /// Covers kept whole are drawn in dots with `.halftone`.
+        public var tint: TintRendering = .halftone
 
         /// The binarizer of the scale probes. They measure glyphs to infer a scan's true resolution, so they
         /// threshold the page as it is, without contour smoothing or supersampling.
@@ -1325,6 +1329,8 @@ public struct BookPipelineCoordinator: Sendable {
         var fillings: PageFillings? = nil
         /// The page's flat printed tints, in the frame of `cleanedBitmap`.
         var tint: TintLayer? = nil
+        /// Tints found and not drawn, before any resampling of the page.
+        var undrawnTints: [Rect2I]? = nil
         /// A cover drawn in dots, in place of `cleanedBitmap` on the output page.
         var picture: BinaryBitmap? = nil
     }
@@ -2200,6 +2206,7 @@ public struct BookPipelineCoordinator: Sendable {
                     blankEvidence: slice.isBlank == true ? slice.blankEvidence : nil,
                     fillings: textBlockScale == nil ? slice.fillings : resampledFillings[k],
                     tint: resampledTints[k] ?? slice.tint,
+                    undrawnTints: slice.undrawnTints,
                     picture: slice.picture
                 )
             )
@@ -2774,6 +2781,7 @@ public struct BookPipelineCoordinator: Sendable {
                 )
             )
             records[records.count - 1].tints = p1.tint?.regions
+            records[records.count - 1].undrawnTintBoxes = inPlanFrame(p1.undrawnTints, of: p1)
             if let renderedBitmap { outputBitmaps.append(renderedBitmap) }
             cleanedBitmaps.append(p1.cleanedBitmap)
         }
@@ -2893,7 +2901,7 @@ public struct BookPipelineCoordinator: Sendable {
         manifest.smoothing = configuration.binarizerConfiguration.smoothing.rawValue
         manifest.counterOpening = openings.report
         manifest.binarizeDPI = configuration.processingDPI * configuration.binarizerConfiguration.supersampling
-        manifest.tint = configuration.tint == .off ? nil : configuration.tint.rawValue
+        manifest.tint = configuration.tint.rawValue
 
         func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) * 1e-18 }
         var timings: [PipelineRunReport.StageTiming] = [

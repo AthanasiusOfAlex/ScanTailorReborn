@@ -128,7 +128,9 @@ public struct ScanTailorCLI {
         /// Turn dithered shading in bilevel scans back into gray before thresholding (`--no-descreen` turns it off).
         public var enableDescreen: Bool = true
         /// How flat printed tints are drawn (`--tint`).
-        public var tint: TintRendering = .off
+        public var tint: TintRendering = .halftone
+        /// Whether `--tint` was given: it then wins over the setting of an earlier manifest.
+        public var explicitTint = false
         public var usePortableBackend: Bool = false
         public var renderAllDiagnostics: Bool = false
         public var verticalRegistrationMode: VerticalRegistrationMode = .automatic
@@ -228,7 +230,8 @@ public struct ScanTailorCLI {
         var ocrDPI = 600
         var outputDPI = 300
         var enableDescreen = true
-        var tint: TintRendering = .off
+        var tint: TintRendering = .halftone
+        var explicitTint = false
         var usePortable = false
         var allDiagnostics = false
         var verticalMode: VerticalRegistrationMode = .automatic
@@ -429,6 +432,7 @@ public struct ScanTailorCLI {
                 guard i + 1 < args.count else { throw .missingValue(flag: arg) }
                 guard let rendering = TintRendering(rawValue: args[i + 1].lowercased()) else { throw .invalidOptionValue(flag: arg, value: args[i + 1]) }
                 tint = rendering
+                explicitTint = true
                 i += 2
             case "--no-descreen":
                 enableDescreen = false
@@ -631,6 +635,7 @@ public struct ScanTailorCLI {
         opts.outputDPI = outputDPI
         opts.enableDescreen = enableDescreen
         opts.tint = tint
+        opts.explicitTint = explicitTint
         opts.usePortableBackend = usePortable
         opts.renderAllDiagnostics = allDiagnostics
         opts.verticalRegistrationMode = verticalMode
@@ -1015,6 +1020,7 @@ public struct ScanTailorCLI {
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
         if let marks = formatLeftOutMarks(manifest) { lines.append(marks) }
         if let kept = formatKeptLightMarks(manifest) { lines.append(kept) }
+        if let tints = formatUndrawnTints(manifest) { lines.append(tints) }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
@@ -1063,6 +1069,8 @@ public struct ScanTailorCLI {
             var updated = options
             updated.priorManifestPath = path
             if root["keepsLightMarks"] as? Bool == true { updated.keepsLightMarks = true }
+            // A manifest from before tints were drawn has no such setting: its pages are those of `off`.
+            if !options.explicitTint { updated.tint = (root["tint"] as? String).flatMap(TintRendering.init(rawValue:)) ?? .off }
             // The manifest's scope, cover mode and pruning reproduce its pages, unless the command line names them
             // (review B5); a scope on the command line sets both of the others it does not name.
             if !options.explicitScope {
@@ -1240,7 +1248,7 @@ public struct ScanTailorCLI {
             if finer > 0 { line += " | \(finer) page(s) with their own binarizeDPI" }
             lines.append(line)
         }
-        if let tint = manifest.tint {
+        if let tint = manifest.tint, tint != TintRendering.off.rawValue {
             let tinted = manifest.pages.filter { $0.tints?.isEmpty == false }
             lines.append("Printed tints (\(tint)): \(tinted.reduce(0) { $0 + ($1.tints?.count ?? 0) }) on \(tinted.count) page(s)")
         }
@@ -1460,10 +1468,11 @@ public struct ScanTailorCLI {
                                    of the smoothed page; larger files)
       --no-descreen                Keep dithered shading in 1-bit scans as it is (by default it is turned back into
                                    gray, so that gutter shadows disappear instead of becoming a dot pattern)
-      --tint <mode>                Flat printed tints (a grey ornament, a shaded box), which come out white otherwise:
-                                   solid draws them black (not where print lies on them), halftone as a screen of
-                                   dots as dark as the tint, off (default) leaves them white. halftone also draws the
-                                   covers that --scope cover-to-cover keeps as pictures in dots
+      --tint <mode>                Flat printed tints (a grey ornament, a shaded box): halftone (default) draws them as
+                                   a screen of dots as dark as the tint, solid draws them black (not where print lies
+                                   on them), off leaves them white; the summary names the pages where one was left
+                                   white. halftone also draws the covers that --scope cover-to-cover keeps as pictures
+                                   in dots; with solid and off they are thresholded
       --scope <scope>              substantive (default): the book's pages, from the first front-matter page to the
                                    last page with text; blank pages and covers at the ends are left out, blank pages
                                    inside are kept. cover-to-cover: every scan, blank pages and covers included
