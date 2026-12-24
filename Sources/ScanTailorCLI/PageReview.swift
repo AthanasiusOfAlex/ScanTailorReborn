@@ -101,8 +101,9 @@ extension ScanTailorCLI {
     /// - `flush`: the box touches an edge of the canvas, or stands at its head or foot within the fit's clearance
     ///   (0.05 in) plus 2 px, where a box pushed in to fit is left (rule F1);
     /// - `hang`: a mark at a line end is drawn past the canvas;
-    /// - `filled`: at least 100 small openings of the type (the eyes of e and a, the insides of figures) per 1000 pieces
-    ///   are filled in, and at least 8, on a page where they were not opened (``PageOpenings``);
+    /// - `filled`: at least 10 small openings of the type (the eyes of e and a, the insides of figures) per 1000 pieces
+    ///   are filled in, and at least 5, on a page where they were not opened (``PageOpenings``);
+    /// - `apart`: at least 30 pieces of type per 1000 came apart when the filled-in shapes were opened, and at least 8;
     /// - `solid`: words of the page as drawn are solid bars of ink (``CounterOpener/solidWords(in:box:coreHeight:dpi:)``).
     ///
     /// A cluster counts as print-sized by the body's core height; a box that recurs on three other pages (a download

@@ -139,7 +139,7 @@ struct CounterOpeningPage: Sendable {
     /// The pieces of type in the content box that are in two or more parts in `drawn`, this page as it is drawn.
     func piecesApart(in drawn: borrowing BinaryBitmap, dpi: Int) -> Int? {
         guard let fillings, let box = drawnBox else { return nil }
-        return CounterOpener.piecesApart(from: bitmap, to: drawn, in: box, coreHeight: coreHeight, strokeWidth: fillings.strokeWidth, dpi: dpi)
+        return CounterOpener.piecesApart(from: type(of: bitmap), to: type(of: drawn), in: box, coreHeight: coreHeight, strokeWidth: fillings.strokeWidth, dpi: dpi)
     }
 
     /// The page with its openings open; `nil` when it stays as it is.
