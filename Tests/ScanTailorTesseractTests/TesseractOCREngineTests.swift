@@ -175,6 +175,19 @@ struct TesseractOCREngineTests {
         #expect(TesseractOCREngine.normalizeLanguageCode("en-US") == "eng")
         #expect(TesseractOCREngine.normalizeLanguageCode("de-DE") == "deu")
 
+        // The region does not matter, and every language has its three-letter code.
+        for (tag, code) in [
+            ("pt-BR", "por"), ("nl-NL", "nld"), ("pl-PL", "pol"), ("uk-UA", "ukr"), ("sv-SE", "swe"), ("cs-CZ", "ces"),
+            ("ja-JP", "jpn"), ("ko-KR", "kor"), ("tr-TR", "tur"), ("ro-RO", "ron"), ("da-DK", "dan"), ("vi-VT", "vie"),
+            ("th-TH", "tha"), ("id-ID", "ind"), ("ms-MY", "msa"), ("no-NO", "nor"), ("nb-NO", "nor"), ("nn-NO", "nor"),
+            ("zh-Hans", "chi_sim"), ("zh-Hant", "chi_tra"), ("zh-TW", "chi_tra"), ("yue-Hant", "chi_tra"), ("ar-SA", "ara"),
+            ("ars-SA", "ara"), ("en-AU", "eng"), ("it-CH", "ita"), ("es-MX", "spa"), ("fr-BE", "fra"), ("de-LI", "deu"),
+            ("de_AT", "deu"), ("de-Latf-DE", "deu_frak"), ("la-VA", "lat"), ("pt", "por"),
+            ("chi_sim", "chi_sim"), ("aze_cyrl", "aze_cyrl"), ("por", "por"), ("xx-none", "xx-none"), ("script/Latin", "script/Latin"),
+        ] {
+            #expect(TesseractOCREngine.normalizeLanguageCode(tag) == code, "\(tag)")
+        }
+
         let combined = TesseractOCREngine.buildLanguageString(
             from: ["grc", "la", "en-US", "grc", "deu_frak"],
             fallback: ["eng"]
@@ -485,7 +498,7 @@ struct TesseractOCREngineTests {
         }
     }
 
-    @Test("Tesseract reads the lines and the lone figure that the first engine leaves out", .enabled(if: TesseractOCREngine().hasData(for: ["en-US"])))
+    @Test("Tesseract reads the lines and the lone figure that the first engine leaves out", .enabled(if: TesseractOCREngine().usableLanguages(["en-US"]).missing.isEmpty))
     func fillsGaps() async throws {
         let page = try Self.renderSyntheticTextPage(
             lines: ["The first line was read", "but the second was left out", "", "", "7"], width: 2400, height: 1100, dpi: 600, fontSize: 100
@@ -498,5 +511,31 @@ struct TesseractOCREngineTests {
         let result = try await engine.recognizeText(in: page, dpi: 600, languages: ["en-US"])
         #expect(result.map(\.text) == ["The first line was read", "but the second was left out", "7"])
         #expect(engine.cacheIdentity.contains("TesseractOCREngine"))
+    }
+
+    /// A folder of language data whose English file is `content`, or the installed one.
+    private static func dataFolder(english content: Data?) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tessdata-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("eng.traineddata")
+        if let content {
+            try content.write(to: file)
+        } else {
+            let installed = try #require(TesseractOCREngine.resolveTessdataPath())
+            try FileManager.default.createSymbolicLink(atPath: file.path, withDestinationPath: installed + "/eng.traineddata")
+        }
+        return folder
+    }
+
+    @Test("A language is usable when its file loads, not when it is only there", .enabled(if: TesseractOCREngine().usableLanguages(["en-US"]).missing.isEmpty))
+    func usableLanguages() throws {
+        let good = try Self.dataFolder(english: nil), broken = try Self.dataFolder(english: Data("not a model".utf8))
+        defer { for folder in [good, broken] { try? FileManager.default.removeItem(at: folder) } }
+        let some = TesseractOCREngine(tessdataPath: good.path).usableLanguages(["pt-BR", "en-US", "en-GB"])
+        #expect(some.usable == ["eng"])
+        #expect(some.missing == ["por"])
+        let none = TesseractOCREngine(tessdataPath: broken.path).usableLanguages(["en-US"])
+        #expect(none.usable == [])
+        #expect(none.missing == ["eng"])
     }
 }

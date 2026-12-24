@@ -213,14 +213,16 @@ struct CachedOCR: Sendable {
     let cache: PipelineCache?
 
     /// Recognizes `bitmap`, reusing a stored result when possible.
-    /// - Returns: The observations, and whether they came from the cache.
+    /// - Returns: The observations, whether they came from the cache, and whether the engine did all of its work; a
+    ///   result that lacks a part is not stored, so that the next run reads the page again.
     func recognize(
         _ bitmap: borrowing BinaryBitmap,
         dpi: Int,
         languages: [String]
-    ) async throws(OCRError) -> (observations: [RecognizedTextObservation], reused: Bool) {
+    ) async throws(OCRError) -> (observations: [RecognizedTextObservation], reused: Bool, isComplete: Bool) {
         guard let cache else {
-            return (try await engine.recognizeText(in: bitmap, dpi: dpi, languages: languages), false)
+            let read = try await engine.recognizePage(in: bitmap, dpi: dpi, languages: languages)
+            return (read.observations, false, read.isComplete)
         }
         var hasher = KeyHasher()
         hasher.add(engine.cacheIdentity)
@@ -229,10 +231,10 @@ struct CachedOCR: Sendable {
         hasher.add(bitmap)
         let key = cache.key("ocr", [hasher.hex])
         if let stored = cache.load([RecognizedTextObservation].self, kind: "ocr", key: key) {
-            return (stored, true)
+            return (stored, true, true)
         }
-        let observations = try await engine.recognizeText(in: bitmap, dpi: dpi, languages: languages)
-        cache.store(observations, kind: "ocr", key: key)
-        return (observations, false)
+        let read = try await engine.recognizePage(in: bitmap, dpi: dpi, languages: languages)
+        if read.isComplete { cache.store(read.observations, kind: "ocr", key: key) }
+        return (read.observations, false, read.isComplete)
     }
 }

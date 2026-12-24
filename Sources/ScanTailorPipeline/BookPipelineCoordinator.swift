@@ -817,15 +817,19 @@ public struct BookPipelineCoordinator: Sendable {
         public let lineProfiles: [RunningHeaderDetector.PageLineProfile]
         /// The stage the run stopped after (`nil` for a complete run). A stopped run has no `outputBitmapsAtOutputDPI`.
         public let stoppedAfter: PipelineStop?
+        /// The output pages (from 0) on which a part of the OCR engine failed and the text layer has only what the rest read.
+        public let incompleteOCRPages: [Int]
 
         public init(
             manifest: BookProcessingManifest,
             outputBitmapsAtOutputDPI: [BinaryBitmap],
             cleanedBitmapsAtProcessingDPI: [BinaryBitmap],
             lineProfiles: [RunningHeaderDetector.PageLineProfile] = [],
-            stoppedAfter: PipelineStop? = nil
+            stoppedAfter: PipelineStop? = nil,
+            incompleteOCRPages: [Int] = []
         ) {
             self.stoppedAfter = stoppedAfter
+            self.incompleteOCRPages = incompleteOCRPages
             self.lineProfiles = lineProfiles
             self.manifest = manifest
             self.outputBitmapsAtOutputDPI = outputBitmapsAtOutputDPI
@@ -2440,12 +2444,12 @@ public struct BookPipelineCoordinator: Sendable {
                     // The text is read from the page at the processing resolution unless the run asks for the
                     // half-resolution bitmap; the boxes are relative to the page, so either fits the PDF.
                     if !recognizesAtHalfResolution {
-                        (page.observations, page.ocrReused) = try await cachedOCR.recognize(framed, dpi: processingDPIValue, languages: ocrLanguages)
+                        (page.observations, page.ocrReused, page.ocrComplete) = try await cachedOCR.recognize(framed, dpi: processingDPIValue, languages: ocrLanguages)
                     } else if shouldDownsample2x {
-                        (page.observations, page.ocrReused) = try await cachedOCR.recognize(output, dpi: processingDPIValue / 2, languages: ocrLanguages)
+                        (page.observations, page.ocrReused, page.ocrComplete) = try await cachedOCR.recognize(output, dpi: processingDPIValue / 2, languages: ocrLanguages)
                     } else {
                         let half = BinaryDownsampler.downsample2xPreservingWeight(framed)
-                        (page.observations, page.ocrReused) = try await cachedOCR.recognize(half, dpi: processingDPIValue / 2, languages: ocrLanguages)
+                        (page.observations, page.ocrReused, page.ocrComplete) = try await cachedOCR.recognize(half, dpi: processingDPIValue / 2, languages: ocrLanguages)
                     }
                 } catch {
                     throw .ocrFailed(error)
@@ -2731,7 +2735,8 @@ public struct BookPipelineCoordinator: Sendable {
             outputBitmapsAtOutputDPI: outputBitmaps,
             cleanedBitmapsAtProcessingDPI: cleanedBitmaps,
             lineProfiles: lineProfiles,
-            stoppedAfter: configuration.stopAfter
+            stoppedAfter: configuration.stopAfter,
+            incompleteOCRPages: renderedPages.indices.filter { !renderedPages[$0].ocrComplete }
         )
     }
 

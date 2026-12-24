@@ -13,7 +13,8 @@ import ScanTailorCore
 /// The first engine's observations are always kept as they are, in their order. The filled ones are marked
 /// (``RecognizedTextObservation/isFilled``) and are for the hidden text of the PDF alone: the measure of the type size, the
 /// blank check and the test for library sheets go by the first engine's lines, so that neither the pages nor the manifest
-/// depend on the second read. When the fillers fail, the first engine's lines are the result.
+/// depend on the second read. When a filler fails, the page keeps what was read, and the result counts as incomplete
+/// (``recognizePage(in:dpi:languages:)``).
 public struct GapFillingOCREngine: OCREngine, Sendable {
     /// Goes into the cache key: raise it when the choice of regions or of lines changes.
     public static let ruleVersion = 1
@@ -27,24 +28,38 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
     /// Reads a lone figure or letter.
     public let figureFiller: any OCREngine
 
-    public init(primary: any OCREngine, blockFiller: any OCREngine, lineFiller: any OCREngine, figureFiller: any OCREngine) {
+    /// The languages the fillers read with, when they are not those of the page: those whose data is installed.
+    public let fillerLanguages: [String]?
+
+    public init(
+        primary: any OCREngine, blockFiller: any OCREngine, lineFiller: any OCREngine, figureFiller: any OCREngine,
+        fillerLanguages: [String]? = nil
+    ) {
         self.primary = primary
         self.blockFiller = blockFiller
         self.lineFiller = lineFiller
         self.figureFiller = figureFiller
+        self.fillerLanguages = fillerLanguages
     }
 
     /// The identities of the engines and the version of the rule.
     public var cacheIdentity: String {
-        "GapFillingOCREngine(rule \(Self.ruleVersion); \(primary.cacheIdentity); block: \(blockFiller.cacheIdentity); line: \(lineFiller.cacheIdentity); figure: \(figureFiller.cacheIdentity))"
+        "GapFillingOCREngine(rule \(Self.ruleVersion); languages: \(fillerLanguages?.joined(separator: "+") ?? "-"); \(primary.cacheIdentity); block: \(blockFiller.cacheIdentity); line: \(lineFiller.cacheIdentity); figure: \(figureFiller.cacheIdentity))"
     }
 
     public func recognizeText(
         in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]
     ) async throws(OCRError) -> [RecognizedTextObservation] {
+        try await recognizePage(in: bitmap, dpi: dpi, languages: languages).observations
+    }
+
+    public func recognizePage(
+        in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]
+    ) async throws(OCRError) -> (observations: [RecognizedTextObservation], isComplete: Bool) {
         let read = try await primary.recognizeText(in: bitmap, dpi: dpi, languages: languages)
         let print = UncoveredPrint(in: bitmap, dpi: dpi, observations: read)
         var filled: [RecognizedTextObservation] = []
+        var isComplete = true
         for region in print.regions {
             let (image, frame) = print.crop(region, from: bitmap)
             let filler = switch region.kind {
@@ -54,10 +69,11 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
             }
             let lines: [RecognizedTextObservation]
             do {
-                lines = try await filler.recognizeText(in: image, dpi: dpi, languages: languages)
+                lines = try await filler.recognizeText(in: image, dpi: dpi, languages: fillerLanguages ?? languages)
             } catch .cancelled {
                 throw .cancelled
             } catch {
+                isComplete = false
                 continue
             }
             for line in lines where Self.isText(line, in: region.kind) {
@@ -74,7 +90,7 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
                 filled.append(RecognizedTextObservation(text: line.text, confidence: line.confidence, boundingBox: onPage, isFilled: true))
             }
         }
-        return Self.merging(filled, into: read)
+        return (Self.merging(filled, into: read), isComplete)
     }
 
     /// The least confidence of a filled line. Tesseract's lines of old Latin print under 0.3 have hardly a word right.

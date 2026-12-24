@@ -15,12 +15,26 @@ public protocol OCREngine: Sendable {
         languages: [String]
     ) async throws(OCRError) -> [RecognizedTextObservation]
 
+    /// ``recognizeText(in:dpi:languages:)``, and whether the result is all the engine has to give. An engine that goes on
+    /// without a part that failed says `false`: such a result is used, but not kept in the cache.
+    func recognizePage(
+        in bitmap: borrowing BinaryBitmap,
+        dpi: Int,
+        languages: [String]
+    ) async throws(OCRError) -> (observations: [RecognizedTextObservation], isComplete: Bool)
+
     /// A stable description of everything that changes the recognized text (engine, version, settings), used to
     /// key cached results. Two engines with the same identity must return the same text for the same image.
     var cacheIdentity: String { get }
 }
 
 extension OCREngine {
+    public func recognizePage(
+        in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]
+    ) async throws(OCRError) -> (observations: [RecognizedTextObservation], isComplete: Bool) {
+        (try await recognizeText(in: bitmap, dpi: dpi, languages: languages), true)
+    }
+
     /// The engine's type and stored settings (`String(reflecting:)`). Engines whose settings include unordered
     /// collections, or whose output depends on the system, provide their own.
     public var cacheIdentity: String { String(reflecting: self) }

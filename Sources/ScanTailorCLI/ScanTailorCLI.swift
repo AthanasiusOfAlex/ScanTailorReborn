@@ -643,26 +643,35 @@ public struct ScanTailorCLI {
     }
 
     /// Constructs the appropriate OCR engine based on options.
-    public static func makeOCREngine(options: ProcessOptions) -> (any OCREngine)? {
-        guard options.enableOCR else { return nil }
+    public static func makeOCREngine(options: ProcessOptions) -> (any OCREngine)? { makeOCR(options: options).engine }
+
+    /// The OCR engine, and what to tell the user when Tesseract cannot fill the gaps of Apple Vision in every language.
+    public static func makeOCR(options: ProcessOptions) -> (engine: (any OCREngine)?, note: String?) {
+        guard options.enableOCR else { return (nil, nil) }
         let engineType = resolveOCREngineType(options: options)
         switch engineType {
         case .apple:
             let vision = AppleVisionOCREngine()
-            guard options.fillsOCRGaps else { return vision }
+            guard options.fillsOCRGaps else { return (vision, nil) }
             let filler = TesseractOCREngine(tessdataPath: options.tessdataDir)
-            // Without the data the engine is plain Vision, also in the cache key: once it is installed, pages are read again.
-            guard filler.hasData(for: options.ocrLanguages) else { return vision }
-            return GapFillingOCREngine(
+            let (usable, missing) = filler.usableLanguages(options.ocrLanguages)
+            let files = missing.map { "\($0).traineddata" }.joined(separator: ", ")
+            // Without data the engine is plain Vision, and the languages used are in the cache key: once the data is
+            // installed, pages are read again.
+            guard !usable.isEmpty else {
+                return (vision, "OCR: no Tesseract language data that loads (\(files)), so print that Apple Vision leaves out stays out of the text layer.")
+            }
+            let engine = GapFillingOCREngine(
                 primary: vision, blockFiller: filler.segmenting(.auto), lineFiller: filler.segmenting(.singleLine),
-                figureFiller: filler.segmenting(.singleChar)
+                figureFiller: filler.segmenting(.singleChar), fillerLanguages: usable
             )
+            return (engine, missing.isEmpty ? nil : "OCR: no Tesseract language data that loads for \(files); print that Apple Vision leaves out is read with \(usable.joined(separator: ", ")) alone.")
         case .tesseract:
-            return TesseractOCREngine(tessdataPath: options.tessdataDir)
+            return (TesseractOCREngine(tessdataPath: options.tessdataDir), nil)
         case .dual:
             let primary = AppleVisionOCREngine()
             let secondary = TesseractOCREngine(tessdataPath: options.tessdataDir)
-            return DualOCREngine(primary: primary, secondary: secondary)
+            return (DualOCREngine(primary: primary, secondary: secondary), nil)
         }
     }
 
@@ -718,10 +727,9 @@ public struct ScanTailorCLI {
         let accelerator: any ComputeAccelerator = options.usePortableBackend
             ? PortableComputeAccelerator()
             : MetalComputeAccelerator()
-        let ocrEngine: (any OCREngine)? = makeOCREngine(options: options)
-        if ocrEngine is AppleVisionOCREngine, options.fillsOCRGaps {
-            print("OCR: no Tesseract data for \(options.ocrLanguages.joined(separator: ", ")), so print that Apple Vision leaves out stays out of the text layer.")
-        }
+        let (ocrEngine, ocrNote) = makeOCR(options: options)
+        // A run that stops after the layout writes no text layer.
+        if let ocrNote, options.stopAfter == nil { print(ocrNote) }
 
         // Load existing manifest if `--manifest` was specified and exists on disk
         var existingManifest: BookProcessingManifest? = nil
@@ -837,6 +845,10 @@ public struct ScanTailorCLI {
         }
         if let reason = writeReport?.jbig2FallbackReason {
             fputs("WARNING: the page images were left Flate-compressed, not JBIG2 (the PDF is valid but larger): \(reason)\n", stderr)
+        }
+        if !result.incompleteOCRPages.isEmpty {
+            let pages = result.incompleteOCRPages.map { String($0 + 1) }.joined(separator: ", ")
+            fputs("WARNING: Tesseract failed on page\(result.incompleteOCRPages.count == 1 ? "" : "s") \(pages): print that Apple Vision left out may be missing from the text layer there. The next run reads \(result.incompleteOCRPages.count == 1 ? "it" : "them") again.\n", stderr)
         }
         if let run = result.manifest.run {
             if let line = Self.formatCacheLine(run) { print(line) }

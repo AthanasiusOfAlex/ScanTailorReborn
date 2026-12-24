@@ -153,7 +153,7 @@ scantailor-reborn-cli --help
 | :--- | :--- |
 | `--no-ocr` | No text layer. |
 | `--ocr-engine <engine>` | `apple` (default), `tesseract` or `dual`. |
-| `--no-ocr-fill` | With `apple`: do not have Tesseract read the lines and page numbers that Vision leaves out (done by default when Tesseract's data for the languages is installed). |
+| `--no-ocr-fill` | With `apple`: do not have Tesseract read the lines and page numbers that Vision leaves out (done by default with those of the OCR languages whose Tesseract data is installed; the run names the others). |
 | `--ocr-languages <langs>` | `"grc+lat"`, `"en-US,de-DE"`, `"frk"`. Default `en-US`. Aliases `--languages`, `--ocr-lang`. |
 | `--ocr-dpi <dpi>` | Resolution of the page given to OCR: `600` (default) or `300` (faster). |
 | `--tessdata-dir <path>` | Folder of `.traineddata` files. |

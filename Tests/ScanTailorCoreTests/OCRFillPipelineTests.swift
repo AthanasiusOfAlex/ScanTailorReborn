@@ -80,4 +80,45 @@ struct OCRFillPipelineTests {
         #expect(try JSONDecoder().decode([RecognizedTextObservation].self, from: data) == [read, filled])
         #expect(!String(decoding: try JSONEncoder().encode(read), as: UTF8.self).contains("isFilled"))
     }
+
+    @Test("A page whose second read failed is not kept in the cache, and the run counts it")
+    func failedFillNotCached() async throws {
+        /// Fails as long as `broken` is set.
+        final class Switch: OCREngine, @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = true
+            var broken: Bool { get { lock.withLock { value } } set { lock.withLock { value = newValue } } }
+            var cacheIdentity: String { "Switch" }
+            func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] {
+                if broken { throw .engineUnavailable(reason: "broken") }
+                return try await Capitals().recognizeText(in: bitmap, dpi: dpi, languages: languages)
+            }
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("fill-cache-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let filler = Switch()
+        let engine = GapFillingOCREngine(primary: TopLine(), blockFiller: filler, lineFiller: filler, figureFiller: filler)
+        func run() async throws -> (output: BookPipelineCoordinator.PipelineOutput, layers: [[RecognizedTextObservation]]) {
+            let pages = Pages()
+            let coordinator = BookPipelineCoordinator(configuration: .init(
+                processingDPI: 300, outputDPI: 150, splitMode: .automatic, enableDewarp: false,
+                enablePerspectiveRectification: false, enableDeskMasking: false,
+                cache: PipelineCacheOptions(directory: directory, codeVersion: "test")
+            ))
+            let output = try await coordinator.processGrayscalePages(
+                (0..<3).map { _ in BookScopeTests.paper() }, writer: LayerWriter(pages: pages),
+                accelerator: PortableComputeAccelerator(), ocrEngine: engine
+            )
+            return (output, pages.layers)
+        }
+        let failed = try await run()
+        #expect(failed.output.incompleteOCRPages == [0, 1, 2])
+        #expect(failed.layers.allSatisfy { $0.count == 1 })
+        filler.broken = false
+        let repaired = try await run()
+        #expect(repaired.output.incompleteOCRPages == [])
+        #expect(repaired.layers.allSatisfy { $0.count > 1 })
+        filler.broken = true   // now it is in the cache
+        #expect(try await run().layers.allSatisfy { $0.count > 1 })
+    }
 }

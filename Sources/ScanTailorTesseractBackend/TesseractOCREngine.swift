@@ -242,7 +242,8 @@ public struct TesseractOCREngine: OCREngine, Sendable {
     ///
     /// Supports direct Tesseract codes (`grc`, `deu_frak`, `lat`, `eng`, `deu`, `fra`, `ita`, `spa`)
     /// as well as BCP-47 locale identifiers (`en-US` -> `eng`, `de-DE` -> `deu`, `el-GR` -> `ell`,
-    /// `la` -> `lat`).
+    /// `la` -> `lat`). The region of a tag does not count, but for the script of Chinese; a code that is not a tag
+    /// (`chi_sim`, `script/Latin`) stays as it is.
     public static func normalizeLanguageCode(_ code: String) -> String {
         let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
@@ -283,7 +284,27 @@ public struct TesseractOCREngine: OCREngine, Sendable {
         case "ara", "ar":
             return "ara"
         default:
-            return trimmed
+            break
+        }
+
+        let parts = lower.split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
+        guard let language = parts.first, !lower.contains("/"), language.allSatisfy({ $0.isASCII && $0.isLetter }) else { return trimmed }
+        // `aze_cyrl`, `chi_tra`: Tesseract's own names.
+        if language.count > 2, lower.contains("_") { return trimmed }
+        switch language {
+        case "no", "nb", "nn":
+            return "nor"
+        case "ars":
+            return "ara"
+        case "zh", "zho", "yue":
+            return parts.contains { ["hant", "tw", "hk", "mo"].contains($0) } ? "chi_tra" : "chi_sim"
+        case "de", "deu":
+            return parts.contains("latf") ? "deu_frak" : "deu"
+        default:
+            // The codes listed above, then the three-letter code of any other language.
+            if parts.count > 1, case let known = normalizeLanguageCode(language), known != language { return known }
+            if language.count > 2 { return language }
+            return Locale.LanguageCode(language).identifier(.alpha3) ?? trimmed
         }
     }
 
@@ -442,9 +463,24 @@ public struct TesseractOCREngine: OCREngine, Sendable {
 
     // MARK: - Core Recognition Pipeline
 
-    /// Whether the language data that recognizing `languages` takes is installed.
-    public func hasData(for languages: [String]) -> Bool {
-        (try? resolveData(for: languages)) != nil
+    /// The Tesseract codes of `languages`, told apart by whether their data loads: a file can be there and be damaged, or
+    /// be of a kind this version does not read.
+    public func usableLanguages(_ languages: [String]) -> (usable: [String], missing: [String]) {
+        var usable: [String] = [], missing: [String] = []
+        let codes = Self.buildLanguageString(from: languages, fallback: configuration.defaultLanguages).split(separator: "+").map(String.init)
+        for code in codes {
+            do throws(OCRError) {
+                let data = try resolveData(for: [code])
+                let key = HandleKey(datapath: data.path, language: data.languages, engineMode: configuration.engineMode)
+                let handle = try handlePool.acquire(key: key)
+                // The model of one language among several is not used again: they are loaded together.
+                if codes.count == 1 { handlePool.release(handle, key: key) } else { HandlePool.close(handle) }
+                usable.append(code)
+            } catch {
+                missing.append(code)
+            }
+        }
+        return (usable, missing)
     }
 
     /// The `tessdata` directory and the language string that recognizing `languages` takes; throws when a file is missing.
@@ -652,6 +688,11 @@ private final class HandlePool: @unchecked Sendable {
 
     init() {}
 
+    static func close(_ handle: OpaquePointer) {
+        TessBaseAPIEnd(handle)
+        TessBaseAPIDelete(handle)
+    }
+
     deinit {
         lock.lock()
         let allBuckets = idleHandles.values
@@ -660,8 +701,7 @@ private final class HandlePool: @unchecked Sendable {
 
         for bucket in allBuckets {
             for handle in bucket {
-                TessBaseAPIEnd(handle)
-                TessBaseAPIDelete(handle)
+                Self.close(handle)
             }
         }
     }
@@ -708,8 +748,7 @@ private final class HandlePool: @unchecked Sendable {
             bucket.append(handle)
             idleHandles[key] = bucket
         } else {
-            TessBaseAPIEnd(handle)
-            TessBaseAPIDelete(handle)
+            Self.close(handle)
         }
     }
 }

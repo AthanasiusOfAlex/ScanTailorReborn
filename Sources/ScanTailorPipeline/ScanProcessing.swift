@@ -241,6 +241,8 @@ struct RenderedPage: Sendable {
     var bitmap: BinaryBitmap? = nil
     var observations: [RecognizedTextObservation] = []
     var ocrReused = false
+    /// `false` when a part of the OCR engine failed on the page.
+    var ocrComplete = true
     var glyphMetrics: FontScaleAnalyzer.PageGlyphMetrics? = nil
     var clock = StageClock()
 }
