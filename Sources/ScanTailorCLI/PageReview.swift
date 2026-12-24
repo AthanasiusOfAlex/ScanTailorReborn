@@ -53,6 +53,9 @@ extension ScanTailorCLI {
         /// reports round it (singer.1994 s5's piece of a hairline is 25 px at 600 DPI, 0.042 in). A line of type is
         /// thicker.
         static let streakThickness = 0.045
+        /// Filled openings per 1000 pieces of type, and their number, from which a page is listed.
+        static let filledPerThousand = 100.0
+        static let filledCount = 8
         /// Reasons that never mark a cluster as print. The pieces of a run down the margin have a line of their own
         /// (``formatMarginRuns(_:)``).
         static let neverPrint: Set<ContentBoxDetector.RejectionReason> = [.speck, .marginRun, .blankPage, .creaseSliver, .borderLine, .edgeStack, .unspecified]
@@ -87,7 +90,10 @@ extension ScanTailorCLI {
     /// - `overflow`: the box runs past an edge of the canvas;
     /// - `flush`: the box touches an edge of the canvas, or stands at its head or foot within the fit's clearance
     ///   (0.05 in) plus 2 px, where a box pushed in to fit is left (rule F1);
-    /// - `hang`: a mark at a line end is drawn past the canvas.
+    /// - `hang`: a mark at a line end is drawn past the canvas;
+    /// - `filled`: at least 100 small openings of the type (the eyes of e and a, the insides of figures) per 1000 pieces
+    ///   are filled in, and at least 8, on a page where they were not opened (``PageOpenings``);
+    /// - `solid`: words of the page as drawn are solid bars of ink (``CounterOpener/solidWords(in:box:coreHeight:dpi:)``).
     ///
     /// A cluster counts as print-sized by the body's core height; a box that recurs on three other pages (a download
     /// stamp) does not count, and ``recurringMarks(_:)`` sums those up instead. Manifests without rejection reasons get no cluster kinds. A page with a manual content
@@ -748,6 +754,28 @@ extension ScanTailorCLI {
             loss.kinds.append("hang")
             let n = fallingOff.count
             loss.reasons.append("\(count(n, "mark")) at a line end \(n == 1 ? "falls" : "fall") off the page")
+        }
+
+        // Print that is drawn and cannot be read.
+        if let openings = record.openings {
+            let filled = openings.census.filledOpenings, rate = openings.census.perThousand
+            if !openings.isOpen, filled >= LossGuard.filledCount, rate >= LossGuard.filledPerThousand {
+                loss.kinds.append("filled")
+                loss.reasons.append("small shapes are filled in on this page: about \(filled) openings (the eyes of e and a, the insides "
+                    + "of figures and ornaments), \(Int((rate / 10).rounded())) for every 100 pieces of type; compare them with the scan, "
+                    + "and try --open-counters on")
+            }
+            // Where they stand on the page as drawn.
+            let words = (openings.solidWords ?? []).map {
+                Rect2I(x: $0.minX + o.x - box.minX, y: $0.minY + o.y - box.minY, width: $0.width, height: $0.height)
+            }
+            if !words.isEmpty {
+                loss.kinds.append("solid")
+                let one = words.count == 1, r = largest(words)
+                loss.reasons.append("\(count(words.count, "word")) \(one ? "is a solid bar" : "are solid bars") of ink (\(one ? "" : "largest ")\(size(r)), "
+                    + "\(f(inches(r.minX))) in from the left and \(f(inches(r.minY))) in from the top of the page): "
+                    + "\(one ? "it" : "they") cannot be read here; compare with the scan")
+            }
         }
 
         if !outside.isEmpty || !trimmed.isEmpty || !strokes.isEmpty {

@@ -80,6 +80,42 @@ struct PageReviewLossTests {
     /// A piece of a header above the box: 0.83 x 0.15 in.
     static let above = Rect2I(x: 1500, y: 450, width: 500, height: 90)
 
+    @Test("filled: a page whose small shapes filled in, where they were not opened")
+    func filledShapes() throws {
+        func listed(_ filled: Int, of pieces: Int, isOpen: Bool = false) -> ScanTailorCLI.PageReviewFinding? {
+            Self.third(Self.book {
+                $0[2].openings = PageOpenings(census: .init(filledOpenings: filled, pieces: pieces), isOpen: isOpen)
+            })
+        }
+        let finding = try #require(listed(150, of: 1000))
+        #expect(finding.lossKinds == ["filled"])
+        #expect(Self.text(finding).contains("small shapes are filled in on this page"), "\(Self.text(finding))")
+        #expect(Self.text(finding).contains("about 150") && Self.text(finding).contains("--open-counters on"))
+        #expect(finding.suggestion == nil)
+        #expect(listed(99, of: 1000) == nil)
+        #expect(listed(100, of: 1000) != nil)
+        // Few in number, on a page with next to no type.
+        #expect(listed(7, of: 60) == nil)
+        #expect(listed(400, of: 1000, isOpen: true) == nil)
+    }
+
+    @Test("solid: words that are bars of ink")
+    func solidWords() throws {
+        func listed(_ words: [Rect2I]?) -> ScanTailorCLI.PageReviewFinding? {
+            Self.third(Self.book {
+                $0[2].openings = PageOpenings(census: .init(filledOpenings: 400, pieces: 1000), isOpen: true, solidWords: words)
+            })
+        }
+        #expect(listed(nil) == nil && listed([]) == nil)
+        let one = try #require(listed([Rect2I(x: 900, y: 1200, width: 240, height: 48)]))
+        #expect(one.lossKinds == ["solid"])
+        // The page is drawn with its box where it lay on the scan.
+        #expect(Self.text(one).contains("1 word is a solid bar of ink (0.40 x 0.08 in, 1.50 in from the left and 2.00 in from the top of the page)"),
+                "\(Self.text(one))")
+        let two = try #require(listed([Rect2I(x: 900, y: 1200, width: 240, height: 48), Rect2I(x: 900, y: 2400, width: 360, height: 48)]))
+        #expect(Self.text(two).contains("2 words are solid bars of ink (largest 0.60 x 0.08 in"), "\(Self.text(two))")
+    }
+
     @Test("a clean book has nothing to check")
     func cleanBook() {
         #expect(Self.findings(Self.book()).isEmpty, "\(Self.findings(Self.book()))")

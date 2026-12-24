@@ -206,7 +206,32 @@ public enum CounterOpener {
         precondition(page.width == fillings.width && page.height == fillings.height, "The fillings are those of another page")
         var result = copy page
         let ink = InkRuns(page)
-        let wordsPerRow = page.wordsPerRow
+        open(ink, in: &result, removing: fillings, coreHeight: coreHeight, strokeWidth: strokeWidth)
+
+        // Print joined to a vertical rule or to a dark strip at the edge of the scan is one tall piece with it: it is
+        // looked at without the rule. (No letter of a title is that tall.)
+        let isRule = ink.pieces.map {
+            Double($0.height) >= 15 * coreHeight && Double($0.ink) <= 2 * coreHeight * Double($0.height)
+        }
+        if isRule.contains(true) {
+            var joined = BinaryBitmap(width: page.width, height: page.height)
+            for run in ink.runs where isRule[Int(run.piece)] {
+                BinaryBitmap.forEachWord(of: run, wordsPerRow: page.wordsPerRow) { joined.words[$0] |= $1 }
+            }
+            // The rule: ink that stands higher than a line of text, and the unevenness of its edge.
+            let height = Int((textHeight * coreHeight).rounded()), edge = max(1, Int((0.3 * strokeWidth).rounded()))
+            let rule = BinaryMorphology.dilateBrick(
+                BinaryMorphology.openBrick(joined, width: 1, height: height), width: 2 * edge + 1, height: 1)
+            open(InkRuns(joined.subtracting(rule)), in: &result, removing: fillings, coreHeight: coreHeight, strokeWidth: strokeWidth)
+        }
+        return result
+    }
+
+    /// Takes `fillings` away from those of the pieces of `ink`, a part of `result`, that are of the size of text.
+    private static func open(
+        _ ink: InkRuns, in result: inout BinaryBitmap, removing fillings: borrowing BinaryBitmap, coreHeight: Double, strokeWidth: Double
+    ) {
+        let wordsPerRow = result.wordsPerRow
         var filled = [Int](repeating: 0, count: ink.pieces.count)
         fillings.withUnsafeWords { words in
             for run in ink.runs {
@@ -225,7 +250,6 @@ public enum CounterOpener {
                 }
             }
         }
-        return result
     }
 
     /// Whether a piece of ink is of the size of text: a letter, letters run together, or two lines of them; no large
@@ -282,7 +306,7 @@ public enum CounterOpener {
     }
 
     /// The words of the part of `page` in `box` that are solid bars of ink: pieces of the height of a line of text, longer
-    /// than high, that are at least 86 % ink over a band of 0.6 of the core height.
+    /// than high, that are at least 87 % ink over a band of 0.6 of the core height.
     public static func solidWords(in page: borrowing BinaryBitmap, box: Rect2I, coreHeight: Double, dpi: Int) -> [Rect2I] {
         let part = page.cropped(to: box)
         let halves = dpi >= 450 && part.width >= 2 && part.height >= 2
@@ -309,7 +333,7 @@ public enum CounterOpener {
                 sum += counts[y] - counts[y - band]
                 most = max(most, sum)
             }
-            guard Double(most) >= 0.86 * Double(band * piece.width) else { return nil }
+            guard Double(most) >= 0.87 * Double(band * piece.width) else { return nil }
             return Rect2I(
                 minX: box.minX + factor * piece.minX, minY: box.minY + factor * piece.minY,
                 maxX: box.minX + factor * piece.maxX, maxY: box.minY + factor * piece.maxY)

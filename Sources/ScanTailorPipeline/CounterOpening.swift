@@ -13,8 +13,8 @@ public enum CounterOpeningMode: String, Sendable, Equatable, Codable, CaseIterab
 /// The decision of a run about opening filled-in shapes, and the measure behind it (``CounterOpener``).
 public struct CounterOpeningReport: Sendable, Equatable, Codable {
     /// Where ``CounterOpeningMode/auto`` starts to open: filled openings per 1000 pieces of type on the median page. The
-    /// soft samples have 72 and more, the others 30 and less.
-    public static let threshold = 50.0
+    /// soft samples have 54 and more, the others 20 and less.
+    public static let threshold = 35.0
     /// Pages with fewer pieces of type say nothing about the book.
     static let leastPieces = 50
 
@@ -52,10 +52,13 @@ public struct PageOpenings: Sendable, Equatable, Codable {
     public var census: CounterOpener.Census
     /// Whether the page was drawn with them opened.
     public var isOpen: Bool
+    /// The words that are solid bars of ink on the page as drawn, in the pixels of the cleaned page (`nil`: none).
+    public var solidWords: [Rect2I]?
 
-    public init(census: CounterOpener.Census, isOpen: Bool) {
+    public init(census: CounterOpener.Census, isOpen: Bool, solidWords: [Rect2I]? = nil) {
         self.census = census
         self.isOpen = isOpen
+        self.solidWords = solidWords
     }
 }
 
@@ -99,10 +102,21 @@ struct CounterOpeningPage: Sendable {
     /// Height of a lower-case letter of the body, in pixels.
     var coreHeight: Double
 
+    /// The part of the content box that lies on the bitmap.
+    private var drawnBox: Rect2I? {
+        contentBox?.intersection(Rect2I(x: 0, y: 0, width: bitmap.width, height: bitmap.height)).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The words in the content box of `drawn` (this page as it is drawn) that are solid bars of ink, `nil` without any.
+    func solidWords(on drawn: borrowing BinaryBitmap, dpi: Int) -> [Rect2I]? {
+        guard fillings != nil, let box = drawnBox else { return nil }
+        let words = CounterOpener.solidWords(in: drawn, box: box, coreHeight: coreHeight, dpi: dpi)
+        return words.isEmpty ? nil : words
+    }
+
     /// Counts the filled openings in the content box.
     func census(dpi: Int) -> CounterOpener.Census? {
-        guard let box = contentBox?.intersection(Rect2I(x: 0, y: 0, width: bitmap.width, height: bitmap.height)),
-              box.width > 0, box.height > 0, let filled = fillings?.bitmap,
+        guard let box = drawnBox, let filled = fillings?.bitmap,
               filled.width == bitmap.width, filled.height == bitmap.height else { return nil }
         return CounterOpener.census(of: bitmap, fillings: filled, in: box, coreHeight: coreHeight, dpi: dpi)
     }
@@ -125,28 +139,29 @@ extension BookPipelineCoordinator {
     ) async -> (report: CounterOpeningReport, pages: [PageOpenings?]) {
         let dpi = configuration.processingDPI
         let batch = 4 * configuration.jobs
-        var census: [CounterOpener.Census?] = []
+        var openings: [PageOpenings?] = []
         for start in stride(from: 0, to: count, by: batch) {
             let pages = (start..<min(count, start + batch)).map(page)
-            census += await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> CounterOpener.Census? in
-                pages[i].census(dpi: dpi)
-            }
-        }
-        let report = CounterOpeningReport.decide(configuration.openCounters, pages: census)
-        var isOpen = [Bool](repeating: false, count: count)
-        if report.isOpen {
-            for start in stride(from: 0, to: count, by: batch) {
-                let pages = (start..<min(count, start + batch)).map(page)
-                let opened = await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> BinaryBitmap? in
-                    pages[i].opened()
-                }
-                for (i, bitmap) in opened.enumerated() {
-                    guard let bitmap else { continue }
-                    isOpen[start + i] = true
-                    replace(start + i, bitmap)
+            openings += await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> PageOpenings? in
+                pages[i].census(dpi: dpi).map {
+                    PageOpenings(census: $0, isOpen: false, solidWords: pages[i].solidWords(on: pages[i].bitmap, dpi: dpi))
                 }
             }
         }
-        return (report, census.enumerated().map { i, c in c.map { PageOpenings(census: $0, isOpen: isOpen[i]) } })
+        let report = CounterOpeningReport.decide(configuration.openCounters, pages: openings.map { $0?.census })
+        guard report.isOpen else { return (report, openings) }
+        for start in stride(from: 0, to: count, by: batch) {
+            let pages = (start..<min(count, start + batch)).map(page)
+            let opened = await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> (page: BinaryBitmap, solidWords: [Rect2I]?)? in
+                pages[i].opened().map { ($0, pages[i].solidWords(on: $0, dpi: dpi)) }
+            }
+            for (i, result) in opened.enumerated() {
+                guard let result else { continue }
+                openings[start + i]?.isOpen = true
+                openings[start + i]?.solidWords = result.solidWords
+                replace(start + i, result.page)
+            }
+        }
+        return (report, openings)
     }
 }

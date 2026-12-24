@@ -190,6 +190,21 @@ struct CounterOpenerTests {
         #expect(result.after == result.before)
     }
 
+    @Test("Print joined to a vertical rule is opened, and the rule keeps every pixel")
+    func printJoinedToARule() throws {
+        var page = Self.blank(500, 900)
+        Self.fill(&page, 40, 20, 14, 860, Self.ink)
+        Self.fill(&page, 44, 300, 6, 60, Self.soft)                                   // a light spot in the rule
+        Self.draw("e", on: &page, x: 60, y: 400, opening: Self.soft)
+        Self.fill(&page, 50, 418, 14, 12, Self.ink)
+        Self.draw("a", on: &page, x: 200, y: 400, opening: Self.soft)
+        let result = try Self.open(Self.scanned(page))
+        #expect(InkRuns(result.before).pieces.count == 2)
+        #expect(Self.holes(result.before) == 0 && Self.holes(result.after) == 2, "\(Self.holes(result.before)) to \(Self.holes(result.after))")
+        let rule = Rect2I(x: 0, y: 0, width: 54, height: 900)
+        #expect(result.after.cropped(to: rule) == result.before.cropped(to: rule))
+    }
+
     @Test("A piece that would lose most of its ink keeps its first form, and none vanishes")
     func keepsPieces() throws {
         var page = Self.blank(600, 200)
@@ -220,6 +235,51 @@ struct CounterOpenerTests {
         #expect(square.map { [$0.minX, $0.minY, $0.maxX, $0.maxY] } == [10, 8, 14, 12])
     }
 
+    // MARK: - Words that are bars of ink
+
+    @Test("A word that is a bar of ink is found; letters, open words, rules and large letters are not")
+    func solidWords() {
+        var page = BinaryBitmap(width: 1600, height: 800)
+        func fill(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ black: Bool = true) {
+            for v in y..<(y + h) { for u in x..<(x + w) { page[u, v] = black } }
+        }
+        fill(100, 100, 200, 48)                                     // a word filled in from end to end
+        fill(130, 92, 10, 8)                                        // with a bump on it
+        fill(400, 100, 50, 50)                                      // a letter
+        fill(500, 100, 200, 48)                                     // a word with its openings
+        for x in stride(from: 510, to: 690, by: 20) { fill(x, 108, 10, 32, false) }
+        fill(100, 300, 1200, 10)                                    // a rule
+        fill(100, 400, 400, 180)                                    // a block
+        fill(800, 100, 1, 1)
+        let box = Rect2I(x: 40, y: 40, width: 1500, height: 700)
+        let words = CounterOpener.solidWords(in: page, box: box, coreHeight: 50, dpi: 600)
+        #expect(words.count == 1)
+        let word = Rect2I(x: 100, y: 92, width: 200, height: 56)
+        #expect(words.allSatisfy { abs($0.minX - word.minX) <= 2 && abs($0.minY - word.minY) <= 2 && abs($0.maxX - word.maxX) <= 2 && abs($0.maxY - word.maxY) <= 2 }, "\(words)")
+        // Not outside the box, and not at the size of a larger type.
+        #expect(CounterOpener.solidWords(in: page, box: Rect2I(x: 350, y: 40, width: 1000, height: 700), coreHeight: 50, dpi: 600).isEmpty)
+        #expect(CounterOpener.solidWords(in: page, box: box, coreHeight: 25, dpi: 600).isEmpty)
+    }
+
+    @Test("The run lists a page with filled-in shapes only where they were not opened, and a word that stays solid")
+    func listedPages() async throws {
+        var page = Self.blank(1800, 1500)
+        for row in 0..<9 {
+            for (i, letter) in "ea3l*eaea3lea*eal".enumerated() where row != 4 || i > 4 {
+                Self.draw(letter, on: &page, x: 210 + 80 * i, y: 200 + 120 * row, opening: Self.soft)
+            }
+        }
+        Self.fill(&page, 210, 200 + 120 * 4, 300, 50, Self.ink)
+        func kinds(_ mode: CounterOpeningMode) async throws -> [String] {
+            ScanTailorCLI.reviewFindings(try await Self.run([Self.scanned(page)], mode).manifest).flatMap(\.lossKinds)
+        }
+        let on = try await kinds(.auto), off = try await kinds(.off)
+        #expect(on.contains("solid") && !on.contains("filled"), "\(on)")
+        #expect(off.contains("filled"), "\(off)")
+        let crisp = try await Self.run([Self.textPage(opening: Self.paper)], .auto).manifest
+        #expect(ScanTailorCLI.reviewFindings(crisp).allSatisfy { !$0.lossKinds.contains("filled") && !$0.lossKinds.contains("solid") })
+    }
+
     // MARK: - The book's decision
 
     @Test("The median page decides; pages without type have no say")
@@ -228,7 +288,7 @@ struct CounterOpenerTests {
         let softBook = [page(70, 1000), page(400, 1000), page(60, 1000), page(0, 10), nil]
         #expect(CounterOpeningReport.decide(.auto, pages: softBook) == .init(mode: .auto, isOpen: true, medianPerThousand: 70, pagesMeasured: 3))
         // The stamps of one page do not switch a crisp book.
-        let crispBook = [page(2000, 1000), page(30, 1000), page(10, 1000)]
+        let crispBook = [page(2000, 1000), page(20, 1000), page(10, 1000)]
         #expect(!CounterOpeningReport.decide(.auto, pages: crispBook).isOpen)
         #expect(!CounterOpeningReport.decide(.off, pages: softBook).isOpen)
         #expect(CounterOpeningReport.decide(.on, pages: crispBook).isOpen)
