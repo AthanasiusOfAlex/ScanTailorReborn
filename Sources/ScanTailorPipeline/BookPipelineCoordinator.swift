@@ -1885,7 +1885,17 @@ public struct BookPipelineCoordinator: Sendable {
                 flatCover.append(coverVerdict(srcIdx, slice.side))
             }
         }
-        let pruneVerdicts = BookEnds.verdicts(isBlank: flatBlank, isCover: flatCover)
+        var pruneVerdicts = BookEnds.verdicts(isBlank: flatBlank, isCover: flatCover)
+        // A blank page between two pages of its book stands at the end of a part of it, and is kept all the same.
+        if let book, book.autoPruneBlankPages == true {
+            let kept = Set(book.pages.map { PageReference(scan: book.scanNumber(of: $0), side: $0.splitSide) })
+            let names = scanResults.enumerated().flatMap { srcIdx, result in
+                result.slices.map { PageReference(scan: scanNumbers[srcIdx], side: $0.side) }
+            }
+            for (k, name) in names.enumerated() where kept.contains(name) && [.leadingBlank, .trailingBlank].contains(pruneVerdicts[k]) {
+                pruneVerdicts[k] = nil
+            }
+        }
         var flatIndex = -1
 
         // Number the pages in order, applying drops, blank pruning and every page edit.

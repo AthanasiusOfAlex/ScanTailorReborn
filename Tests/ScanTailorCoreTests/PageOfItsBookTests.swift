@@ -204,4 +204,20 @@ struct PageOfItsBookTests {
         let resized = try await Self.run(reader, range: 1...3, book: again.manifest) { $0.takesBookDecisionsFromManifest = true }
         #expect(resized.manifest.scaleBasis == .declared)
     }
+
+    // MARK: - Blank pages
+
+    @Test("A blank page between two pages of the book is a page when it is drawn again, alone or at the end of a range", arguments: [3...3, 3...4])
+    func blankPage(range: ClosedRange<Int>) async throws {
+        let reader = ScanReader(scans: (0..<5).map {
+            $0 == 2 ? GrayscaleBuffer(width: Marks.width, height: Marks.height, dpi: 300, initialValue: 235) : Marks.page(dx: Marks.shift($0))
+        })
+        let book = try await Self.run(reader)
+        #expect(book.manifest.pages.count == 5)
+        let alone = try await Self.run(reader, range: range)
+        #expect(alone.manifest.pages.count == range.count - 1 && alone.manifest.prunedPages.first?.kind == "leadingBlank")
+        let again = try await Self.run(reader, range: range, book: book.manifest)
+        #expect(again.manifest.pages.count == range.count && again.manifest.prunedPages.isEmpty)
+        #expect(again.output.cleanedBitmapsAtProcessingDPI == Array(book.output.cleanedBitmapsAtProcessingDPI[(range.lowerBound - 1)..<range.upperBound]))
+    }
 }
