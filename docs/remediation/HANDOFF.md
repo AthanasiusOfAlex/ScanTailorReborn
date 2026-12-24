@@ -2186,3 +2186,44 @@ readings: 11 % at 22:27, 17 % at 22:56, 23 % at 23:28, 27 % at 00:23; the window
 5 % at 02:32, 8 % at 03:54 at the close. Weekly, all models 54 % to 56 %, Fable 62 % to 65 %. The arbiter's context
 was summarized once. Machine time: rings 1 to 3 with the variants 23 minutes, four times; the fill agent's
 corpus check of 62 runs behind the lock about 30.
+
+### Session 9 (2026-12-24): losses before the content box, junk, scale — IN PROGRESS (saved 09:40)
+
+Branch `fix/v110-findings`, cut from `main` at `5f7c01c`. The ledger (`<lib>/runs/fix/STATUS.md`) has every wave
+with its numbers; agents' reports and the arbiter's specs are under `<lib>/runs/fix/adhoc/s9/<name>/`
+(`COMMON.md` there holds the rules given to every agent; the lock is `adhoc/s9/RUNLOCK`; the released binary is
+`adhoc/s9/bin/v120/`). No ring has run yet.
+
+**Merged on the branch (fast suite exit 0 on `57b556a`):**
+- `56d3eaa` R2, the report: every run prints one scale line (basis, body type, page), a doubt under 8 pt or over
+  13 pt, `scaleBasis` in the manifest. No page image changes.
+- `1061a4d` B3: the descreener keeps small marks of type inside the dither (40 of 41 marks of vermeersch.1932
+  that were absent or damaged are present; no dither back).
+- `57b556a` the border fallback cuts a block only as deep as three adjacent cells reach (from the gury.1866
+  trace; keenan.1993 p1 regains "REVUE").
+
+**Decided:**
+- The user, asked: where the scale is judged from the type the body comes to **11 pt** (was 10). Built as
+  `c0e9d65` in the worktree of impl-r2 (`.claude/worktrees/agent-a13dac5ba37b7339a`), **held to go in last**,
+  after a ring of everything else at 10 pt; the arbiter scales the size ceilings (11.5 x 14 in) with the target
+  at the merge (simpson.1968 would pass them); the corpus checks must first handle a uniform scale (tool-corpus).
+- The bold last line of gury.1866 is in the source PDF's own 1-bit mask: not a fault of the tool. Its p9 line
+  starts are whole since `36d45fe`.
+- Junk: download stamps that run down the margin are dropped whole, with a line that says so (told to the user,
+  who may reverse it); the Google watermark is removed by pixels through a grey gate and what stays at its place
+  does not set the box; a page of its own size for a stamp or blot is left (listed; `erase`); thumb tabs,
+  strips, specks in the text are left to `erase`. The slanting line on blank pages is gone since session 6.
+
+**Running or waiting (each with a spec or brief; worktrees under `.claude/worktrees/`):** proto-b4 (the tint as
+halftone and as solid behind `--tint`, default off: **the user must be shown long.2015 p4 both ways and
+choose**), impl-layout (the text block from the column profile on the two vasquez samples; only type claims room
+at the fit), impl-mark (the watermark), impl-junk (C1 stamps, E1 pellegrino.1988 p4, D1 long.2015 p23),
+review-a (the three merged commits, with made-up inputs), tool-corpus (checks under a scale change; new targets
+for entries 103, 104, 122, 41, 68, 93, 58). Waiting for a slot: impl-b2 (`adhoc/s9/impl-b2/SPEC.md`: counters
+opened on soft sources behind a book switch, two guards).
+
+**Still to do:** merge each agent's commits (fast suite after every merge, exit status kept), a review of every
+new rule with made-up inputs, rings 1 to 3 at 10 pt (`adhoc/s9/rings.sh <run-id>`, binary copied to
+`adhoc/s9/bin/<name>/`), then the 11 pt commit and a second ring, page reviews of the changed pages, the skill
+(the strings are in the agents' reports; plugin copy, then `scripts/sync-skill.sh`), README, CHANGELOG, an
+operator test of the changed skill, the closure table, RESUME.md for session 10.
