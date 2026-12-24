@@ -297,7 +297,7 @@ struct CounterOpenerTests {
         func kinds(_ mode: CounterOpeningMode) async throws -> [String] {
             ScanTailorCLI.reviewFindings(try await Self.run([Self.scanned(page)], mode).manifest).flatMap(\.lossKinds)
         }
-        let on = try await kinds(.auto), off = try await kinds(.off)
+        let on = try await kinds(.on), off = try await kinds(.off)
         #expect(on.contains("solid") && !on.contains("filled"), "\(on)")
         #expect(off.contains("filled"), "\(off)")
         let crisp = try await Self.run([Self.textPage(opening: Self.paper)], .auto).manifest
@@ -310,7 +310,10 @@ struct CounterOpenerTests {
     func decision() {
         func page(_ filled: Int, _ pieces: Int) -> CounterOpener.Census { .init(filledOpenings: filled, pieces: pieces) }
         let softBook = [page(70, 1000), page(400, 1000), page(60, 1000), page(0, 10), nil]
-        #expect(CounterOpeningReport.decide(.auto, pages: softBook) == .init(mode: .auto, isOpen: true, medianPerThousand: 70, pagesMeasured: 3))
+        var soft = CounterOpeningReport(mode: .auto, isOpen: true, medianPerThousand: 70, pagesMeasured: 3)
+        soft.onlyEyes = true
+        #expect(CounterOpeningReport.decide(.auto, pages: softBook) == soft)
+        #expect(CounterOpeningReport.decide(.on, pages: softBook).onlyEyes == false)
         // The stamps of one page do not switch a crisp book.
         let crispBook = [page(2000, 1000), page(12, 1000), page(10, 1000)]
         #expect(!CounterOpeningReport.decide(.auto, pages: crispBook).isOpen)
@@ -368,9 +371,9 @@ struct CounterOpenerTests {
         #expect(decoded.counterOpening == report && decoded.pages[0].openings == auto.manifest.pages[0].openings)
         let line = try #require(ScanTailorCLI.formatOpeningLine(auto.manifest))
         #expect(line.contains("opened, because the scan is soft") && line.contains("check figures and note numbers against the scan"))
-        // The bays of the "3" are not eyes; every "e" and "a" is open.
+        // The bays of the "3" are not eyes, and stay as they are under auto; every "e" and "a" is open.
         let openings = try #require(auto.manifest.pages[0].openings), still = try #require(openings.stillFilled)
-        #expect(still * 4 <= openings.census.filledOpenings, "\(still) of \(openings.census.filledOpenings)")
+        #expect(still * 3 <= openings.census.filledOpenings, "\(still) of \(openings.census.filledOpenings)")
         #expect(off.manifest.pages[0].openings?.stillFilled == nil)
         #expect(ScanTailorCLI.formatOpeningLine(off.manifest)?.contains("note numbers") == false)
         #expect(ScanTailorCLI.formatManifestSummary(auto.manifest).contains(line))

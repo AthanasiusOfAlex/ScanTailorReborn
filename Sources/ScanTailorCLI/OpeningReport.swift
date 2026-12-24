@@ -6,8 +6,15 @@ extension ScanTailorCLI {
     public static func formatOpeningLine(_ manifest: BookProcessingManifest) -> String? {
         manifest.counterOpening.map { report in
             formatOpening(report) + (report.isOpen
-                ? " In small type that was filled in, a letter may still be wrong: check figures and note numbers against the scan." : "")
+                ? stayedFilled(manifest) + " In small type that was filled in, a letter may still be wrong: check figures and note numbers against the scan." : "")
         }
+    }
+
+    /// How much stayed filled in the whole book: the pages to check name only the worst.
+    private static func stayedFilled(_ manifest: BookProcessingManifest) -> String {
+        let pages = manifest.pages.compactMap(\.openings).filter { $0.isOpen && $0.stillFilled != nil }
+        let still = pages.reduce(0) { $0 + ($1.stillFilled ?? 0) }, all = pages.reduce(0) { $0 + $1.census.filledOpenings }
+        return still == 0 ? "" : " About \(still) of \(all) filled-in shapes stayed filled, on \(pages.filter { ($0.stillFilled ?? 0) > 0 }.count) pages."
     }
 
     private static func formatOpening(_ report: CounterOpeningReport) -> String {
@@ -25,6 +32,8 @@ extension ScanTailorCLI {
                 + "The whole book may be judged otherwise: to match it, give its manifest with --apply-manifest, or --open-counters on or off."
         case (.auto, true):
             return what + "opened, because the scan is soft (\(measure); \(limit)). "
+                + (report.onlyEyes == true
+                    ? "Only shapes with ink all round are opened; --open-counters on opens the gaps in and between letters too, where a faint e may come out as c and a 4 as 1. " : "")
                 + "--open-counters off draws the pages without this."
         case (.auto, false):
             return what + "drawn as found (\(measure); \(limit))."

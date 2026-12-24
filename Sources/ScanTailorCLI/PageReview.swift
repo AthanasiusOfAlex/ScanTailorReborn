@@ -59,6 +59,13 @@ extension ScanTailorCLI {
         /// a book is opened from 30 on (``CounterOpeningReport/threshold``), so a book in between is listed.
         static let filledPerThousand = 10.0
         static let filledCount = 5
+        /// In a book that was opened something stays filled on every page, and a list of all pages says nothing. A page is
+        /// listed from this rate on, when it also has this many times the rate of the median page (vasquez.1631: 4 of 16
+        /// pages, vasquez.1614: 1 of 16, among them the least legible of each). The book's total is in the summary.
+        static let stayedPerThousand = 100.0
+        static let stayedShare = 1.4
+        /// With fewer opened pages there is no median to speak of.
+        static let stayedPages = 4
         /// On a page with fewer pieces of type a rate says little: the count alone lists it, and the message says that a
         /// stamp or a title may be the cause. No count tells the two apart: donagan.1977 p2 (10 pits in the figures of a
         /// stamp, 152 pieces) is a false alarm, hofstadter.1970 p2 (5 in 121, in the title and in "Philosopher") is not.
@@ -574,6 +581,16 @@ extension ScanTailorCLI {
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
+    /// From how many shapes still filled per 1000 pieces of type a page of an opened book is listed.
+    private static func stayedFilledLimit(_ manifest: BookProcessingManifest) -> Double {
+        let rates = manifest.pages.compactMap { record -> Double? in
+            guard let o = record.openings, o.isOpen, let still = o.stillFilled, o.census.pieces >= LossGuard.filledShortPage else { return nil }
+            return CounterOpener.Census(filledOpenings: still, pieces: o.census.pieces).perThousand
+        }.sorted()
+        guard rates.count >= LossGuard.stayedPages else { return LossGuard.stayedPerThousand }
+        return max(LossGuard.stayedPerThousand, LossGuard.stayedShare * (rates[(rates.count - 1) / 2] + rates[rates.count / 2]) / 2)
+    }
+
     /// The loss guard on one page: see ``reviewFindings(_:)``.
     static func pageLoss(
         _ record: PageProcessingRecord, manifest: BookProcessingManifest, stamps: Set<Rect2I>, stampRuns: Set<Rect2I>, maskedFraction: Double
@@ -885,7 +902,8 @@ extension ScanTailorCLI {
             let filled = openings.isOpen ? openings.stillFilled ?? 0 : openings.census.filledOpenings, pieces = openings.census.pieces
             let rate = CounterOpener.Census(filledOpenings: filled, pieces: pieces).perThousand
             let isShort = pieces < LossGuard.filledShortPage
-            if filled >= LossGuard.filledCount, isShort || rate >= LossGuard.filledPerThousand {
+            let limit = openings.isOpen ? stayedFilledLimit(manifest) : LossGuard.filledPerThousand
+            if filled >= LossGuard.filledCount, isShort || rate >= limit {
                 loss.kinds.append("filled")
                 let number = "about \(filled) (the eyes of e and a, the insides of figures and ornaments, the gaps between letters), "
                     + (isShort ? "on a page with little type, where a stamp or a title may be the cause; "

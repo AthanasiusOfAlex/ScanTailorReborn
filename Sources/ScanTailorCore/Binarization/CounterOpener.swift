@@ -196,6 +196,28 @@ public enum CounterOpener {
         return result
     }
 
+    // MARK: - Eyes alone
+
+    /// `taken` (ink of `page` that is to be taken away) without the ink that is reached from the paper outside the letters.
+    ///
+    /// A hairline can be too faint to leave a ridge of its own in the gray: the bar of an "e", the slanting stroke of a "4".
+    /// Eye and paper are then one light place, and taking the ink there makes a clean "c" of the "e" and a "1" of the "4".
+    /// What is left here is enclosed by ink on all sides; a rim of one pixel may go everywhere.
+    public static func eyes(in taken: borrowing BinaryBitmap, of page: borrowing BinaryBitmap, strokeWidth: Double) -> BinaryBitmap {
+        guard !taken.isEmpty else { return copy taken }
+        var result = copy taken
+        let paper = InkRuns(page.subtracting(taken).inverted(), diagonal: false)
+        let isOutside = paper.pieces.map {
+            $0.minX == 0 || $0.minY == 0 || $0.maxX == page.width || $0.maxY == page.height
+                || Double($0.ink) >= CounterBays.largestOpening * strokeWidth * strokeWidth
+        }
+        let rim = dilated(page.inverted(), radius: 1)
+        for run in paper.runs where isOutside[Int(run.piece)] {
+            BinaryBitmap.forEachWord(of: run, wordsPerRow: page.wordsPerRow) { result.words[$0] &= ~($1 & ~rim.words[$0]) }
+        }
+        return result
+    }
+
     /// Erosion by an octagon of the given radius; what lies beyond the page counts as ink.
     private static func eroded(_ bitmap: borrowing BinaryBitmap, radius: Int) -> BinaryBitmap {
         var paper = dilated(bitmap.inverted(), radius: radius)

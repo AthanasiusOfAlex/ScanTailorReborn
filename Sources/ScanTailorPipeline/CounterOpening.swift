@@ -30,6 +30,10 @@ public struct CounterOpeningReport: Sendable, Equatable, Codable {
     public var isFromManifest: Bool?
     /// `true` when ``CounterOpeningMode/auto`` had only a part of the book to measure (`--page-range`).
     public var sawPartOfBook: Bool?
+    /// `true` when only shapes with ink all round were opened (``CounterOpener/eyes(in:of:strokeWidth:)``): what
+    /// ``CounterOpeningMode/auto`` does, for a letter must not turn into another where nobody asked for the opening.
+    /// ``CounterOpeningMode/on`` opens the bays and the gaps between letters too. `nil` in a manifest from before.
+    public var onlyEyes: Bool?
 
     public init(mode: CounterOpeningMode, isOpen: Bool, medianPerThousand: Double?, pagesMeasured: Int) {
         self.mode = mode
@@ -47,7 +51,9 @@ public struct CounterOpeningReport: Sendable, Equatable, Codable {
         case .off: false
         case .auto: (median ?? 0) >= threshold
         }
-        return CounterOpeningReport(mode: mode, isOpen: isOpen, medianPerThousand: median, pagesMeasured: rates.count)
+        var report = CounterOpeningReport(mode: mode, isOpen: isOpen, medianPerThousand: median, pagesMeasured: rates.count)
+        if isOpen { report.onlyEyes = mode == .auto }
+        return report
     }
 }
 
@@ -169,9 +175,10 @@ struct CounterOpeningPage: Sendable {
     }
 
     /// The page with its openings open; `nil` when it stays as it is.
-    func opened() -> BinaryBitmap? {
-        guard let fillings, let filled = fillings.bitmap,
+    func opened(onlyEyes: Bool = false) -> BinaryBitmap? {
+        guard let fillings, var filled = fillings.bitmap,
               filled.width == bitmap.width, filled.height == bitmap.height else { return nil }
+        if onlyEyes { filled = CounterOpener.eyes(in: filled, of: bitmap, strokeWidth: fillings.strokeWidth) }
         var page = CounterOpener.open(type(of: bitmap), removing: filled, coreHeight: coreHeight, strokeWidth: fillings.strokeWidth)
         if let tint { page.formBitwiseOr(tint) }
         return page
@@ -210,7 +217,9 @@ extension BookPipelineCoordinator {
         var openings = await measured(isOfBook: isOfBook)
         var report = CounterOpeningReport.decide(configuration.openCounters, pages: openings.map { $0?.census })
         if let whole = book?.counterOpening,
-           isOfBook || configuration.openCounters == .auto && whole.pagesMeasured > report.pagesMeasured {
+           isOfBook || configuration.openCounters == .auto && whole.pagesMeasured > report.pagesMeasured
+               // A choice made by hand for the book holds for a part of it, not for another run of (almost) the whole.
+               && (whole.mode == .auto || configuration.pageRange != nil) {
             if !isOfBook { openings = await measured(isOfBook: true) }
             isOfBook = true
             report = whole
@@ -221,10 +230,11 @@ extension BookPipelineCoordinator {
             report.sawPartOfBook = true
         }
         guard report.isOpen else { return (report, openings) }
+        let onlyEyes = report.onlyEyes ?? false
         for start in stride(from: 0, to: count, by: batch) {
             let pages = (start..<min(count, start + batch)).map { page($0, isOfBook) }
             let opened = await BoundedParallel.map(count: pages.count, jobs: configuration.jobs) { (i: Int) async -> (page: BinaryBitmap, solidWords: [Rect2I]?, apart: Int?, filled: Int?)? in
-                pages[i].opened().map {
+                pages[i].opened(onlyEyes: onlyEyes).map {
                     ($0, pages[i].solidWords(on: $0, dpi: dpi), pages[i].piecesApart(in: $0, dpi: dpi),
                      pages[i].census(dpi: dpi, stillFilledOn: $0)?.filledOpenings)
                 }

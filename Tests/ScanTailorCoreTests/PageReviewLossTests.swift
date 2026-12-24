@@ -111,11 +111,24 @@ struct PageReviewLossTests {
                 $0[2].openings = PageOpenings(census: .init(filledOpenings: 400, pieces: pieces), isOpen: true, stillFilled: still)
             })
         }
-        let finding = try #require(listed(60, of: 2000)), text = Self.text(finding)
+        let finding = try #require(listed(220, of: 2000)), text = Self.text(finding)
         #expect(finding.lossKinds == ["filled"])
-        #expect(text.contains("stayed filled in on this page, although the book was opened: about 60 ") && text.contains("30 for every 1000 pieces"), "\(text)")
+        #expect(text.contains("stayed filled in on this page, although the book was opened: about 220 ") && text.contains("110 for every 1000 pieces"), "\(text)")
         #expect(text.contains("compare the figures and the small letters with the scan") && !text.contains("--open-counters"))
-        #expect(listed(19, of: 2000) == nil && listed(4, of: 60) == nil)
+        #expect(listed(190, of: 2000) == nil && listed(4, of: 60) == nil)
+    }
+
+    @Test("filled: in a soft book throughout only the pages well above its median are listed, and the summary has the total")
+    func stayedFilledInASoftBook() throws {
+        let still = [107, 96, 110, 104, 190, 126]
+        let book = Self.book {
+            for i in $0.indices { $0[i].openings = PageOpenings(census: .init(filledOpenings: 300, pieces: 1000), isOpen: true, stillFilled: still[i]) }
+        }
+        let listed = ScanTailorCLI.reviewFindings(book).filter { $0.lossKinds.contains("filled") }
+        #expect(listed.map(\.page) == [5], "\(listed)")
+        var opened = book
+        opened.counterOpening = CounterOpeningReport(mode: .auto, isOpen: true, medianPerThousand: 300, pagesMeasured: 6)
+        #expect(ScanTailorCLI.formatOpeningLine(opened)?.contains("About 733 of 1800 filled-in shapes stayed filled, on 6 pages.") == true)
     }
 
     @Test("apart: a page where letters came apart when it was opened")
