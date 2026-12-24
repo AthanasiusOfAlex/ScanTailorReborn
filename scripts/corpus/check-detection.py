@@ -51,10 +51,19 @@ the box on the canvas, and the retained clusters that touch the border of the cl
   sameBlockWidth the text blocks (`textBlockBox`) of the listed pages have one width within `tol` (default 0.15 in).
 A case with `"listed": "<reason>"` is not evaluated: the print it is about is not on the cleaned page, and the tool
 can only warn about it. Statuses: pass, fail, missing (the variant run, its cache or the page is not there), listed.
+A run may draw a sample larger or smaller than `ref` (the run the cases were measured on, default fix-s5d) by one factor,
+because the scale is judged from the type (runscale.py). Rectangles, the page they are found again on, the inches of
+boxAtLeast, sameBlockWidth, canvasFits and printTop and the 3 px of offBorder are then multiplied by it (not the
+margins of the output page, which do not grow), and the case's text ends with "[scaled by 1.102]". Without such a
+factor the numbers of the list are used as they stand.
 The corpus root is $SCANTAILOR_CORPUS (default ~/Claude/Projects/ScanTailorReborn-samples). Exit status 1 when a
-case fails, or is missing unless --variant-missing-ok is given.
+case fails, or is missing unless --variant-missing-ok is given. `check` writes only the file of -o; without it, and
+in the other commands, nothing is written.
 """
 import argparse, functools, importlib.util, json, os, subprocess, sys, tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runscale  # noqa: E402
 
 import numpy as np
 from PIL import Image
@@ -65,6 +74,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DEFAULT_CASES = os.path.join(REPO, 'Tests', 'Corpus', 'detection-cases.s6.json')
 SIDES = {'leftVerso': 'L', 'rightRecto': 'R'}
 DIRS = {}   # (book, variant) -> directory, from --dir
+REF = 'fix-s5d'   # the run the cases were measured on, unless a case names another
+MARGIN_Y = 0.25   # head and foot margin of the output page in inches; it does not grow with the print
 
 
 class Missing(Exception):
@@ -156,6 +167,35 @@ def get_run(run, book, variant):
     return Run(run, book, variant)
 
 
+def scale_of(case, R, p=None):
+    """How many times larger the run drew the sample than the run the case was measured on (one page, or the median
+    of the book): 1.0 when the scale is the same, or when the change is not one uniform factor."""
+    ref = case.get('ref', REF)
+    if R.run == ref:
+        return 1.0
+    try:
+        base = get_run(ref, R.book, 'default')
+    except Missing:
+        return 1.0
+    k = runscale.factor(base.m, R.m, p['sourcePageIndex'] if p is not None else None) or 1.0
+    if k != 1.0:
+        R.used_scale = k
+    return k
+
+
+@functools.lru_cache(4)
+def reference_page(ref, book, label, k, shape):
+    """The cleaned page of the reference run, brought to a run's scale k and frame when k is not 1. A frame that is
+    not the reference scaled by k is refused."""
+    R0 = get_run(ref, book, 'default')
+    bm = R0.cleaned(R0.page(label))
+    if k == 1.0:
+        return bm
+    if not runscale.fits(bm.shape[::-1], shape[::-1], k):
+        raise ValueError('the cleaned page is not the reference page scaled by %.3f' % k)
+    return losses().scale_bitmap(bm, k, shape)
+
+
 # ================================================================================================ pixels
 
 def locate(rect, ref_bitmap, bitmap, dpi):
@@ -188,13 +228,15 @@ def locate(rect, ref_bitmap, bitmap, dpi):
     return int(dx), int(dy), float(ncc[i])
 
 
-def relocated(rect, R, p, ref):
+def relocated(rect, R, p, case):
     """rect in px of the run's cleaned page, and a note: found again on the run's cleaned page when it is not ref."""
+    ref = case.get('ref', REF)
     if R.run == ref:
         return list(rect[:4]), ''
-    REF = get_run(ref, R.book, 'default')
-    rp = REF.page(next(l for l in REF.pages if l == R.label(p)))
-    dx, dy, score = locate(rect, REF.cleaned(rp), R.cleaned(p), R.dpi)
+    bitmap, k = R.cleaned(p), scale_of(case, R, p)
+    if k != 1.0:
+        rect = [v * k for v in rect[:4]]
+    dx, dy, score = locate(rect, reference_page(ref, R.book, R.label(p), k, bitmap.shape), bitmap, R.dpi)
     if score < 0.5:
         raise ValueError('not found again on the cleaned page (best correlation %.2f)' % score)
     return [rect[0] + dx, rect[1] + dy, rect[2] + dx, rect[3] + dy], (' moved %+d,%+d px' % (dx, dy) if dx or dy else '')
@@ -279,6 +321,8 @@ def kind_deskMask(case, R):
 
 def kind_boxAtLeast(case, R):
     got, bad = [], []
+    k = scale_of(case, R)
+    width, height = case['width'] * k, case['height'] * k
     for l in labels(case):
         b = R.box_in(R.page(l))
         if b is None:
@@ -287,13 +331,12 @@ def kind_boxAtLeast(case, R):
             continue
         w, h = b[2] - b[0], b[3] - b[1]
         got.append('%s %.2fx%.2f' % (l, w, h))
-        if w < case['width'] or h < case['height']:
+        if w < width or h < height:
             bad.append(l)
-    return ('fail' if bad else 'pass'), 'box %s (wanted at least %.2fx%.2f in)' % (', '.join(got), case['width'], case['height'])
+    return ('fail' if bad else 'pass'), 'box %s (wanted at least %.2fx%.2f in)' % (', '.join(got), width, height)
 
 
 def kind_holds(case, R):
-    ref = case.get('ref', 'fix-s5d')
     need = case.get('frac', 0.9)
     got, bad = [], []
     for l in labels(case):
@@ -301,7 +344,7 @@ def kind_holds(case, R):
         for rect in case['rects']:
             name = rect[4] if len(rect) > 4 else 'rect'
             try:
-                r, note = relocated(rect, R, p, ref)
+                r, note = relocated(rect, R, p, case)
             except ValueError as e:
                 got.append('%s %s: %s' % (l, name, e))
                 bad.append(name)
@@ -318,12 +361,13 @@ def kind_holds(case, R):
 
 
 def kind_printTop(case, R):
-    ref, tol = case.get('ref', 'fix-s5d'), case.get('tol', 0.06)
+    tol = case.get('tol', 0.06)
     got, bad = [], []
+    inches = runscale.beyond_margin(case['inches'], MARGIN_Y, scale_of(case, R))
     for l in labels(case):
         p = R.page(l)
         try:
-            r, note = relocated(case['rect'], R, p, ref)
+            r, note = relocated(case['rect'], R, p, case)
         except ValueError as e:
             return 'fail', '%s: %s' % (l, e)
         lp = p['layoutPlan']
@@ -335,9 +379,9 @@ def kind_printTop(case, R):
         tw, th = R.scale(p)
         top = (lp['destinationOrigin']['y'] + r[1] * th - box['y']) / R.dpi
         got.append('%s %.2f%s' % (l, top, note))
-        if abs(top - case['inches']) > tol:
+        if abs(top - inches) > tol:
             bad.append(l)
-    return ('fail' if bad else 'pass'), 'print top %s (wanted %.2f +- %.2f in)' % (', '.join(got), case['inches'], tol)
+    return ('fail' if bad else 'pass'), 'print top %s (wanted %.2f +- %.2f in)' % (', '.join(got), inches, tol)
 
 
 def kind_oneCanvas(case, R):
@@ -353,7 +397,7 @@ def kind_oneCanvas(case, R):
 
 
 def kind_canvasFits(case, R):
-    least = case['minHeight']
+    least = runscale.beyond_margin(case['minHeight'], 2 * MARGIN_Y, scale_of(case, R))
     heights = {l: p['layoutPlan']['canvasSize']['height'] / R.dpi for l, p in R.pages.items()}
     short = sorted((l for l, h in heights.items() if h < least - 0.005), key=lambda l: R.pages[l]['outputPageIndex'])
     cut = []
@@ -479,6 +523,7 @@ def kind_drawnWhole(case, R):
 
 def kind_offBorder(case, R):
     got, bad = [], []
+    near = 3 * scale_of(case, R)
     for l in labels(case):
         p = R.page(l)
         tw, th = R.scale(p)
@@ -490,9 +535,9 @@ def kind_offBorder(case, R):
             pass
         touch = []
         for r in p['layoutPlan'].get('retainedClusterBoxes') or []:
-            edges = [e for e, hit in (('left', r['x'] <= 3), ('top', r['y'] <= 3),
-                                      ('right', size is not None and r['x'] + r['width'] >= size[0] - 3),
-                                      ('foot', size is not None and r['y'] + r['height'] >= size[1] - 3)) if hit]
+            edges = [e for e, hit in (('left', r['x'] <= near), ('top', r['y'] <= near),
+                                      ('right', size is not None and r['x'] + r['width'] >= size[0] - near),
+                                      ('foot', size is not None and r['y'] + r['height'] >= size[1] - near)) if hit]
             if edges:
                 touch.append('%dx%d at %d,%d %s' % (r['width'], r['height'], r['x'], r['y'], '/'.join(edges)))
         got.append('%s %s' % (l, '; '.join(touch) if touch else 'none') + ('' if size else ' (top, left only)'))
@@ -502,7 +547,7 @@ def kind_offBorder(case, R):
 
 
 def kind_sameBlockWidth(case, R):
-    tol = case.get('tol', 0.15)
+    tol = case.get('tol', 0.15) * scale_of(case, R)
     widths = []
     for l in labels(case):
         b = R.box_in(R.page(l), 'textBlockBox') or R.box_in(R.page(l))
@@ -524,7 +569,9 @@ def check_case(case, run):
         return 'fail', 'unknown kind %s' % case['kind']
     try:
         R = get_run(run, case['sample'], case.get('variant', 'default'))
-        return KINDS[case['kind']](case, R)
+        R.used_scale = None
+        status, text = KINDS[case['kind']](case, R)
+        return status, text + (' [scaled by %.3f]' % R.used_scale if R.used_scale else '')
     except Missing as e:
         return 'missing', str(e)
 

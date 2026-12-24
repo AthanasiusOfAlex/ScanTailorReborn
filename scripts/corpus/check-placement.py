@@ -27,14 +27,23 @@ the box without marginal print) and above and below the content box, in inches.
               within 0.03 in. It does not read `textBlockBox`, which an indented passage can narrow.
   boxCentred  the content box is centred on its canvas: the white left and right of it differ by at most
               2 x tol (default tol 0.03 in). For a page whose text block has no column edges (a title page).
+A run may draw a sample larger or smaller than the run the cases were measured on (`ref` of the list, default fix-s5d) by
+one factor, because the scale is judged from the type (runscale.py). The wanted inches of top, foot, left, right
+and canvas then grow with the print beyond the margins of the output page (0.25 in at head and foot, 0.5 in at the
+sides, which do not grow), so do the line sizes by which bodyCentred knows a line, and the case's text ends with
+"[scaled by 1.102]". Tolerances and the distances of `clear` and `fitted` stay as they are.
 The corpus root is $SCANTAILOR_CORPUS (default ~/Claude/Projects/ScanTailorReborn-samples). Exit status 1 when a
-case fails or its page is missing.
+case fails or its page is missing. `check` writes only the file of -o; without it nothing is written.
 """
 import argparse, json, os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runscale  # noqa: E402
 
 CORPUS = os.path.expanduser(os.environ.get('SCANTAILOR_CORPUS') or '~/Claude/Projects/ScanTailorReborn-samples')
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_CASES = os.path.join(REPO, 'Tests', 'Corpus', 'placement-cases.s5.json')
+MARGIN = {'top': 0.25, 'foot': 0.25, 'left': 0.5, 'right': 0.5}   # margins of the output page, in inches
 TIERS = {'fullBody': 'T1', 'edgeAnchoredPartial': 'T2', 'standaloneFloating': 'T3'}
 
 
@@ -43,7 +52,7 @@ def load(run, book):
     return json.load(open(path)) if os.path.exists(path) else None
 
 
-def body_columns(plan, dpi):
+def body_columns(plan, dpi, k=1.0):
     """The body's measure in source pixels, (left, right), or None: the outermost left and right ends each shared by
     at least 2 wide lines of line height within 0.03 in (the measuring stick of the narrow-block diagnosis)."""
     block = plan.get('textBlockBox')
@@ -57,7 +66,7 @@ def body_columns(plan, dpi):
         return None
     width = max(r[2] for r in body) - min(r[0] for r in body)
     top, foot = block['y'], block['y'] + block['height']
-    min_wide, line, win = max(0.8 * dpi, 0.25 * width), 0.35 * dpi, round(0.03 * dpi)
+    min_wide, line, win = max(0.8 * k * dpi, 0.25 * width), 0.35 * k * dpi, round(0.03 * k * dpi)
     wide = [r for r in retained if r[2] - r[0] >= min_wide and r[3] - r[1] <= line and r[3] > top and r[1] < foot]
     if len(wide) < 3:
         return None
@@ -72,8 +81,9 @@ def body_columns(plan, dpi):
     return (left, right) if left is not None and right is not None and right > left else None
 
 
-def measure(manifest):
-    """Per output page number: the placement in inches (None for a blank page)."""
+def measure(manifest, k=1.0):
+    """Per output page number: the placement in inches (None for a blank page). k: how many times larger the run drew
+    the sample than the run the cases were measured on."""
     dpi = float(manifest['processingDPI'])
     book = manifest['canonicalCanvasSizeAtProcessingDPI']
     out = {}
@@ -87,7 +97,7 @@ def measure(manifest):
         block = plan.get('textBlockBox') or box
         canvas, origin = plan['canvasSize'], plan['destinationOrigin']
         block_x = origin['x'] + block['x'] - box['x']
-        columns = body_columns(plan, dpi)
+        columns = body_columns(plan, dpi, k)
         body = None if columns is None else (
             (origin['x'] + columns[0] - box['x']) / dpi, (canvas['width'] - origin['x'] - (columns[1] - box['x'])) / dpi)
         out[n] = dict(
@@ -128,8 +138,8 @@ def table(run, books):
                 m['left'], m['right'], m['top'], m['foot'], m['notesL'], m['notesR'], m['fit'], m['own']))
 
 
-def check_case(case, pages):
-    """(status, text) of one case on the measured pages of its sample."""
+def check_case(case, pages, k=1.0):
+    """(status, text) of one case on the measured pages of its sample, drawn k times as large as in the list."""
     kind, tol = case['kind'], case.get('tol')
     wanted = case.get('pages') or sorted(n for n, m in pages.items() if m is not None)
     missing = [n for n in wanted if pages.get(n) is None]
@@ -174,9 +184,10 @@ def check_case(case, pages):
         return ('pass' if spread <= tol else 'fail'), text
     if kind in ('top', 'foot', 'left', 'right'):
         tol = 0.06 if tol is None else tol
-        bad = ['p%d %.2f' % (n, m[kind]) for n, m in ms if abs(m[kind] - case['inches']) > tol]
+        inches = runscale.beyond_margin(case['inches'], MARGIN[kind], k)
+        bad = ['p%d %.2f' % (n, m[kind]) for n, m in ms if abs(m[kind] - inches) > tol]
         got = ', '.join('p%d %.2f' % (n, m[kind]) for n, m in ms)
-        return ('fail' if bad else 'pass'), '%s %s (wanted %.2f +- %.2f)' % (kind, got, case['inches'], tol)
+        return ('fail' if bad else 'pass'), '%s %s (wanted %.2f +- %.2f)' % (kind, got, inches, tol)
     if kind == 'clear':
         least = case.get('inches', 0.08)
         edges = case.get('edges') or ['boxLeft', 'boxRight', 'top', 'foot']
@@ -185,9 +196,11 @@ def check_case(case, pages):
         return ('fail' if bad else 'pass'), '%s of the box: %s (wanted at least %.2f)' % ('/'.join(edges), got, least)
     if kind == 'canvas':
         tol = 0.06 if tol is None else tol
-        bad = [n for n, m in ms if abs(m['canvas'][0] - case['width']) > tol or abs(m['canvas'][1] - case['height']) > tol]
+        width = runscale.beyond_margin(case['width'], 2 * MARGIN['left'], k)
+        height = runscale.beyond_margin(case['height'], 2 * MARGIN['top'], k)
+        bad = [n for n, m in ms if abs(m['canvas'][0] - width) > tol or abs(m['canvas'][1] - height) > tol]
         got = ', '.join('p%d %.2f x %.2f' % (n, m['canvas'][0], m['canvas'][1]) for n, m in ms)
-        return ('fail' if bad else 'pass'), '%s (wanted %.2f x %.2f +- %.2f)' % (got, case['width'], case['height'], tol)
+        return ('fail' if bad else 'pass'), '%s (wanted %.2f x %.2f +- %.2f)' % (got, width, height, tol)
     if kind == 'fitted':
         tol = 0.06 if tol is None else tol
         mx, my = case.get('marginX', 0.5), case.get('marginY', 0.25)
@@ -203,19 +216,24 @@ def check_case(case, pages):
 
 
 def check(run, cases_path, samples, out):
-    cases = json.load(open(cases_path))['cases']
-    results, failed, cache = [], 0, {}
+    doc = json.load(open(cases_path))
+    cases, ref = doc['cases'], doc.get('ref', 'fix-s5d')
+    results, failed, cache, scales = [], 0, {}, {}
     for case in cases:
         name = case['sample']
         if samples and name not in samples:
             continue
         if name not in cache:
             manifest = load(run, name)
-            cache[name] = measure(manifest) if manifest else None
+            base = load(ref, name) if manifest else None
+            scales[name] = (runscale.factor(base, manifest) if base else None) or 1.0
+            cache[name] = measure(manifest, scales[name]) if manifest else None
         if cache[name] is None:
             status, text = 'missing', 'no manifest'
         else:
-            status, text = check_case(case, cache[name])
+            status, text = check_case(case, cache[name], scales[name])
+            if scales[name] != 1.0:
+                text += ' [scaled by %.3f]' % scales[name]
         failed += status != 'pass'
         results.append(dict(case, status=status, text=text))
         pages = ','.join(str(n) for n in case.get('pages') or []) or 'all'

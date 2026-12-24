@@ -5,7 +5,7 @@
                        [--exclude Tests/Corpus/excluded-targets.v110.json] -o Tests/Corpus/confirmed-losses.v110.json
   check-losses.py check <run-id> [--variant default] [--baseline <check result>] [--only-cause B1] [--samples a,b]
                        [--targets <list>] [--dir <variant dir> --sample <book> --cache <cache dir>] [-o <result>]
-  check-losses.py page-ink <run-id> [--against v110] [--samples a,b]
+  check-losses.py page-ink <run-id> [--against v110] [--samples a,b] [-o <result>]
   check-losses.py sheet <run-id> --entry <index> -o <absolute png> [--variant default]
   check-losses.py sheet-new <run-id> --against v110 --sample <book> [--kind isolated|near] [--max 60] -o <absolute png>
 
@@ -21,6 +21,15 @@ file and dropped by exact box when the list is built.
 When a run's cleaned page moved the ink (a change of deskew or dewarp), check relocates a target whose component is no
 longer at its place: it is found by shape on the run's cleaned page against the cleaned page of the run the list was
 built from (see relocate_target), and checked there; the result records the moves. Ink that changed shape stays stale.
+
+A run that drew a sample larger or smaller than the run the list was built from (the scale is judged from the type, see
+runscale.py) is checked with the targets scaled by the factor the two manifests give, per scan: the check then
+carries `scaled`, and the output says "scaled by 1.102". A cleaned page of another size that is not such a uniform
+scale is stale ("frame size changed").
+
+What is written where: check writes runs/<run-id>/check-losses.json and page-ink runs/<run-id>/page-ink.json unless
+-o names another file; with --dir, check writes runs/fix/adhoc/<label>/check-losses.json; build-targets, sheet and
+sheet-new write only the file of -o.
 """
 import argparse, glob, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter, defaultdict
@@ -33,6 +42,8 @@ from scipy import ndimage
 CORPUS = os.path.expanduser(os.environ.get('SCANTAILOR_CORPUS') or '~/Claude/Projects/ScanTailorReborn-samples')
 sys.path.insert(0, os.path.join(CORPUS, 'tools'))
 import clipkit as ck  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runscale  # noqa: E402
 
 RUNS = os.path.join(CORPUS, 'runs')
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -56,6 +67,9 @@ RELOCATE_CONTEXT_MIN = 0.85  # cosine of the context bitmaps at the match
 RELOCATE_UNIQUE = 0.95     # the best other place (more than 6 px away) must match under this fraction of the best
 RELOCATE_SHAPE = 0.75      # IoU of the components found with the target's component on the reference page, sheared
 RELOCATE_SHEARS = np.round(np.arange(-0.40, 0.401, 0.04), 2)   # vertical shears of the columns tried (dy per px of x)
+EDGE_TOL = 2               # cleaned px each edge of a component may differ from the target's box
+SCALED_EDGE_TOL = 4        # the same on a run of another scale: its page was rendered and binarized anew
+SCALED_SHAPE = 0.60        # RELOCATE_SHAPE on a run of another scale, for the same reason
 
 
 # ================================================================================================ paths
@@ -317,12 +331,12 @@ class PageInk:
         return np.maximum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1])
 
 
-def evaluate_target(t, cl, od, geo):
+def evaluate_target(t, cl, od, geo, tol=EDGE_TOL):
     """(status, expected px, recovered fraction) of one target on a run: stale when the cleaned ink of the
-    components inside the box (padded by 2 px) is under half of the stored ink."""
+    components inside the box (padded by tol px) is under half of the stored ink."""
     x0, y0, x1, y1, ink = t
     H, W = cl.shape
-    p = 4
+    p = tol + 2
     a0, b0, a1, b1 = max(0, x0 - p), max(0, y0 - p), min(W, x1 + p), min(H, y1 + p)
     if a1 <= a0 or b1 <= b0:
         return 'stale', 0, 0.0
@@ -335,9 +349,9 @@ def evaluate_target(t, cl, od, geo):
     same = np.zeros(n + 1, bool)
     for i, s in enumerate(sl, start=1):
         bx0, by0, bx1, by1 = s[1].start + a0, s[0].start + b0, s[1].stop + a0, s[0].stop + b0
-        if bx0 >= x0 - 2 and by0 >= y0 - 2 and bx1 <= x1 + 2 and by1 <= y1 + 2:
+        if bx0 >= x0 - tol and by0 >= y0 - tol and bx1 <= x1 + tol and by1 <= y1 + tol:
             keep[i] = True
-            if abs(bx0 - x0) <= 2 and abs(by0 - y0) <= 2 and abs(bx1 - x1) <= 2 and abs(by1 - y1) <= 2:
+            if abs(bx0 - x0) <= tol and abs(by0 - y0) <= tol and abs(bx1 - x1) <= tol and abs(by1 - y1) <= tol:
                 same[i] = True
     # the target itself when the cleaned page still has it; otherwise whatever ink lies inside its box
     m = (same if same.any() else keep)[lab]
@@ -351,19 +365,20 @@ def evaluate_target(t, cl, od, geo):
     return ('recovered' if f >= 0.5 else 'lost'), exp, f
 
 
-def target_mask(t, cl):
+def target_mask(t, cl, tol=EDGE_TOL):
     """The target's component(s) on a cleaned page, as a mask over its box: the components whose bounding box is the
-    target's (within 2 px), as in evaluate_target. None when the page has no such component."""
+    target's (within tol px), as in evaluate_target. None when the page has no such component."""
     x0, y0, x1, y1, ink = t
     H, W = cl.shape
-    a0, b0, a1, b1 = max(0, x0 - 4), max(0, y0 - 4), min(W, x1 + 4), min(H, y1 + 4)
+    p = tol + 2
+    a0, b0, a1, b1 = max(0, x0 - p), max(0, y0 - p), min(W, x1 + p), min(H, y1 + p)
     if a1 <= a0 or b1 <= b0:
         return None
     lab, n = ndimage.label(cl[b0:b1, a0:a1], structure=STRUCT8)
     keep = np.zeros(n + 1, bool)
     for i, s in enumerate(ndimage.find_objects(lab), start=1):
         bx0, by0, bx1, by1 = s[1].start + a0, s[0].start + b0, s[1].stop + a0, s[0].stop + b0
-        if abs(bx0 - x0) <= 2 and abs(by0 - y0) <= 2 and abs(bx1 - x1) <= 2 and abs(by1 - y1) <= 2:
+        if abs(bx0 - x0) <= tol and abs(by0 - y0) <= tol and abs(bx1 - x1) <= tol and abs(by1 - y1) <= tol:
             keep[i] = True
     m = keep[lab]
     if not m.any():
@@ -416,7 +431,7 @@ def _shear(a, s, cx):
     return out
 
 
-def relocate_target(t, ref, cl, od, geo, diag=None):
+def relocate_target(t, ref, cl, od, geo, diag=None, scaled=False):
     """Find a target whose component is no longer at its place on a run's cleaned page (a change of deskew or dewarp
     moved the ink). The target's component on the reference cleaned page (the run the targets were built from), with
     RELOCATE_CONTEXT px of the page around it, is matched against the run's cleaned page within RELOCATE_RADIUS px,
@@ -427,8 +442,10 @@ def relocate_target(t, ref, cl, od, geo, diag=None):
     with the target's shape (the sheared reference component; bounding box within 3 px, IoU >= RELOCATE_SHAPE).
     Returns (status, expected px, recovered fraction, dx, dy, shear), with (dx, dy) the move of the target's centre,
     or None when no such match exists (the target is then evaluated in place, as before); diag, a dict, gets the
-    reason and the scores."""
+    reason and the scores. scaled: t and ref were brought to the run's scale (ScaledReference), and the component's
+    edges and shape are held to the wider tolerances of a page that was binarized anew."""
     diag = {} if diag is None else diag
+    box_tol, shape_min = (SCALED_EDGE_TOL, SCALED_SHAPE) if scaled else (3, RELOCATE_SHAPE)
     tm = target_mask(t, ref)
     if tm is None:
         diag['why'] = 'not on the reference page'
@@ -519,10 +536,10 @@ def relocate_target(t, ref, cl, od, geo, diag=None):
     # (a component that runs on out of the window ends more than 3 px from the predicted box: refused here)
     diag['box'] = int(max(abs(qx.min() + a1 - px0), abs(qy.min() + b1 - py0), abs(qx.max() + 1 + a1 - px1),
                           abs(qy.max() + 1 + b1 - py1)))
-    if diag['box'] > 3:
+    if diag['box'] > box_tol:
         diag['why'] = 'box'
         return None
-    if iou < RELOCATE_SHAPE:
+    if iou < shape_min:
         diag['why'] = 'shape'
         return None
     X, Y = geo.f2o(qx + a1, qy + b1)
@@ -558,17 +575,47 @@ class Reference:
         return cl if cl is not None and list(cl.shape[::-1]) == list(frame) else None
 
 
-def place_target(t, cl, od, geo, ref):
+def scale_target(t, k):
+    """A target's box and ink on a page k times as large."""
+    return [int(round(v * k)) for v in t[:4]] + [int(round(t[4] * k * k))]
+
+
+def scale_bitmap(cl, k, shape):
+    """A cleaned page k times as large, on a frame of the given (height, width)."""
+    H, W = cl.shape
+    im = Image.fromarray(np.where(cl, 255, 0).astype(np.uint8)).resize((int(round(W * k)), int(round(H * k))), Image.BILINEAR)
+    a = np.asarray(im) >= 128
+    out = np.zeros(shape, bool)
+    h, w = min(shape[0], a.shape[0]), min(shape[1], a.shape[1])
+    out[:h, :w] = a[:h, :w]
+    return out
+
+
+def page_scale(ref, V, rec, cl):
+    """The factor by which the run's cleaned page (cl) of a check is larger than the page its targets were built on:
+    1.0 when the frames are equal, None when the page changed in another way than by a uniform scale."""
+    frame = [int(cl.shape[1]), int(cl.shape[0])]
+    if frame == list(rec['frame']):
+        return 1.0
+    if ref is None or ref.V is None:
+        return None
+    k = runscale.factor(ref.V.manifest, V.manifest, rec['scan'])
+    return k if k is not None and k != 1.0 and runscale.fits(rec['frame'], frame, k) else None
+
+
+def place_target(t, cl, od, geo, ref, scaled=False):
     """evaluate_target, or relocate_target when the target's component is no longer at its place on the run's
     cleaned page and the reference page (ref, or None) is at hand. Returns (status, expected px, fraction), the
-    move (dx, dy, shear) or None, and the reason a relocation was refused (or None)."""
-    if ref is not None and target_mask(t, cl) is None:
+    move (dx, dy, shear) or None, and the reason a relocation was refused (or None). scaled: t and ref are at the
+    run's scale, which is not the one the target was built on."""
+    tol = SCALED_EDGE_TOL if scaled else EDGE_TOL
+    if ref is not None and target_mask(t, cl, tol) is None:
         d = {}
-        r = relocate_target(t, ref, cl, od, geo, d)
+        r = relocate_target(t, ref, cl, od, geo, d, scaled)
         if r is not None:
             return r[:3], r[3:], None
-        return evaluate_target(t, cl, od, geo), None, d.get('why')
-    return evaluate_target(t, cl, od, geo), None, None
+        return evaluate_target(t, cl, od, geo, tol), None, d.get('why')
+    return evaluate_target(t, cl, od, geo, tol), None, None
 
 
 def check_passes(sel, n_rec, n_eval, ink_rec=None, ink_eval=None):
@@ -1032,12 +1079,17 @@ def check_sample(job):
             results[key] = dict(status='fail', why='page absent'); continue
         if 'cl' not in st:
             results[key] = dict(status='stale', why='no cleaned page', run_page=st.get('n')); continue
-        if list(st['cl'].shape[::-1]) != rec['frame']:
+        k = page_scale(R, V, rec, st['cl'])
+        if k is None:
             results[key] = dict(status='stale', why='frame size changed', run_page=st['n']); continue
+        scaled = k != 1.0
+        targets = [scale_target(t, k) for t in rec['targets']] if scaled else rec['targets']
         ref = None
-        if R is not None and any(target_mask(t, st['cl']) is None for t in rec['targets']):
+        if R is not None and any(target_mask(t, st['cl'], SCALED_EDGE_TOL if scaled else EDGE_TOL) is None for t in targets):
             ref = R.cleaned(rec['scan'], rec['side'], rec['frame'])
-        placed = [place_target(t, st['cl'], st['od'], st['geo'], ref) for t in rec['targets']]
+            if scaled and ref is not None:
+                ref = scale_bitmap(ref, k, st['cl'].shape)
+        placed = [place_target(t, st['cl'], st['od'], st['geo'], ref, scaled) for t in targets]
         tst = [p[0] for p in placed]
         n_st = sum(1 for s in tst if s[0] == 'stale')
         n_rec = sum(1 for s in tst if s[0] == 'recovered')
@@ -1047,6 +1099,8 @@ def check_sample(job):
         r = dict(run_page=st['n'], targets=len(tst), recovered=n_rec, stale=n_st,
                  lost=[i for i, s in enumerate(tst) if s[0] == 'lost'][:50],
                  fractions=[round(s[2], 2) for s in tst][:200])
+        if scaled:
+            r['scaled'] = round(k, 4)
         moves = [[i] + list(p[1]) for i, p in enumerate(placed) if p[1] is not None]
         if moves:
             # targets found moved on the run's cleaned page: [target index, dx, dy, shear] (cleaned px)
@@ -1150,6 +1204,14 @@ def cmd_check(a):
     # table
     if skipped:
         print('skipped (no run directory): %s' % ', '.join(skipped))
+    factors = defaultdict(list)
+    for e in out_entries + out_controls:
+        for c in e['checks']:
+            if c.get('scaled'):
+                factors[e['sample']].append(c['scaled'])
+    for smp, ks in sorted(factors.items()):
+        print('%s: scaled by %.3f (the run draws the sample larger or smaller than %s, on which the targets were built; '
+              '%d checks)' % (smp, float(np.median(ks)), ref_run, len(ks)))
     E = defaultdict(Counter); P = defaultdict(Counter)
     for e in out_entries:
         E[e['cause']][e['status']] += 1
@@ -1269,12 +1331,19 @@ def ink_sample(job):
                 oout = O.out(op['outputPageIndex'] + 1)
                 ogeo = O.geo(op, oout.shape)
                 ocl = O.cleaned(op)
+                k = 1.0
                 if ocl is not None and ocl.shape != cl.shape:
+                    k = runscale.factor(O.manifest, V.manifest, page['sourcePageIndex'])
+                    if k is not None and (k == 1.0 or not runscale.fits(ocl.shape[::-1], cl.shape[::-1], k)):
+                        k = None
+                if k is None:
                     rec['against'] = 'cleaned page differs in size'
                 else:
-                    if ocl is not None and not np.array_equal(ocl, cl):
+                    if k != 1.0:
+                        rec['scaled'] = round(k, 4)
+                    elif ocl is not None and not np.array_equal(ocl, cl):
                         rec['cleaned_differs'] = int((ocl ^ cl).sum())
-                    X, Y = ogeo.f2o(pi.xs, pi.ys)
+                    X, Y = ogeo.f2o(pi.xs, pi.ys) if k == 1.0 else ogeo.f2o((pi.xs + 0.5) / k, (pi.ys + 0.5) / k)
                     oblk, _ = black_at(ndimage.binary_dilation(oout, STRUCT8), X, Y)
                     lbl = pi.lab[pi.ys, pi.xs]
                     ofrac = np.bincount(lbl, weights=oblk, minlength=pi.n + 1) / np.maximum(1, pi.px)
@@ -1324,6 +1393,10 @@ def cmd_page_ink(a):
               tot['lost_out_n'], tot['lost_out_px']))
     out['totals'] = dict(pages=tot['pages'], skipped=tot['skipped'], ink=tot['ink'], kept=round(tot['black'] / max(1, tot['ink']), 5),
                          lost_in=[tot['lost_in_n'], tot['lost_in_px']], lost_out=[tot['lost_out_n'], tot['lost_out_px']])
+    for s in samples:
+        ks = [p['scaled'] for p in res[s]['pages'] if p.get('scaled')]
+        if ks:
+            print('%s: scaled by %.3f against %s (%d pages)' % (s, float(np.median(ks)), a.against, len(ks)))
     if a.against:
         ref_path = os.path.join(result_dir(a.against), 'page-ink.json')
         ref = json.load(open(ref_path)) if os.path.exists(ref_path) else None
@@ -1361,7 +1434,7 @@ def cmd_page_ink(a):
         for k, s, n in top[:20]:
             print('  %s p%d: %d' % (s, n, k))
         out.update(drops=drops, new_components=per, top_isolated=[dict(sample=s, page=n, isolated=k) for k, s, n in top[:20]])
-    path = os.path.join(result_dir(run), 'page-ink.json')
+    path = a.o or os.path.join(result_dir(run), 'page-ink.json')
     dump(out, path)
     print('wrote %s in %.0f s' % (path, time.time() - t0))
     return 0
@@ -1400,10 +1473,16 @@ def cmd_sheet(a):
             geo = V.geo(page, out.shape)
             od = ndimage.binary_dilation(out, STRUCT8)
             ref = R.cleaned(c['scan'], c['side'], c['frame']) if R is not None else None
+            f = page_scale(R, V, c, cl)
+            scaled = f is not None and f != 1.0
+            if scaled and ref is not None:
+                ref = scale_bitmap(ref, f, cl.shape)
             for k, t in enumerate(c['targets']):
                 if len(tiles) >= 40:
                     break
-                st, mv, _ = place_target(t, cl, od, geo, ref)
+                if scaled:
+                    t = scale_target(t, f)
+                st, mv, _ = place_target(t, cl, od, geo, ref, scaled)
                 x0, y0, x1, y1, ink = t
                 if mv is not None:      # the target moved on this run's cleaned page: show it where it was found
                     x0, y0, x1, y1 = x0 + mv[0], y0 + mv[1], x1 + mv[0], y1 + mv[1]
@@ -1541,6 +1620,7 @@ def main():
     p.add_argument('run')
     p.add_argument('--against')
     p.add_argument('--samples')
+    p.add_argument('-o', help='result path (default runs/<run>/page-ink.json)')
     s = sub.add_parser('sheet')
     s.add_argument('run')
     s.add_argument('--entry', type=int, required=True)
