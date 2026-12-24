@@ -670,8 +670,8 @@ extension BookPipelineCoordinator {
                 var without = slice.cleaned
                 for stroke in strokes { without.clear(stroke) }
                 let rest = await self.measureCleanedPage(without, side: slice.side, geometry: inputs[i].geometry, context: context, clock: &clock)
-                // A page that holds nothing else keeps it as its content.
-                if rest.detection.contentBox != nil { measured = rest } else { strokes = [] }
+                // A page that holds nothing else, or nothing but specks, keeps it as its content.
+                if rest.detection.contentBox != nil, rest.isBlank != true { measured = rest } else { strokes = [] }
             }
             slice.detection = measured.detection
             slice.inkDensity = measured.inkDensity

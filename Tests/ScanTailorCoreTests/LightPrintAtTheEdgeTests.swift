@@ -239,6 +239,23 @@ struct LightPrintAtTheEdgeTests {
         }
     }
 
+    @Test("A page with nothing but the mark, a pen stroke at its place and a hairline or a blot is listed for the stroke", arguments: [
+        Rect2I(x: 500, y: 700, width: 120, height: 2), Rect2I(x: 500, y: 700, width: 14, height: 12),
+    ])
+    func strokeOnAnEmptyPage(speck: Rect2I) async throws {
+        typealias T = RecurringLightMarksTests
+        let run = try await T.run((0..<10).map { i -> GrayscaleBuffer in
+            guard i == 4 else { return T.page(T.marked(), dx: T.shift(i)) }
+            var gray = GrayscaleBuffer(width: T.width, height: T.height, dpi: 300, initialValue: 235)
+            for (r, value) in T.marked() + T.slant.map({ ($0, UInt8(20)) }) + [(speck, UInt8(40))] {
+                for y in r.minY..<r.maxY { for x in r.minX..<r.maxX { gray.pixels[y * T.width + x] = value } }
+            }
+            return gray
+        })
+        #expect(run.manifest.pages[4].leftOutMarkBoxes?.count == 1)
+        #expect(ScanTailorCLI.reviewFindings(run.manifest).contains { $0.page == 5 }, "the stroke is not drawn, and nothing says so")
+    }
+
     @Test("A light line of print that stands on some scans where the others have the watermark", arguments: [0.5, 0.42])
     func otherLineAtThePlace(ink: Double) async throws {
         // A notice of the full measure on the even scans; on the odd ones a line of small type of their own.
