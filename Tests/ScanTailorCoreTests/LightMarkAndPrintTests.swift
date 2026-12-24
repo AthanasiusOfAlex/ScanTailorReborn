@@ -114,4 +114,18 @@ struct LightMarkAndPrintTests {
         #expect(run.ink(6, foot) == 0)
         #expect(run.manifest.keptLightMarks?.map(\.scans) == [[7]])
     }
+
+    @Test("A constant grey foot line of a file that was never scanned stays under centred verse and text set flush right", arguments: [0.5, 1.0], [1, 3])
+    func raggedPages(anchor: Double, book: Int) async throws {
+        var random = Sheet.Words(book * 1000 + 12)
+        let foot = Sheet.Line(text: "© 2015 Blackwell Publishing Ltd. All rights reserved.", x: 900, top: 2470, pt: 8, ink: 0.5, font: "Helvetica", anchor: 0.5)
+        let pages = (0..<12).map { _ -> GrayscaleBuffer in
+            Sheet.render((0..<28).map { n in
+                Sheet.Line(text: random.words(4 + random.number(3)), x: anchor == 1 ? 1550 : 900, top: 330 + Double(n) * 66, pt: 11, ink: 0.1, anchor: anchor)
+            } + [foot])
+        }
+        let run = try await T.run(pages)
+        #expect(run.manifest.leftOutMarks == nil, "\(run.manifest.leftOutMarks ?? [])")
+        for page in 1...12 { #expect(run.ink(page, Rect2I(x: 0, y: 2440, width: Sheet.width, height: 200)) > 2000, "page \(page)") }
+    }
 }

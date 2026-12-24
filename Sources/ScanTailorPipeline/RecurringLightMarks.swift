@@ -439,6 +439,10 @@ enum RecurringLightMarks {
     /// the edges agree to the pixel, or fall into the few places of its odd and even pages; on the glass hardly two do. A
     /// page stands still when an eighth of its like, and at least one other, have the edge within ``fixedWithin`` of its
     /// own, measured from the mark; the book moves when no more than a third of the pages do.
+    ///
+    /// The same is asked of the middles and of the right edges, and one of the three that stands still is enough: under
+    /// centred verse, or text set flush right (Hebrew, Arabic), the left edge differs with the longest line of each page
+    /// although nothing moved. There a third of the like must agree, as chance has two more tries.
     static func footing(of picture: Picture, under pages: [Page], scale: Double) -> Footing {
         let blocks = pages.compactMap { page -> (width: Double, left: Double)? in
             let top = Double(page.size.height) - picture.up - Double(picture.ink.height) / 2
@@ -446,16 +450,19 @@ enum RecurringLightMarks {
             let left = page.onScan(Double(block.minX), Double(block.minY + block.maxY) / 2).x
             return (Double(block.width), left - picture.across.place(picture.x, width: page.size.width, typical: picture.typicalWidth))
         }
-        var judged = 0, still = 0
+        var judged = 0, still = [0, 0, 0]   // by the left edge, the middle, the right edge
         for block in blocks {
             let like = blocks.filter { abs($0.width - block.width) <= blockWidthTolerance * block.width }
             guard like.count >= 3 else { continue }
             judged += 1
-            let here = like.filter { abs($0.left - block.left) <= max(1, fixedWithin * scale) }.count
-            if here >= 2, here * 8 >= like.count { still += 1 }
+            for (k, share) in [0, 0.5, 1].enumerated() {
+                let place = block.left + share * block.width
+                let here = like.filter { abs($0.left + share * $0.width - place) <= max(1, fixedWithin * scale) }.count
+                if here >= 2, here * (k == 0 ? 8 : 3) >= like.count { still[k] += 1 }
+            }
         }
         guard judged >= fewestPages else { return .unknown }
-        return still * 3 <= judged ? .moves : .standsStill
+        return still.max()! * 3 <= judged ? .moves : .standsStill
     }
 
     /// The level of `page` under a block of the model laid with its centre at `centre` on the scan.
