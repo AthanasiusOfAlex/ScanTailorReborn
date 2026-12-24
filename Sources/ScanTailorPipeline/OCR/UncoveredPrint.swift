@@ -4,8 +4,7 @@ import ScanTailorCore
 /// The print of a page that no box of an OCR result covers: rows of glyph-sized pieces of ink, gathered into blocks, and
 /// lone figures. Lengths are in inches of the page.
 ///
-/// The limits were set on 18 samples of the corpus (session 8 of the remediation of v1.1.0): of the figures it finds,
-/// those Tesseract reads with confidence are print on every sample but the two with print showing through.
+/// The limits were set on 26 samples of the corpus at 600 and 300 DPI (session 8 of the remediation of v1.1.0).
 struct UncoveredPrint {
     /// A place to read again.
     struct Region: Equatable {
@@ -41,6 +40,11 @@ struct UncoveredPrint {
     static let figureInk = 0.45
     /// Pieces read that the measure takes.
     static let typeSample = 50
+    /// A stain has company: this many specks within this distance make a mark one of theirs. Marks of print have at most
+    /// ten round them, also on foxed pages; the streaks and stains Tesseract takes for a letter have thirteen or more.
+    static let stainSpecks = 12, stainReach = 0.25
+    /// A speck is this long, and has less than ``figureInk`` of the ink of the largest piece of the mark.
+    static let speck = 0.008...0.12
     /// More lone figures than this are the dots of a picture or the dirt of a page: none is read.
     static let maxFigures = 100
     /// The places to read, from top to bottom.
@@ -65,8 +69,9 @@ struct UncoveredPrint {
         }
         self.covers = covers
         self.dpi = d
-        var glyphs: [InkPieces.Divided] = [], covered: [Int] = [], bars: [Rect2I] = []
+        var glyphs: [InkPieces.Divided] = [], covered: [Int] = [], bars: [Rect2I] = [], specks: [InkPieces.Divided] = []
         for piece in InkPieces.measured(against: covers, of: bitmap) {
+            if Self.speck.contains(Double(max(piece.box.width, piece.box.height)) / d), Self.isLeftOut(piece) { specks.append(piece) }
             guard Self.isGlyph(piece, dpi: d) else {
                 if Double(piece.box.height) > Self.glyphHeight.upperBound * d, piece.box.height > 6 * piece.box.width { bars.append(piece.box) }
                 continue
@@ -85,7 +90,7 @@ struct UncoveredPrint {
                 continue
             }
             regions += long.map { Region(kind: .line, box: $0.box) }
-            regions += rows.filter { $0.pieces.count < Self.linePieces && Self.isLoneFigure($0, covers: covers, typeInk: typeInk, dpi: d) }
+            regions += rows.filter { $0.pieces.count < Self.linePieces && Self.isLoneFigure($0, covers: covers, typeInk: typeInk, dpi: d) && !Self.isStain($0, among: specks, dpi: d) }
                 .map { Region(kind: .figure, box: $0.box) }
         }
         if regions.count(where: { $0.kind == .figure }) > Self.maxFigures { regions.removeAll { $0.kind == .figure } }
@@ -103,7 +108,10 @@ struct UncoveredPrint {
         let local = covers.map { $0.offsetBy(dx: -inner.minX, dy: -inner.minY) }
         let dropped = Set(InkPieces.measured(against: local, of: ink).filter { piece in
             let w = Double(piece.box.width), h = Double(piece.box.height)
-            return !Self.isLeftOut(piece) || w > Self.glyphWidth.upperBound * dpi && h < Self.glyphHeight.lowerBound * dpi
+            // What the crop cuts is not of the region, which has a margin all round: a rule cut short, a letter of a neighbour.
+            let isCut = piece.box.minX == 0 && inner.minX > 0 || piece.box.minY == 0 && inner.minY > 0
+                || piece.box.maxX == inner.width && inner.maxX < page.maxX || piece.box.maxY == inner.height && inner.maxY < page.maxY
+            return isCut || !Self.isLeftOut(piece) || w > Self.glyphWidth.upperBound * dpi && h < Self.glyphHeight.lowerBound * dpi
                 || h > 0.6 * dpi
         }.map(\.box))
         let kept = dropped.isEmpty ? ink : ConnectedComponentAnalyzer.filterComponents(in: ink) { !dropped.contains($0.boundingBox) }
@@ -211,5 +219,17 @@ struct UncoveredPrint {
             guard let shared = cover.intersection(near) else { return false }
             return 5 * shared.height > row.box.height
         }
+    }
+
+    /// Whether a mark stands in a chain or a cloud of specks: a streak at the edge of the sheet, foxing, print that shows
+    /// through.
+    private static func isStain(_ row: Row, among specks: [InkPieces.Divided], dpi: Double) -> Bool {
+        let near = row.box.insetBy(dx: -Int(stainReach * dpi), dy: -Int(stainReach * dpi))
+        let limit = figureInk * Double(row.pieces.map { $0.inside.ink + $0.outside.ink }.max() ?? 0)
+        func has(_ box: Rect2I, _ x: Int, _ y: Int) -> Bool { x >= box.minX && x < box.maxX && y >= box.minY && y < box.maxY }
+        return specks.count { speck in
+            let x = (speck.box.minX + speck.box.maxX) / 2, y = (speck.box.minY + speck.box.maxY) / 2
+            return has(near, x, y) && !has(row.box, x, y) && Double(speck.inside.ink + speck.outside.ink) < limit
+        } >= stainSpecks
     }
 }

@@ -255,6 +255,48 @@ struct GapFillingOCREngineTests {
         } }
     }
 
+    @Test("A lone figure read as one small letter that is no numeral, or with an odd sign, is dropped")
+    func figureText() async throws {
+        var page = BinaryBitmap(width: Self.width, height: Self.height)
+        Self.letter(at: 1500, 300, in: &page)
+        let kept = ["7", "[12]", "– 12 –", "E", "x", "145 Lin."]
+        for text in kept + ["a", "é.", "$2", "7?", "3°", "| 4"] {
+            let rig = Rig(figure: Filler("figure") { [RecognizedTextObservation(text: text, confidence: 0.95, boundingBox: $0)] })
+            let result = try await rig.engine(Primary()).recognizeText(in: page, dpi: 600, languages: ["en-US"])
+            #expect(rig.figure.crops.count == 1)
+            #expect(result.map(\.text) == (kept.contains(text) ? [text] : []))
+        }
+    }
+
+    @Test("A mark in a chain or a cloud of specks is a stain; a few specks round a figure change nothing", arguments: [600, 300])
+    func stains(dpi: Int) async throws {
+        for (specks, read) in [(8, true), (16, false)] {
+            var page = BinaryBitmap(width: Self.width, height: Self.height)
+            Self.letter(at: 1500, 1000, in: &page)
+            // A chain over and under the mark, 0.25 in each way: specks of 0.013 x 0.02 in.
+            for i in 0..<specks {
+                let y: Int = i % 2 == 0 ? 980 - i / 2 * 18 : 1060 + i / 2 * 18
+                Self.fill(Rect2I(x: 1505, y: y, width: 8, height: 12), in: &page)
+            }
+            let rig = Rig()
+            if dpi == 300 { page = BinaryDownsampler.downsample2xPreservingWeight(page) }
+            _ = try await rig.engine(Primary()).recognizeText(in: page, dpi: dpi, languages: ["en-US"])
+            #expect((rig.figure.crops.count == 1) == read, "\(specks) specks")
+        }
+    }
+
+    @Test("A rule close to a figure is not cut into its crop")
+    func ruleNearFigure() async throws {
+        var page = BinaryBitmap(width: Self.width, height: Self.height)
+        Self.letter(at: 1500, 1000, in: &page)
+        let ink = page.countBlackPixels()
+        Self.fill(Rect2I(x: 1200, y: 1062, width: 630, height: 5), in: &page)   // 0.02 in under it, 1.05 in long
+        Self.fill(Rect2I(x: 1550, y: 700, width: 5, height: 340), in: &page)    // beside it: an upright one, 0.57 in long
+        let rig = Rig()
+        _ = try await rig.engine(Primary()).recognizeText(in: page, dpi: 600, languages: ["en-US"])
+        #expect(rig.figure.crops.map(\.black) == [ink])
+    }
+
     @Test("A filler that fails leaves the primary's result; a failing primary fails; a cancelled filler cancels")
     func failures() async throws {
         var page = BinaryBitmap(width: Self.width, height: Self.height)

@@ -76,7 +76,7 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
                 isComplete = false
                 continue
             }
-            for line in lines where Self.isText(line) {
+            for line in lines where Self.isText(line, in: region.kind) {
                 let b = line.boundingBox
                 let pixels = Rect2D(
                     x: Double(frame.minX) + b.minX * Double(frame.width), y: Double(frame.minY) + b.minY * Double(frame.height),
@@ -96,9 +96,18 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
     /// The least confidence of a filled line, whatever its length: a garbled line is worse than none. Of the lines
     /// Tesseract gives less, more are misread than right.
     static let leastConfidence: Float = 0.8
-    /// Whether what the filler read is worth keeping: it holds a letter or a figure, and is of enough confidence.
-    static func isText(_ line: RecognizedTextObservation) -> Bool {
-        line.confidence >= leastConfidence && line.text.contains { $0.isLetter || $0.isNumber }
+    /// What a lone figure can have beside letters and figures. A "$2", "3°" or "7?" is a figure misread.
+    private static let figureSigns = Set<Character>(" .,-–—()[]*:;«»'’")
+    /// The small letters that number pages.
+    private static let romanNumerals = Set<Character>("ivxlcdm")
+
+    /// Whether what the filler read is worth keeping: it holds a letter or a figure and is of enough confidence, and it is
+    /// not one small letter by itself, which is how specks and misread figures come out.
+    static func isText(_ line: RecognizedTextObservation, in kind: UncoveredPrint.Region.Kind) -> Bool {
+        let characters = line.text.filter { $0.isLetter || $0.isNumber }
+        guard !characters.isEmpty, line.confidence >= leastConfidence else { return false }
+        if characters.count == 1, characters.allSatisfy({ $0.isLowercase && !romanNumerals.contains($0) }) { return false }
+        return kind != .figure || line.text.allSatisfy { $0.isLetter || $0.isNumber || figureSigns.contains($0) }
     }
 
     /// Whether more than half of a filled line lies in the box of a line that is there already.
