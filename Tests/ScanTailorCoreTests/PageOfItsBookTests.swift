@@ -220,4 +220,32 @@ struct PageOfItsBookTests {
         #expect(again.manifest.pages.count == range.count && again.manifest.prunedPages.isEmpty)
         #expect(again.output.cleanedBitmapsAtProcessingDPI == Array(book.output.cleanedBitmapsAtProcessingDPI[(range.lowerBound - 1)..<range.upperBound]))
     }
+
+    // MARK: - Covers
+
+    @Test("A cover drawn again is a cover: left out, or drawn whole, as in its book", arguments: [CoverHandling.auto, .keep])
+    func cover(handling: CoverHandling) async throws {
+        let reader = ScanReader(scans: (0..<5).map { i -> GrayscaleBuffer in
+            guard i == 0 else { return Marks.page(dx: Marks.shift(i)) }
+            var gray = GrayscaleBuffer(width: Marks.width, height: Marks.height, dpi: 300, initialValue: 70)
+            for y in 300..<360 { for x in 400..<800 where x / 20 % 2 == 0 { gray.pixels[y * Marks.width + x] = 220 } }
+            return gray
+        })
+        func run(_ range: ClosedRange<Int>? = nil, _ book: BookProcessingManifest? = nil) async throws -> Marks.Run {
+            try await Self.run(reader, range: range, book: book) { ($0.coverHandling, $0.tint) = (handling, .halftone) }
+        }
+        let book = try await run()
+        #expect(book.manifest.covers?.map(\.scan) == [1])
+        #expect(try await run(1...1).manifest.covers?.isEmpty == true, "one scan does not show what the book's paper is like")
+        let again = try await run(1...1, book.manifest)
+        #expect(again.manifest.covers == book.manifest.covers)
+        if handling == .keep {
+            #expect(again.box(1) == book.box(1) && again.box(1) == Rect2I(x: 0, y: 0, width: Marks.width, height: Marks.height))
+            #expect(again.output.cleanedBitmapsAtProcessingDPI[0] == book.output.cleanedBitmapsAtProcessingDPI[0])
+        } else {
+            #expect(again.manifest.pages.isEmpty && again.manifest.prunedPages == book.manifest.prunedPages)
+        }
+        // The other scans have none.
+        #expect(try await run(2...3, book.manifest).manifest.covers?.isEmpty == true)
+    }
 }

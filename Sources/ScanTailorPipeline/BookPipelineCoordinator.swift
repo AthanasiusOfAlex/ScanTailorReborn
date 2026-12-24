@@ -460,6 +460,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     public var coverHandling: String?
     /// Whether the run left out blank pages at the ends (`nil` for manifests written before it was recorded).
     public var autoPruneBlankPages: Bool?
+    /// The covers found among the scans, kept or left out (empty when there are none; `nil` for manifests written before
+    /// they were recorded).
+    public var covers: [FoundCover]?
     /// The light marks that recur at one place of the scans and were left out of the book (watermarks; `nil` when there
     /// are none and for manifests written before they were looked for).
     public var leftOutMarks: [LeftOutMark]?
@@ -472,6 +475,12 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// Whether the small shapes that filled in on a soft scan were opened, and the measure behind the decision (`nil` for
     /// manifests written before it was recorded).
     public var counterOpening: CounterOpeningReport?
+
+    /// A scan recognized as a cover, or half of it, by its number in the source PDF.
+    public struct FoundCover: Sendable, Equatable, Codable {
+        public var scan: Int
+        public var finding: BookEnds.CoverFinding
+    }
 
     /// Scan number of the scan a page came from.
     public func scanNumber(of record: PageProcessingRecord) -> Int {
@@ -575,6 +584,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case scope
         case coverHandling
         case autoPruneBlankPages
+        case covers
         case leftOutMarks
         case keptLightMarks
         case keepsLightMarks
@@ -620,6 +630,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.scope = try container.decodeIfPresent(String.self, forKey: .scope)
         self.coverHandling = try container.decodeIfPresent(String.self, forKey: .coverHandling)
         self.autoPruneBlankPages = try container.decodeIfPresent(Bool.self, forKey: .autoPruneBlankPages)
+        self.covers = try container.decodeIfPresent([FoundCover].self, forKey: .covers)
         self.leftOutMarks = try container.decodeIfPresent([LeftOutMark].self, forKey: .leftOutMarks)
         self.keptLightMarks = try container.decodeIfPresent([KeptLightMark].self, forKey: .keptLightMarks)
         self.keepsLightMarks = try container.decodeIfPresent(Bool.self, forKey: .keepsLightMarks)
@@ -1821,13 +1832,19 @@ public struct BookPipelineCoordinator: Sendable {
 
         // Library cover sheets (read from the first two and the last scan) and covers (the PDF's first and last scan).
         var coverVerdicts: [Int: (verdict: BookEnds.Verdict, reason: String, part: BookEnds.CoverPart)] = [:]   // by scan index
-        let coverFindings = BookEnds.covers(
-            grounds: scanResults.map(\.header.ground),
-            sizes: source.sizes,
-            firstScan: scanNumbers.firstIndex(of: 1),
-            lastScan: scanNumbers.lastIndex(of: sourceScanCount),
-            tolerance: configuration.dimensionConsensusConfiguration.toleranceFraction
-        )
+        let coverFindings: [Int: BookEnds.CoverFinding]
+        if let known = book?.covers {
+            // Too few scans of a part of the book show what its paper is like.
+            coverFindings = Dictionary(uniqueKeysWithValues: known.compactMap { cover in scanNumbers.firstIndex(of: cover.scan).map { ($0, cover.finding) } })
+        } else {
+            coverFindings = BookEnds.covers(
+                grounds: scanResults.map(\.header.ground),
+                sizes: source.sizes,
+                firstScan: scanNumbers.firstIndex(of: 1),
+                lastScan: scanNumbers.lastIndex(of: sourceScanCount),
+                tolerance: configuration.dimensionConsensusConfiguration.toleranceFraction
+            )
+        }
         // A cover that stays is drawn whole: its scan is processed again without the paper-quad, desk and camera
         // steps, and the cover page is not cut to a content box (finding C5).
         if !configuration.coverHandling.dropsCovers && !coverFindings.isEmpty {
@@ -2935,6 +2952,7 @@ public struct BookPipelineCoordinator: Sendable {
         manifest.scope = configuration.scope?.rawValue
         manifest.coverHandling = configuration.coverHandling.rawValue
         manifest.autoPruneBlankPages = configuration.autoPruneBlankPages
+        manifest.covers = coverFindings.sorted { $0.key < $1.key }.map { .init(scan: scanNumbers[$0.key], finding: $0.value) }
         manifest.marginaliaModel = marginaliaModel
         manifest.columnGate = columnGate
         manifest.marginTypeHeight = bookLayout.typeHeight

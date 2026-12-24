@@ -28,7 +28,7 @@ public enum BookEnds {
     }
 
     /// A scan recognized as a cover.
-    public struct CoverFinding: Sendable, Equatable {
+    public struct CoverFinding: Sendable, Equatable, Codable {
         public var half: CoverPart
         /// Whether its sheet is not paper (else it is odd-sized and carries a dark area).
         public var notPaper: Bool
