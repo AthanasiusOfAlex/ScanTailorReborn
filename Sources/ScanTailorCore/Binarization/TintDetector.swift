@@ -226,6 +226,7 @@ extension TintDetector {
             var crumbs: [(piece: ConnectedComponentWithMask, core: Double)] = []
             var texture: [ConnectedComponentWithMask] = []
             var holdsPrint = false
+            var halo = BinaryBitmap(width: page.width, height: page.height, initialBlack: false)
             for piece in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: ink.cropped(to: page)) {
                 let b = piece.component.boundingBox
                 var overlap = around.cropped(to: b)
@@ -247,7 +248,7 @@ extension TintDetector {
                     if liesOnIt { holdsPrint = true }
                 } else if liesOnIt && scribbles && (isOrnament || (!isDeep && lettering.cropped(to: b).bitwiseAnd(piece.mask).countBlackPixels() == 0)) {
                     if core < configuration.printLightness { crumbs.append((piece, core)) } else { texture.append(piece) }
-                }
+                } else if liesOnIt { halo.blit(from: piece.mask, at: Point2I(x: b.minX, y: b.minY), blendMode: .or) }
             }
             // A dark crumb on the outline is a dot of the tint's rim, but beside print it may be a comma or a hyphen.
             if holdsPrint {
@@ -274,6 +275,10 @@ extension TintDetector {
             }
             // A white rim of a pixel or two round the print keeps it apart from the dots.
             pixels = pixels.subtracting(BinaryMorphology.dilateBrick(printed, width: 2 * f + 1, height: 2 * f + 1))
+            // White lettering: its strokes are the gaps in the halo, and dots in them would close them.
+            if halo.countBlackPixels() > 0 {
+                pixels = pixels.subtracting(BinaryMorphology.closeBrick(halo, width: 12 * f + 1, height: 12 * f + 1, borderFillBlack: false))
+            }
             mask.blit(from: pixels, at: Point2I(x: page.minX, y: page.minY), blendMode: .or)
             regions.append(TintRegion(box: pageBox(region.box), density: density, holdsPrint: holdsPrint))
         }

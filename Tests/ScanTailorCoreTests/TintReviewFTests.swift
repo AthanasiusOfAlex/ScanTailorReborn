@@ -53,5 +53,17 @@ struct TintReviewFTests {
         #expect(ink.subtracting(found.print).bitwiseAnd(c.printMask()).countBlackPixels() == 0)
     }
 
+    @Test("Dots do not close white lettering that the threshold shows", arguments: [100, 120])
+    func keepsWhiteLetteringOpen(grey: Int) {
+        let c = TintInvariantTests.box(grey) { $0.text("Seven points, white on grey; i.e. n. 3", 480, 900, points: 7, 245) }
+        let (found, ink) = Self.search(c.scan())
+        let line = Rect2I(x: 480, y: 850, width: 900, height: 60)
+        // The letters are the white inside the black halo of the threshold.
+        let halo = ink.cropped(to: line), dots = found.layer.mask.cropped(to: line)
+        let letters = BinaryMorphology.closeBrick(halo, width: 25, height: 25, borderFillBlack: false).subtracting(halo)
+        #expect(letters.countBlackPixels() > 3000)
+        #expect(dots.bitwiseAnd(letters).countBlackPixels() * 50 < letters.countBlackPixels())
+    }
+
 }
 #endif
