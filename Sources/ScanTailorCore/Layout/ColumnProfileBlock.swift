@@ -61,6 +61,12 @@ extension ContentBoxDetector {
     /// 2. **The gate.** At least 5 pages with a profile and a body at least 4 in tall; the 10th to 90th percentile
     ///    spread of their text blocks' widths at least 0.3 in, and that of their columns' widths at most 0.15 in.
     ///    The book's column width is the median of the latter.
+    ///    And what makes the blocks differ must be side notes (all three, as a bibliography, an index, a dictionary or a
+    ///    dialogue with outdented first lines meets the first two):
+    ///    - on at least two thirds of these pages a piece of a note stands free to the left of the columns
+    ///      (``hasNote(_:beside:left:strip:scale:)``), and on at least two thirds to the right of them;
+    ///    - the notes stand behind a strip of little ink, which an outdented line crosses: the median of
+    ///      ``whiteStripShares(in:block:columns:inch:)`` is at most 0.3.
     /// 3. **The block.** A page whose text block is more than 0.1 in wider than that gets the window of the column
     ///    width with the clearest step at both its ends (``columnWindow(in:block:width:)``) as the block's columns,
     ///    when that step is over 0.25; the rows stay. ``DetectionResult/marginaliaBoxes`` follow the new block.
@@ -72,15 +78,21 @@ extension ContentBoxDetector {
     /// - Returns: The results in the same order.
     public static func settleTextBlocks(_ detections: [DetectionResult], dpi: Int) -> [DetectionResult] {
         let inch = Double(max(72, dpi))
-        var released: [Double] = [], columns: [Double] = []
+        var released: [Double] = [], columns: [Double] = [], whiteStrips: [Double] = []
+        var notesLeft = 0, notesRight = 0
         for page in detections {
             guard let profile = page.columnProfile, let block = page.textBlockBox, let body = page.mainBodyBox,
                   Double(body.height) >= 4.0 * inch, let found = profileColumns(of: profile, block: block) else { continue }
             released.append(Double(block.width) / inch)
             columns.append(Double(found.count * profile.strip) / inch)
+            whiteStrips += whiteStripShares(in: profile, block: block, columns: found, inch: inch)
+            if hasNote(page, beside: found, left: true, strip: profile.strip, scale: inch / 600) { notesLeft += 1 }
+            if hasNote(page, beside: found, left: false, strip: profile.strip, scale: inch / 600) { notesRight += 1 }
         }
         func spread(_ widths: [Double]) -> Double { (percentile(widths, 0.9) ?? 0) - (percentile(widths, 0.1) ?? 0) }
         guard released.count >= 5, spread(released) >= 0.3, spread(columns) <= 0.15,
+              3 * min(notesLeft, notesRight) >= 2 * released.count,
+              let whiteStrip = percentile(whiteStrips, 0.5), whiteStrip <= 0.3,
               let columnWidth = percentile(columns, 0.5) else { return detections }
         return detections.map { page in
             guard let profile = page.columnProfile, let block = page.textBlockBox,
@@ -88,6 +100,44 @@ extension ContentBoxDetector {
                   let window = columnWindow(in: profile, block: block, width: columnWidth * inch) else { return page }
             return page.withTextBlock(Rect2I(minX: window.lowerBound, minY: block.minY, maxX: window.upperBound, maxY: block.maxY))
         }
+    }
+
+    /// Whether a piece of a side note stands free beside the page's columns: a retained glyph-like cluster of at least
+    /// four pieces (a word; a line or verse number has fewer), level with the body and wholly outside `columns` to
+    /// within a strip. An outdented word is part of its line, and never stands so.
+    ///
+    /// Measured: on 13 to 15 of 16 pages of vasquez.1631 and vasquez.1614 on each side; the nearest other book is SLE.2,
+    /// 11 of 15 at the left and 7 at the right.
+    static func hasNote(_ page: DetectionResult, beside columns: Range<Int>, left: Bool, strip: Int, scale: Double) -> Bool {
+        guard let body = page.mainBodyBox else { return false }
+        return page.retainedClusters.contains { cluster in
+            let box = cluster.exactBounds
+            return (cluster.pieceCount ?? 0) >= 4 && box.maxY > body.minY && box.minY < body.maxY
+                && (left ? box.maxX <= (columns.lowerBound + 1) * strip : box.minX >= (columns.upperBound - 1) * strip)
+                && isGlyphLike(cluster, scale: scale)
+        }
+    }
+
+    /// How empty the page is just beside its columns: for each side where the text block runs more than 0.1 in past
+    /// them, the share of inked rows on the emptiest of the eight strips outside them, over the median share of the
+    /// block's middle half. Medians per book: vasquez.1631 0.07, vasquez.1614 0.19; hanging entries 0.5.
+    static func whiteStripShares(in profile: ColumnProfile, block: Rect2I, columns: Range<Int>, inch: Double) -> [Double] {
+        let count = profile.inked.count, reach = 8
+        let first = max(0, block.minX / profile.strip), end = min(count, block.maxX / profile.strip)
+        let quarter = (end - first) / 4
+        guard first + quarter < end - quarter,
+              let median = percentile(profile.inked[(first + quarter)..<(end - quarter)].map(Double.init), 0.5), median > 0 else { return [] }
+        func emptiest(_ strips: Range<Int>) -> Double {
+            Double(profile.inked[strips.clamped(to: 0..<count)].min() ?? 0) / median
+        }
+        var shares: [Double] = []
+        if Double(columns.lowerBound * profile.strip - block.minX) > 0.1 * inch {
+            shares.append(emptiest((columns.lowerBound - reach)..<columns.lowerBound))
+        }
+        if Double(block.maxX - columns.upperBound * profile.strip) > 0.1 * inch {
+            shares.append(emptiest(columns.upperBound..<(columns.upperBound + reach)))
+        }
+        return shares
     }
 
     /// The strips of the page's columns: from the first to the last strip inside `block` whose share of inked rows is at
