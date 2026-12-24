@@ -287,7 +287,7 @@ extension BookPipelineCoordinator {
             String(reflecting: c.rectifierConfiguration),
             "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=1",
             String(reflecting: c.deskMaskerConfiguration),
-            "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence)",
+            "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence);depth=sustained",
             "pageSize=\(String(reflecting: effectivePageSize))",
             "accelerator=\(String(reflecting: type(of: accelerator)))",
             "ocr=\(ocrEngine?.cacheIdentity ?? "none");languages=\(c.ocrLanguages)",

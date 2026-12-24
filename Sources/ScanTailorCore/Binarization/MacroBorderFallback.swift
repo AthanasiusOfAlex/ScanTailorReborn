@@ -29,7 +29,7 @@ public struct MacroBorderResult: Sendable, Equatable, Codable {
     /// Excised depth, as a fraction of the page dimension perpendicular to each side.
     public var excisedDepthBySide: DocumentQuadDetection.SideMetrics
     /// Candidates examined and refused, as `"<side>:<reason>"`
-    /// (`tooDeep`, `shortSpan`, `notSolid`, `textLike`).
+    /// (`tooDeep`, `shortSpan`, `notSolid`, `notSustained`, `textLike`).
     public var rejectedCandidates: [String]
 
     /// `true` when at least one block was erased.
@@ -150,6 +150,10 @@ extension BorderAndSpeckleCleaner {
     /// page, then a solid run of dark cells must follow. Contiguous valid lines form a
     /// candidate, which is erased only if it is deeper than the standard strip limit, no
     /// deeper than `maxDepthRatio`, and spans at least `minSpanRatio` of the edge.
+    ///
+    /// The candidate is erased to the depth it *sustains* over `sustainedDepthLines` adjacent lines, not to the
+    /// deepest single line: a thin rim along the edge and one line of type beside it are one run, and the depth of
+    /// that line would take the line starts all along the rim.
     public func removeMacroBorderBlocks(
         from bitmap: borrowing BinaryBitmap,
         context: MacroBorderContext
@@ -292,10 +296,17 @@ extension BorderAndSpeckleCleaner {
                     result.rejectedCandidates.append("\(name):notSolid")
                     continue
                 }
+                let depth = Self.sustainedDepth(of: lineDepth[run.start...run.end])
+                guard depth > 0 else {
+                    result.rejectedCandidates.append("\(name):notSustained")
+                    continue
+                }
                 let candidateRect = Self.macroRect(
-                    side: side, run: run, maxDepth: maxDepth, cell: cell, pageWidth: width, pageHeight: height
+                    side: side, run: run, maxDepth: depth, cell: cell, pageWidth: width, pageHeight: height
                 )
-                if Self.blankRowFraction(of: candidateRect, in: bitmap) > cfg.maxBlankRowFraction {
+                if Self.blankRowFraction(of: candidateRect, in: bitmap) > cfg.maxBlankRowFraction
+                    || Self.lineGapFractionBesideRim(of: candidateRect, side: side, in: bitmap) > cfg.maxBlankRowFraction
+                {
                     result.rejectedCandidates.append("\(name):textLike")
                     continue
                 }
@@ -306,7 +317,9 @@ extension BorderAndSpeckleCleaner {
                     max(0, rect.x0 - cell), max(0, rect.y0 - cell),
                     min(width, rect.x1 + cell), min(height, rect.y1 + cell)
                 ))
-                result.excisedDepthBySide[side] = max(result.excisedDepthBySide[side], depthFraction)
+                result.excisedDepthBySide[side] = max(
+                    result.excisedDepthBySide[side], Double(depth * cell) / Double(pageDepth)
+                )
             }
         }
 
@@ -356,6 +369,65 @@ extension BorderAndSpeckleCleaner {
         case .top: return (a0, 0, a1, depthPx)
         case .bottom: return (a0, pageHeight - depthPx, a1, pageHeight)
         }
+    }
+
+    /// Adjacent grid lines over which a block must keep a depth for it to count. A line of body type is one or two
+    /// cells tall (a cell is 1/64 of the page's short side) with a gap after it.
+    private static let sustainedDepthLines = 3
+
+    /// The greatest depth, in cells, that `sustainedDepthLines` adjacent lines of the run all reach; `0` when no
+    /// such group of lines exists.
+    static func sustainedDepth(of depths: ArraySlice<Int?>) -> Int {
+        var best = 0
+        for start in depths.indices.dropLast(sustainedDepthLines - 1) {
+            let least = depths[start..<(start + sustainedDepthLines)].map { $0 ?? 0 }.min() ?? 0
+            best = max(best, least)
+        }
+        return best
+    }
+
+    /// The blank rows *between* the rows with black, measured beside a solid rim at the edge of a left or right
+    /// candidate, as a fraction of the rows from the first to the last with black.
+    ///
+    /// A rim blackens every pixel row, so the line gaps of text beside it do not show in
+    /// ``blankRowFraction(of:in:)``. Returns `0` without a rim, and when the solid part fills half of the rectangle
+    /// or more: then the candidate is a block, whatever its inner edge looks like. Rows above the first and below the
+    /// last black row do not count, so a wedge has no gaps.
+    private static func lineGapFractionBesideRim(
+        of rect: (x0: Int, y0: Int, x1: Int, y1: Int),
+        side: DocumentQuadDetection.Side,
+        in bitmap: borrowing BinaryBitmap
+    ) -> Double {
+        guard side == .left || side == .right, rect.x1 > rect.x0, rect.y1 > rect.y0 else { return 0 }
+        let depth = rect.x1 - rect.x0
+        let rowCount = rect.y1 - rect.y0
+        func column(_ d: Int) -> Int { side == .left ? rect.x0 + d : rect.x1 - 1 - d }
+
+        var rimEnd = 0
+        for d in 0..<depth {
+            var black = 0
+            for y in rect.y0..<rect.y1 where bitmap[column(d), y] { black += 1 }
+            if black * 4 >= rowCount * 3 { rimEnd = d + 1 }
+        }
+        guard rimEnd > 0, rimEnd * 2 < depth else { return 0 }
+
+        let limit = max(1, (depth - rimEnd) / 50)
+        var first: Int?
+        var last = 0
+        var inked = 0
+        for y in rect.y0..<rect.y1 {
+            var black = 0
+            for d in rimEnd..<depth where bitmap[column(d), y] {
+                black += 1
+                if black >= limit { break }
+            }
+            guard black >= limit else { continue }
+            if first == nil { first = y }
+            last = y
+            inked += 1
+        }
+        guard let first else { return 0 }
+        return 1.0 - Double(inked) / Double(last - first + 1)
     }
 
     /// Fraction of the rectangle's pixel rows containing (almost) no black — text has line gaps.

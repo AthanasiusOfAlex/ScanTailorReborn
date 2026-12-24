@@ -128,6 +128,62 @@ struct MacroBorderFallbackTests {
         #expect(gutterOut == cleaner.clean(gutterPage))
     }
 
+    /// Lines of type 12 px tall every 24 px, dense enough for their cells to count as dark.
+    static func typeLines(_ page: inout BinaryBitmap, x0: Int, x1: Int, y0: Int, y1: Int) {
+        for lineTop in stride(from: y0, to: y1, by: 24) {
+            for x in stride(from: x0, to: x1, by: 8) { fill(&page, x0: x, y0: lineTop, x1: x + 5, y1: lineTop + 12) }
+        }
+    }
+
+    /// A thin black rim down the left side that turns along the foot, as a paper edge does after the dewarp. The
+    /// foot makes it too wide for the strip rules of `removeScanBorders`, so it reaches the fallback.
+    static func rim(_ page: inout BinaryBitmap, from y0: Int) {
+        fill(&page, x0: 3, y0: y0, x1: 12, y1: 996)
+        fill(&page, x0: 3, y0: 986, x1: 260, y1: 996)
+    }
+
+    @Test("A rim along the edge does not take the line starts beside it: one line of type is not the depth of the block")
+    func rimBesideTextKeepsLineStarts() {
+        // gury.1866 p9 in v1.1.0: a thin black rim, and just above its upper end a line of type that the scan from
+        // the edge reaches. The run of lines took the depth of that one line, and the rim filled the line gaps.
+        var page = BinaryBitmap(width: Self.width, height: Self.height)
+        Self.typeLines(&page, x0: 72, x1: 200, y0: 372, y1: 816)
+        let type = Self.blackCount(page, x0: 60, y0: 0, x1: 800, y1: 980)
+        Self.rim(&page, from: 396)
+
+        let cleaner = BorderAndSpeckleCleaner(configuration: .init(despeckle: false))
+        let (cleaned, result) = cleaner.clean(page, fallback: Self.context([.left]))
+        #expect(Self.blackCount(cleaned, x0: 60, y0: 0, x1: 800, y1: 980) == type, "no line start may go")
+        #expect(Self.blackCount(cleaned, x0: 0, y0: 400, x1: 12, y1: 816) == 0, "the rim itself is junk")
+        #expect(result?.didExcise == true)
+        #expect((result?.excisedDepthBySide.left ?? 1) < 0.05)
+    }
+
+    @Test("Type that begins right beside a rim is text-like: the rim must not fill its line gaps")
+    func rimTouchingTextIsTextLike() {
+        // Type of 40 px (more than three cells) every 60 px, one empty cell away from the rim.
+        var page = BinaryBitmap(width: Self.width, height: Self.height)
+        for lineTop in stride(from: 240, to: 840, by: 60) {
+            for x in stride(from: 26, to: 200, by: 12) { Self.fill(&page, x0: x, y0: lineTop, x1: x + 8, y1: lineTop + 40) }
+        }
+        let type = Self.blackCount(page, x0: 20, y0: 0, x1: 800, y1: 980)
+        Self.rim(&page, from: 240)
+
+        let cleaner = BorderAndSpeckleCleaner(configuration: .init(despeckle: false))
+        let (cleaned, result) = cleaner.clean(page, fallback: Self.context([.left]))
+        #expect(Self.blackCount(cleaned, x0: 20, y0: 0, x1: 800, y1: 980) == type)
+        #expect(result?.rejectedCandidates.contains("left:textLike") == true)
+    }
+
+    @Test("A solid wedge is still excised over its whole depth")
+    func wedgeExcised() {
+        var page = Self.textPage()
+        for y in 250..<650 { Self.fill(&page, x0: 3, y0: y, x1: 264 - (y - 250) / 2, y1: y + 1) }
+        let (cleaned, result) = BorderAndSpeckleCleaner().clean(page, fallback: Self.context([.left]))
+        #expect(result?.didExcise == true)
+        #expect(Self.blackCount(cleaned, x0: 0, y0: 240, x1: 290, y1: 660) == 0)
+    }
+
     @Test("No context means identical output and no telemetry; a disabled configuration also passes through")
     func passthrough() {
         var page = Self.textPage()

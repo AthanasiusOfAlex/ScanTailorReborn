@@ -188,7 +188,8 @@ On Vermeersch 1932 (200 DPI, 1-bit), the outer tenth of the worst page holds 0.3
   - A coarse grid (cell = short side / 64) marks cells dark at a black density of 0.30 or more.
   - From each eligible edge, a scan may cross empty cells for up to 10 % of the page, then must find a solid dark run (solidity at least 0.85).
   - A candidate is accepted when it is deeper than the strip limit, at most 35 % deep, and at least 15 % of the edge long.
-  - It must not be **text-like**: at most 15 % of its pixel rows may be blank. Text has line gaps; binarized wood grain (noisy, about 40 % black) and solid blocks have none. Density alone cannot tell them apart.
+  - It is erased to the depth that three adjacent cells along the edge all reach, not to its deepest cell: a thin rim with one line of type beside it is one candidate, and the depth of that line would take the line starts along the whole rim (gury.1866, page 9, in v1.1.0).
+  - It must not be **text-like**: at most 15 % of its pixel rows may be blank. A solid rim at the left or right edge is left out of the count when it fills less than half of the candidate, since it blackens every row. Text has line gaps; binarized wood grain (noisy, about 40 % black) and solid blocks have none. Density alone cannot tell them apart.
 - **When it runs.** Only when the page's geometry is marginal: `quad:rejected`, a quad with confidence below 0.70, `occluded`, `cornerFallback`, `lowContrastDesk`, a capped or skipped mask, or an override set to `forced`. The gutter side of a split page is never eligible.
 - **Overrides.** `--no-border-fallback`, or the page's `borderFallback` set to `automatic`, `forced` or `disabled`.
 
