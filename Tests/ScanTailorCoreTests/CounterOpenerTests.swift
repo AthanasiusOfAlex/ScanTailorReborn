@@ -261,6 +261,30 @@ struct CounterOpenerTests {
         #expect(CounterOpener.solidWords(in: page, box: box, coreHeight: 25, dpi: 600).isEmpty)
     }
 
+    @Test("A solid word is found where it hangs together with the next line, a neighbour or a strip; a title or a rule is not one")
+    func solidWordsInLargerPieces() {
+        var page = BinaryBitmap(width: 1600, height: 900)
+        func fill(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ black: Bool = true) {
+            for v in y..<(y + h) { for u in x..<(x + w) { page[u, v] = black } }
+        }
+        func open(_ x: Int, _ y: Int) {         // a word with its openings
+            fill(x, y, 200, 48)
+            for u in stride(from: x + 10, to: x + 190, by: 20) { fill(u, y + 8, 10, 32, false) }
+        }
+        fill(100, 100, 160, 48); open(260, 100)                     // a solid word and an open one, run together
+        open(700, 100); fill(740, 148, 10, 40); fill(700, 188, 160, 48) // a solid word under an open one
+        fill(1200, 60, 10, 270); fill(1210, 180, 150, 48)           // a solid word and a strip
+        open(100, 500); fill(140, 548, 10, 40); open(100, 588)      // two open words
+        fill(600, 500, 130, 130); fill(600, 630, 400, 60)           // the strokes of a title
+        fill(100, 800, 1200, 12)                                    // a rule
+        let words = CounterOpener.solidWords(
+            in: page, box: Rect2I(x: 40, y: 40, width: 1500, height: 820), coreHeight: 50, dpi: 600)
+        #expect(words.count == 3, "\(words)")
+        for (x, y) in [(160, 124), (780, 210), (1280, 204)] {
+            #expect(words.contains { $0.minX <= x && x < $0.maxX && $0.minY <= y && y < $0.maxY && $0.width < 260 }, "\(x), \(y): \(words)")
+        }
+    }
+
     @Test("The run lists a page with filled-in shapes only where they were not opened, and a word that stays solid")
     func listedPages() async throws {
         var page = Self.blank(1800, 1500)

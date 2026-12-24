@@ -376,38 +376,71 @@ public enum CounterOpener {
         }.count
     }
 
-    /// The words of the part of `page` in `box` that are solid bars of ink: pieces of the height of a line of text, longer
-    /// than high, that are at least 87 % ink over a band of 0.6 of the core height.
+    /// The words of the part of `page` in `box` that are solid bars of ink, or hold such a bar.
+    ///
+    /// Either the whole piece is one: of the height of a line of text, longer than high, with at least 87 % ink over a band
+    /// of 0.6 of the core height. Or a stretch of the piece is: 2.5 core heights long, with at least 95 % ink over such a
+    /// band. The stretch finds a word that hangs together with a neighbour, with the line below or with a strip at the edge
+    /// of the scan; it is not looked for in larger type, whose strokes are as thick (a piece with strokes of more than 0.65
+    /// of the core height: the words of vasquez.1631 have up to 0.56, the title of vermeersch.1932 0.72 to 0.81).
+    /// - Returns: The box of each such piece, or of the solid part of it.
     public static func solidWords(in page: borrowing BinaryBitmap, box: Rect2I, coreHeight: Double, dpi: Int) -> [Rect2I] {
         let part = page.cropped(to: box)
         let halves = dpi >= 450 && part.width >= 2 && part.height >= 2
         let ink = InkRuns(halves ? BinaryDownsampler.downsample2xPreservingWeight(part) : part)
         let core = halves ? coreHeight / 2 : coreHeight
-        let band = max(3, Int((0.6 * core).rounded()))
-        var rows = [Int: [Int]]()   // by piece, the ink of its rows
-        for (i, piece) in ink.pieces.enumerated() {
+        let band = max(3, Int((0.6 * core).rounded())), length = max(3, Int((2.5 * core).rounded()))
+        var runs = [Int: [Int32]]()     // of the pieces that may be a word, or hold one
+        for (i, piece) in ink.pieces.enumerated() where piece.height >= band {
             let width = Double(piece.width), height = Double(piece.height)
-            guard height >= 0.65 * core, height <= 1.9 * core, piece.height >= band,
-                  width >= 1.6 * core, width >= 1.3 * height, width <= 16 * core else { continue }
-            rows[i] = [Int](repeating: 0, count: piece.height)
+            guard height >= 0.65 * core, height <= 2 * textHeight * core, width >= 1.6 * core, width <= 30 * core,
+                  20 * piece.ink >= 19 * band * min(length, Int(1.6 * core)) || 100 * piece.ink >= 87 * band * piece.width else { continue }
+            runs[i] = []
         }
-        guard !rows.isEmpty else { return [] }
-        for run in ink.runs {
-            rows[Int(run.piece)]?[Int(run.y) - ink.pieces[Int(run.piece)].minY] += Int(run.end - run.start)
-        }
+        guard !runs.isEmpty else { return [] }
+        for (k, run) in ink.runs.enumerated() { runs[Int(run.piece)]?.append(Int32(k)) }
         let factor = halves ? 2 : 1
-        return rows.keys.sorted().compactMap { i in
-            guard let counts = rows[i] else { return nil }
-            let piece = ink.pieces[i]
-            var sum = counts[..<band].reduce(0, +), most = sum
-            for y in band..<max(band, counts.count) {
-                sum += counts[y] - counts[y - band]
-                most = max(most, sum)
+        return runs.keys.sorted().compactMap { i in
+            guard let own = runs[i] else { return nil }
+            let piece = ink.pieces[i], width = Double(piece.width), height = Double(piece.height)
+            func rect(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int) -> Rect2I {
+                Rect2I(minX: box.minX + factor * x0, minY: box.minY + factor * y0, maxX: box.minX + factor * x1, maxY: box.minY + factor * y1)
             }
-            guard Double(most) >= 0.87 * Double(band * piece.width) else { return nil }
-            return Rect2I(
-                minX: box.minX + factor * piece.minX, minY: box.minY + factor * piece.minY,
-                maxX: box.minX + factor * piece.maxX, maxY: box.minY + factor * piece.maxY)
+            if height <= 1.9 * core, width >= 1.3 * height, width <= 16 * core {
+                var rows = [Int](repeating: 0, count: piece.height)
+                for k in own { rows[Int(ink.runs[Int(k)].y) - piece.minY] += Int(ink.runs[Int(k)].end - ink.runs[Int(k)].start) }
+                var sum = rows[..<band].reduce(0, +), most = sum
+                for y in band..<max(band, rows.count) {
+                    sum += rows[y] - rows[y - band]
+                    most = max(most, sum)
+                }
+                if Double(most) >= 0.87 * Double(band * piece.width) { return rect(piece.minX, piece.minY, piece.maxX, piece.maxY) }
+            }
+            guard piece.width >= length, height >= 0.8 * core, piece.strokeWidth <= 0.65 * core else { return nil }
+            // The ink above and to the left of every pixel of the piece.
+            let w = piece.width + 1
+            var sums = [Int32](repeating: 0, count: w * (piece.height + 1))
+            for k in own {
+                let run = ink.runs[Int(k)], row = (Int(run.y) - piece.minY + 1) * w
+                for x in Int(run.start)..<Int(run.end) { sums[row + x - piece.minX + 1] = 1 }
+            }
+            for y in 1...piece.height {
+                var line: Int32 = 0
+                for x in 1..<w {
+                    line += sums[y * w + x]
+                    sums[y * w + x] = line + sums[(y - 1) * w + x]
+                }
+            }
+            var solid: (x0: Int, y0: Int, x1: Int, y1: Int)?
+            for y in 0...(piece.height - band) {
+                for x in 0...(piece.width - length) {
+                    let black = sums[(y + band) * w + x + length] - sums[y * w + x + length] - sums[(y + band) * w + x] + sums[y * w + x]
+                    guard 20 * Int(black) >= 19 * band * length else { continue }
+                    let found = solid ?? (x, y, x, y)
+                    solid = (min(found.x0, x), min(found.y0, y), max(found.x1, x + length), max(found.y1, y + band))
+                }
+            }
+            return solid.map { rect(piece.minX + $0.x0, piece.minY + $0.y0, piece.minX + $0.x1, piece.minY + $0.y1) }
         }
     }
 }
