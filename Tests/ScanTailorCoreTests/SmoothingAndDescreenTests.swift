@@ -394,9 +394,14 @@ struct SmoothingAndDescreenTests {
     /// Block text on a 200 DPI page whose left band is shaded by error diffusion: darkest at the edge, fading
     /// to nothing at `bandWidth`.
     static func ditheredPage(bandWidth: Int = 110) -> (page: GrayscaleBuffer, text: BinaryBitmap) {
-        let width = 400
-        let height = 600
-        let text = blockText(width: width, height: height)
+        let text = blockText(width: 400, height: 600)
+        return (dithered(text, bandWidth: bandWidth), text)
+    }
+
+    /// `text` as a 200 DPI scan with the shaded left band of ``ditheredPage(bandWidth:)`` laid over it.
+    static func dithered(_ text: BinaryBitmap, bandWidth: Int = 110) -> GrayscaleBuffer {
+        let width = text.width
+        let height = text.height
         var ink = text
         var error = [Double](repeating: 0, count: (width + 2) * (height + 1))
         for y in 0..<height {
@@ -412,7 +417,7 @@ struct SmoothingAndDescreenTests {
                 error[index + (width + 2) + 1] += residue * 1 / 16
             }
         }
-        return (gray(from: ink, dpi: 200), text)
+        return gray(from: ink, dpi: 200)
     }
 
     @Test("A page without dither, and a page that is not bilevel, are left alone")
@@ -506,6 +511,123 @@ struct SmoothingAndDescreenTests {
             }
         }
         #expect(Double(kept) >= 0.85 * Double(expected), "\(kept) of \(expected) text pixels kept")
+    }
+
+    /// A small printed mark or a clump of dither: a solid block at `x`, `y`.
+    struct Block: Sendable, CustomTestStringConvertible {
+        let name: String
+        let x: Int, y: Int, width: Int, height: Int
+        var testDescription: String { "\(name), \(width)x\(height) at \(x),\(y)" }
+    }
+
+    /// Marks of type of 4 to 9 pixels in the shaded band, among the block letters (6x10, a line every 20 rows).
+    static let smallMarks: [Block] = [
+        Block(name: "dot of an i", x: 48, y: 95, width: 2, height: 2),
+        Block(name: "dot of an i", x: 36, y: 115, width: 3, height: 2),
+        Block(name: "dot of an i", x: 24, y: 134, width: 3, height: 3),
+        Block(name: "accent", x: 60, y: 154, width: 4, height: 2),
+        Block(name: "full stop", x: 54, y: 188, width: 2, height: 2),
+        Block(name: "full stop", x: 42, y: 208, width: 3, height: 2),
+        Block(name: "apostrophe", x: 42, y: 219, width: 2, height: 4),
+        Block(name: "upper dot of a colon", x: 65, y: 243, width: 3, height: 2),
+        Block(name: "lower dot of a colon", x: 65, y: 248, width: 3, height: 2),
+    ]
+
+    /// The clumps error diffusion makes by itself: the same sizes, where there is no line of type.
+    static let ditherClumps: [Block] = [
+        Block(name: "clump", x: 48, y: 312, width: 2, height: 2),
+        Block(name: "clump", x: 30, y: 316, width: 3, height: 2),
+        Block(name: "clump", x: 60, y: 352, width: 2, height: 4),
+        Block(name: "clump", x: 24, y: 356, width: 3, height: 3),
+    ]
+
+    /// Block text with ``smallMarks``, ``ditherClumps`` and a footnote rule two pixels thick at row 334.
+    static func pageOfSmallMarks() -> GrayscaleBuffer {
+        var text = blockText(width: 400, height: 600)
+        fill(&text, x0: 0, y0: 300, x1: 400, y1: 372, black: false)
+        fill(&text, x0: 14, y0: 334, x1: 200, y1: 336)
+        for block in smallMarks + ditherClumps {
+            fill(&text, x0: block.x, y0: block.y, x1: block.x + block.width, y1: block.y + block.height)
+        }
+        return dithered(text)
+    }
+
+    @Test("Small marks of type in the dither zone are text; clumps of dither of the same size are not")
+    func smallMarksSurviveDescreening() throws {
+        let page = Self.pageOfSmallMarks()
+        let layers = try #require(BilevelDescreener().analyze(page))
+        let binarizer = AdaptiveBinarizer(configuration: BookPipelineCoordinator.Configuration().binarizerConfiguration)
+        let printed = binarizer.binarize(
+            BilevelPageRenderer.render(page, layers: layers, to: Size2I(width: 1200, height: 1800), dpi: 600),
+            accelerator: PortableComputeAccelerator()
+        )
+        /// Share of the block that is text, and share of it that is black on the thresholded page.
+        func shares(_ block: Block) -> (text: Double, printed: Double) {
+            var text = 0
+            var black = 0
+            for y in block.y..<(block.y + block.height) {
+                for x in block.x..<(block.x + block.width) {
+                    if layers.text[y * layers.width + x] == 255 { text += 1 }
+                    if printed[3 * x + 1, 3 * y + 1] { black += 1 }
+                }
+            }
+            let area = Double(block.width * block.height)
+            return (Double(text) / area, Double(black) / area)
+        }
+        for mark in Self.smallMarks {
+            #expect(layers.zone[mark.y * layers.width + mark.x] > 0, "\(mark) is not in the zone")
+            let share = shares(mark)
+            #expect(share.text == 1 && share.printed == 1, "\(mark): text \(share.text), printed \(share.printed)")
+        }
+        for clump in Self.ditherClumps {
+            let share = shares(clump)
+            #expect(share.text == 0 && share.printed == 0, "\(clump): text \(share.text), printed \(share.printed)")
+        }
+        // The part of the rule in the shade; the rest of it lies on clean paper.
+        let rule = shares(Block(name: "rule", x: 14, y: 334, width: 70, height: 2))
+        #expect(rule.text == 1 && rule.printed == 1, "rule: text \(rule.text), printed \(rule.printed)")
+    }
+
+    @Test("A letter of thin strokes in the dither zone is drawn as a letter, not as a blot")
+    func thinLetterInTheDitherZone() throws {
+        // An o of strokes two pixels thick in place of the block letter at 34,100: no 3x3 block in it to seed it.
+        var text = Self.blockText(width: 400, height: 600)
+        Self.fill(&text, x0: 33, y0: 100, x1: 42, y1: 110, black: false)
+        Self.fill(&text, x0: 33, y0: 100, x1: 41, y1: 110)
+        Self.fill(&text, x0: 35, y0: 102, x1: 39, y1: 108, black: false)
+        let page = Self.dithered(text)
+        let layers = try #require(BilevelDescreener().analyze(page))
+        var lost = 0
+        for y in 100..<110 {
+            for x in 33..<41 where text[x, y] && layers.text[y * 400 + x] != 255 { lost += 1 }
+        }
+        #expect(lost == 0, "\(lost) of 56 stroke pixels lost")
+        let binarizer = AdaptiveBinarizer(configuration: BookPipelineCoordinator.Configuration().binarizerConfiguration)
+        let printed = binarizer.binarize(
+            BilevelPageRenderer.render(page, layers: layers, to: Size2I(width: 1200, height: 1800), dpi: 600),
+            accelerator: PortableComputeAccelerator()
+        )
+        #expect(!printed[3 * 37, 3 * 105], "the counter of the o is filled in")
+    }
+
+    @Test("A stem worn to one pixel between two recovered ends stays one stem")
+    func wornStemInTheDitherZone() throws {
+        // An i in place of the fourth and fifth block letters of three lines: a dot, two solid ends of the stem,
+        // and between them five rows one pixel thick.
+        let lines = [100, 180, 260]
+        var text = Self.blockText(width: 400, height: 600)
+        for top in lines {
+            Self.fill(&text, x0: 0, y0: top, x1: 57, y1: top + 10, black: false)
+            Self.fill(&text, x0: 51, y0: top - 5, x1: 54, y1: top - 3)
+            Self.fill(&text, x0: 51, y0: top, x1: 54, y1: top + 2)
+            Self.fill(&text, x0: 52, y0: top + 2, x1: 53, y1: top + 7)
+            Self.fill(&text, x0: 51, y0: top + 7, x1: 54, y1: top + 10)
+        }
+        let layers = try #require(BilevelDescreener().analyze(Self.dithered(text)))
+        for top in lines {
+            let missing = (top..<(top + 10)).filter { layers.text[$0 * 400 + 52] != 255 }
+            #expect(missing.isEmpty, "the stem at row \(top) is broken at rows \(missing)")
+        }
     }
 
     // MARK: - Thresholding at double resolution
