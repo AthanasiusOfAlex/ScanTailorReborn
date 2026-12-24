@@ -43,6 +43,18 @@ struct TintNamingTests {
         } }),
     ]
 
+    @Test("A wide grey area that is not drawn is named, with every pixel of the print on the page as it was", arguments: left.map(\.name))
+    func namesWhatItLeavesWhite(name: String) throws {
+        let page = try #require(Self.left.first { $0.name == name }).draw()
+        let (found, ink) = F.search(page)
+        let isMentioned = !found.doubtful.isEmpty || !found.layer.regions.isEmpty
+        #expect(isMentioned)
+        // What is neither drawn nor black already lies in a box that is named.
+        let isSilent = Self.leavesGreyUnnamed(page, found, ink)
+        #expect(!isSilent, "a stretch of grey without a word")
+        #expect(ink.subtracting(found.print).countBlackPixels() * 500 <= ink.countBlackPixels())
+    }
+
     /// Whether a square of 0.25 in is grey all over, white in the output, and outside every box that is named.
     static func leavesGreyUnnamed(_ page: borrowing GrayscaleBuffer, _ found: TintDetector.Findings, _ ink: borrowing BinaryBitmap) -> Bool {
         for y in stride(from: 0, to: page.height - 150, by: 50) {
@@ -55,6 +67,32 @@ struct TintNamingTests {
             }
         }
         return false
+    }
+
+    @Test("Paper, a soft stain, a shadow and type are not named")
+    func namesNoPaper() {
+        let toned = Canvas(3000, 4200, paper: 215)
+        toned.lines(300, 30)
+        let halves = Canvas(3000, 4200, paper: 240)   // two leaves of different paper
+        halves.ground(0, 0, 1500, 4200, 215)
+        halves.lines(300, 30)
+        let close = Canvas(3000, 4200, paper: 200)   // close-set type on dark paper
+        for i in 0..<48 { close.text("Ad octavum dicendum quod licet magnus excessus sit in actu", 300, 300 + 78 * i, points: 9, 40, font: "Times New Roman Bold") }
+        var pages = [("close-set type", F.softened(close.scan(grain: 16), radius: 3)), ("toned paper", toned.scan(grain: 16)), ("two papers", halves.scan())]
+        for (name, light) in [("light from one side", { (x: Double, _: Double) in 1 - 0.35 * x }), ("a shadow at the gutter", { x, _ in 1 - 0.6 * exp(-x / 0.08) }),
+                              ("a soft stain", { x, y in 1 - 0.25 / (1 + exp((hypot(x - 0.5, 1.4 * (y - 0.5)) - 0.2) / 0.03)) })] as [(String, (Double, Double) -> Double)] {
+            let c = Canvas(3000, 4200)
+            c.lines(300, 30)
+            var page = c.scan()
+            for y in 0..<page.height { for x in 0..<page.width {
+                page.pixels[y * page.width + x] = UInt8(Double(page.pixels[y * page.width + x]) * light(Double(x) / Double(page.width), Double(y) / Double(page.height)))
+            } }
+            pages.append((name, page))
+        }
+        for (name, page) in pages {
+            let found = F.search(page).found
+            #expect(found.doubtful.isEmpty && found.layer.regions.isEmpty, "\(name): \(found.doubtful) \(found.layer.regions)")
+        }
     }
 
     @Test("A figure in a square under 0.25 in stays, and so does what shows a white one", arguments: [("black", 62), ("black", 100), ("black", 130), ("grey", 100), ("grey", 130), ("white", 100), ("white", 130)])

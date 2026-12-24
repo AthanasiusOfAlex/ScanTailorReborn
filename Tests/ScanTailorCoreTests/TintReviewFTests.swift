@@ -90,5 +90,33 @@ struct TintReviewFTests {
         #expect(dots.bitwiseAnd(letters).countBlackPixels() * 50 < letters.countBlackPixels())
     }
 
+    @Test("A box too large for the window is named; toned paper is not", arguments: [(1200, 3000), (2600, 2600), (2800, 3600)])
+    func namesAWideBox(width: Int, height: Int) {
+        let c = Canvas(3600, 5000)
+        c.lines(200, 3)
+        c.tint(400, 700, width, height, 212)
+        for y in stride(from: 850, to: 700 + height - 80, by: 115) { c.text("held that nothing", 460, y, points: 9.5, 40) }
+        c.lines(4500, 3)
+        let found = Self.search(c.scan()).found
+        #expect(found.layer.regions.isEmpty && found.doubtful.count == 1)
+
+        let toned = Canvas(3000, 2600, paper: 215)
+        toned.lines(250, 19)
+        #expect(Self.search(toned.scan()).found.doubtful.isEmpty)
+    }
+
+    @Test("The whole run names a shaded box on a soft scan and one in a side column")
+    func theRunNamesThem() async throws {
+        let column = Canvas(3600, 5400)
+        column.lines(200, 2)
+        column.tint(400, 500, 1200, 3000, 212)
+        for y in stride(from: 650, to: 3420, by: 115) { column.text("held that nothing is lost", 460, y, points: 9.5, 40) }
+        column.lines(5000, 2)
+        let box = TintInvariantTests.box(212) { c in for i in 0..<8 { c.text("Shaded box, line \(i): the council held that nothing is lost.", 460, 730 + 115 * i, points: 9.5, 40) } }
+        for page in [column.scan(), Self.softened(box.scan(), radius: 3)] {
+            let record = try #require(try await TintTests.run(page, tint: .halftone).manifest.pages.first)
+            #expect((record.tints?.count ?? 0) + (record.doubtfulTintBoxes?.count ?? 0) == 1)
+        }
+    }
 }
 #endif

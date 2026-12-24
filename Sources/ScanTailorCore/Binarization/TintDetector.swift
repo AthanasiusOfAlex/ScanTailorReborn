@@ -106,6 +106,9 @@ public struct TintDetector: Sendable {
         public var stripWidthInches = 0.25
         /// The least side of a tint whose rim crumbs are taken for its own, and of an uneven region that is named.
         public var wideSideInches = 0.25
+        /// The least share of the outline of a wide grey area that is a step, for it to be named: a box with a gradient fades
+        /// out on one side (0.67 and more on made-up ones; a soft stain 0.05).
+        public var minimumSharpShareOfArea = 0.60
         /// A region of this many square inches that holds nine tenths of the page's ink may be a sheet on a white bed.
         public var sheetSquareInches = 4.0
 
@@ -162,10 +165,25 @@ extension TintDetector {
         in gray: borrowing GrayscaleBuffer, ink: borrowing BinaryBitmap, keepingTintsWithPrint: Bool = true
     ) -> Findings {
         precondition(gray.width == ink.width && gray.height == ink.height, "the bitmap must be the page's own")
+        guard gray.width >= 64, gray.height >= 64 else {
+            return Findings(layer: TintLayer(regions: [], mask: BinaryBitmap(width: gray.width, height: gray.height, initialBlack: false)), print: copy ink, doubtful: [])
+        }
+        let page = Self.reduced(gray), map = Self.lightnessMap(of: page), f = map.factor
+        var findings = tints(in: gray, ink: ink, map: map, keepingTintsWithPrint: keepingTintsWithPrint)
+        // Whatever kept a wide grey area from being drawn, it is named.
+        for other in [map, Self.pageWideMap(of: page)] {
+            let known = (findings.layer.regions.map(\.box) + findings.doubtful).map { Rect2I(minX: $0.minX / f, minY: $0.minY / f, maxX: ($0.maxX + f - 1) / f, maxY: ($0.maxY + f - 1) / f) }
+            findings.doubtful += greyAreas(in: other, ink: ink, known: known).map {
+                Rect2I(minX: $0.minX * f, minY: $0.minY * f, maxX: min(gray.width, $0.maxX * f), maxY: min(gray.height, $0.maxY * f))
+            }
+        }
+        return findings
+    }
+
+    /// The tints to draw, the print without their scribble, and the regions that have what a tint has but for one thing.
+    private func tints(in gray: borrowing GrayscaleBuffer, ink: borrowing BinaryBitmap, map: LightnessMap, keepingTintsWithPrint: Bool) -> Findings {
         var mask = BinaryBitmap(width: gray.width, height: gray.height, initialBlack: false)
         var print = copy ink
-        guard gray.width >= 64, gray.height >= 64 else { return Findings(layer: TintLayer(regions: [], mask: mask), print: print, doubtful: []) }
-        let map = Self.lightnessMap(of: gray)
         let f = map.factor, margin = 4
         let bounds = Rect2I(x: 0, y: 0, width: gray.width, height: gray.height)
         func pageBox(_ box: Rect2I) -> Rect2I {
@@ -676,10 +694,21 @@ extension TintDetector {
         }
     }
 
-    /// The page reduced to about 300 DPI, divided by the paper round each pixel: the 70th percentile of the lightest
-    /// values of 8 × 8 tiles in a window of 4 in, smoothed. The window is wider than most shaded boxes, so a tint is
-    /// measured against the paper round it.
-    static func lightnessMap(of gray: borrowing GrayscaleBuffer) -> LightnessMap {
+    /// The page reduced to about 300 DPI.
+    struct ReducedPage {
+        let width: Int
+        let height: Int
+        let factor: Int
+        /// Smoothed over 3 × 3 pixels.
+        let smooth: [Float]
+        /// The lightest value of every tile of 8 × 8 pixels.
+        let lightest: [UInt8]
+        static let tile = 8
+        var tilesAcross: Int { (width + Self.tile - 1) / Self.tile }
+        var tilesDown: Int { (height + Self.tile - 1) / Self.tile }
+    }
+
+    static func reduced(_ gray: borrowing GrayscaleBuffer) -> ReducedPage {
         let f = max(1, Int((Double(max(72, gray.dpi)) / 300).rounded()))
         let w = gray.width / f, h = gray.height / f
         var small = [Float](repeating: 0, count: w * h)
@@ -692,31 +721,39 @@ extension TintDetector {
                 }
             }
         }
-
-        // The paper, on 8 × 8 tiles.
-        let k = 8, tw = (w + k - 1) / k, th = (h + k - 1) / k
+        let k = ReducedPage.tile, tw = (w + k - 1) / k, th = (h + k - 1) / k
         var lightest = [UInt8](repeating: 0, count: tw * th)
         for y in 0..<h { for x in 0..<w {
             let t = y / k * tw + x / k
             lightest[t] = max(lightest[t], UInt8(small[y * w + x]))
         } }
+        let smooth = boxMean(boxMean(small, width: w, height: h, radius: 1, horizontal: true), width: w, height: h, radius: 1, horizontal: false)
+        return ReducedPage(width: w, height: h, factor: f, smooth: smooth, lightest: lightest)
+    }
+
+    static func lightnessMap(of gray: borrowing GrayscaleBuffer) -> LightnessMap { lightnessMap(of: reduced(gray)) }
+
+    /// The page divided by the paper round each pixel: the 70th percentile of the lightest values of 8 × 8 tiles in a
+    /// window of 4 in, smoothed. The window is wider than most shaded boxes, so a tint is measured against the paper
+    /// round it.
+    static func lightnessMap(of page: ReducedPage) -> LightnessMap {
+        let w = page.width, h = page.height, k = ReducedPage.tile, tw = page.tilesAcross, th = page.tilesDown
         let r = 75
         var level = [Float](repeating: 0, count: tw * th)
         for ty in 0..<th {
             var window = Histogram()
             let rows = max(0, ty - r)...min(th - 1, ty + r)
-            for tx in 0...min(tw - 1, r) { for y in rows { window.add(lightest[y * tw + tx]) } }
+            for tx in 0...min(tw - 1, r) { for y in rows { window.add(page.lightest[y * tw + tx]) } }
             for tx in 0..<tw {
                 level[ty * tw + tx] = Float(max(1, window.percentile(0.7)))
-                if tx + r + 1 < tw { for y in rows { window.add(lightest[y * tw + tx + r + 1]) } }
-                if tx - r >= 0 { for y in rows { window.remove(lightest[y * tw + tx - r]) } }
+                if tx + r + 1 < tw { for y in rows { window.add(page.lightest[y * tw + tx + r + 1]) } }
+                if tx - r >= 0 { for y in rows { window.remove(page.lightest[y * tw + tx - r]) } }
             }
         }
         level = boxMean(boxMean(level, width: tw, height: th, radius: 7, horizontal: true), width: tw, height: th, radius: 7, horizontal: false)
 
         var paper = [Float](repeating: 1, count: w * h)
         var values = [UInt8](repeating: 255, count: w * h)
-        let smooth = boxMean(boxMean(small, width: w, height: h, radius: 1, horizontal: true), width: w, height: h, radius: 1, horizontal: false)
         for y in 0..<h {
             let fy = max(0, min(Float(th - 1), (Float(y) + 0.5) / Float(k) - 0.5)), y0 = Int(fy), y1 = min(th - 1, y0 + 1), ay = fy - Float(y0)
             for x in 0..<w {
@@ -725,10 +762,89 @@ extension TintDetector {
                 let bottom = level[y1 * tw + x0] * (1 - ax) + level[y1 * tw + x1] * ax
                 let p = max(1, top * (1 - ay) + bottom * ay)
                 paper[y * w + x] = p
-                values[y * w + x] = UInt8(max(0, min(255, (smooth[y * w + x] / p * 255).rounded())))
+                values[y * w + x] = UInt8(max(0, min(255, (page.smooth[y * w + x] / p * 255).rounded())))
             }
         }
-        return LightnessMap(width: w, height: h, factor: f, values: values, paper: paper)
+        return LightnessMap(width: w, height: h, factor: page.factor, values: values, paper: paper)
+    }
+
+    /// The page divided by one level, that of its lightest twentieth. A box that fills the window of
+    /// ``lightnessMap(of:)-(ReducedPage)`` passes for the paper there; here it shows.
+    static func pageWideMap(of page: ReducedPage) -> LightnessMap {
+        var levels = Histogram()
+        for v in page.lightest { levels.add(v) }
+        let paper = Float(max(1, levels.percentile(0.95)))
+        return LightnessMap(
+            width: page.width, height: page.height, factor: page.factor,
+            values: page.smooth.map { UInt8(max(0, min(255, ($0 / paper * 255).rounded()))) },
+            paper: [Float](repeating: paper, count: page.width * page.height))
+    }
+
+    // MARK: - What is left white
+
+    /// The wide grey areas of the map, whatever their shape and however uneven they are: at least 0.25 in both ways, with
+    /// an outline that is a step to the paper within 0.045 in on most of its length, which that of a stain or a shadow is
+    /// not. An area that touches the edge of the scan, one that `ink` has drawn, and what lies in the boxes
+    /// `known` is left out. They are for naming, not for drawing.
+    func greyAreas(in map: LightnessMap, ink: borrowing BinaryBitmap, known: [Rect2I]) -> [Rect2I] {
+        let width = map.width, height = map.height, f = map.factor
+        let side = Int(configuration.wideSideInches * 300), core = Int(0.15 * 300)
+        let light = UInt8(configuration.lightness.upperBound * 255)
+        var grey = BinaryBitmap(width: width, height: height, initialBlack: false)
+        for y in 0..<height { for x in 0..<width where map.values[y * width + x] < light { grey[x, y] = true } }
+        grey = BinaryMorphology.openBrick(grey, width: core, height: core, borderFillBlack: false)
+        guard grey.countBlackPixels() >= side * side else { return [] }
+        func isWide(_ box: Rect2I) -> Bool { min(box.width, box.height) >= side }
+        var areas: [Rect2I] = []
+        for candidate in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: grey) where isWide(candidate.component.boundingBox) {
+            // Close-set type is grey here, too, from afar. Without what is narrower than 0.15 in its paper is light, a tint is not.
+            let b = candidate.component.boundingBox, pad = 24
+            let frame = Rect2I(minX: max(0, b.minX - pad), minY: max(0, b.minY - pad), maxX: min(width, b.maxX + pad), maxY: min(height, b.maxY + pad))
+            let w = frame.width, h = frame.height
+            var ground = [UInt8](repeating: 255, count: w * h)
+            for y in 0..<h { for x in 0..<w { ground[y * w + x] = map.values[(frame.minY + y) * width + frame.minX + x] } }
+            ground = GreyMorphology.close(ground, width: w, height: h, side: core)
+            var flat = BinaryBitmap(width: w, height: h, initialBlack: false)
+            forEachPixel(of: candidate.mask) { x, y in
+                let fx = b.minX - frame.minX + x, fy = b.minY - frame.minY + y
+                if ground[fy * w + fx] < light { flat[fx, fy] = true }
+            }
+            flat = BinaryMorphology.openBrick(flat, width: core, height: core, borderFillBlack: false)
+            var lightest: [UInt8] = [], darkest: [UInt8] = []
+            for area in ConnectedComponentAnalyzer.extractComponentsWithMasks(from: flat) {
+                let inFrame = area.component.boundingBox
+                let box = Rect2I(x: frame.minX + inFrame.minX, y: frame.minY + inFrame.minY, width: inFrame.width, height: inFrame.height)
+                guard isWide(box), box.minX > 2, box.minY > 2, box.maxX < width - 2, box.maxY < height - 2,
+                      Double(map.paper[(box.minY + box.height / 2) * width + box.minX + box.width / 2]) >= configuration.minimumPaperLevel else { continue }
+                // What is left of it beside the areas that are drawn or named already.
+                var left = area.mask
+                for other in known {
+                    left.clear(Rect2I(minX: other.minX - box.minX - 6, minY: other.minY - box.minY - 6, maxX: other.maxX - box.minX + 6, maxY: other.maxY - box.minY + 6))
+                }
+                left = BinaryMorphology.openBrick(left, width: core, height: core, borderFillBlack: false)
+                guard ConnectedComponentAnalyzer.extractComponents(from: left).contains(where: { isWide($0.boundingBox) }) else { continue }
+                var inked = 0, total = 0
+                forEachPixel(of: left) { x, y in
+                    total += 1
+                    if ink[(box.minX + x) * f + f / 2, (box.minY + y) * f + f / 2] { inked += 1 }
+                }
+                guard Double(inked) <= configuration.maximumInkedShare * Double(total) else { continue }
+                // The outer outline: a step of 0.07 of the paper's lightness on most of its length.
+                if lightest.isEmpty {
+                    lightest = GreyMorphology.dilate(ground, width: w, height: h, side: 13)
+                    darkest = GreyMorphology.erode(ground, width: w, height: h, side: 13)
+                }
+                let whole = Self.fillingHoles(of: area.mask)
+                var sharp = 0, length = 0
+                forEachPixel(of: whole.subtracting(BinaryMorphology.erodeBrick(whole, width: 3, height: 3, borderFillBlack: false))) { x, y in
+                    let i = (inFrame.minY + y) * w + inFrame.minX + x
+                    length += 1
+                    if Int(lightest[i]) - Int(darkest[i]) >= 18 { sharp += 1 }
+                }
+                if Double(sharp) >= configuration.minimumSharpShareOfArea * Double(length) { areas.append(box) }
+            }
+        }
+        return areas
     }
 
     /// The mean over `2 * radius + 1` values along one axis (fewer at the ends).
