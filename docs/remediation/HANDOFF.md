@@ -2187,43 +2187,63 @@ readings: 11 % at 22:27, 17 % at 22:56, 23 % at 23:28, 27 % at 00:23; the window
 was summarized once. Machine time: rings 1 to 3 with the variants 23 minutes, four times; the fill agent's
 corpus check of 62 runs behind the lock about 30.
 
-### Session 9 (2026-12-24): losses before the content box, junk, scale — IN PROGRESS (saved 09:40)
+### Session 9 (2026-12-24): losses before the content box, junk, scale — IN PROGRESS (saved 12:25)
 
-Branch `fix/v110-findings`, cut from `main` at `5f7c01c`. The ledger (`<lib>/runs/fix/STATUS.md`) has every wave
-with its numbers; agents' reports and the arbiter's specs are under `<lib>/runs/fix/adhoc/s9/<name>/`
-(`COMMON.md` there holds the rules given to every agent; the lock is `adhoc/s9/RUNLOCK`; the released binary is
-`adhoc/s9/bin/v120/`). No ring has run yet.
+Branch `fix/v110-findings` (cut from `main` at `5f7c01c`, v1.2.0), head `6e51c41`; `scripts/test.sh fast` exit 0
+on it. Nothing pushed. No ring has been run on it yet. The ledger (`<lib>/runs/fix/STATUS.md`) has one line per
+agent with its report's path under `<lib>/runs/fix/adhoc/s9/`.
 
-**Merged on the branch (fast suite exit 0 on `57b556a`):**
-- `56d3eaa` R2, the report: every run prints one scale line (basis, body type, page), a doubt under 8 pt or over
-  13 pt, `scaleBasis` in the manifest. No page image changes.
-- `1061a4d` B3: the descreener keeps small marks of type inside the dither (40 of 41 marks of vermeersch.1932
-  that were absent or damaged are present; no dither back).
-- `57b556a` the border fallback cuts a block only as deep as three adjacent cells reach (from the gury.1866
-  trace; keenan.1993 p1 regains "REVUE").
+**Merged (one commit per fix, each agent's commits cherry-picked, fast suite after each):**
 
-**Decided:**
-- The user, asked: where the scale is judged from the type the body comes to **11 pt** (was 10). Built as
-  `c0e9d65` in the worktree of impl-r2 (`.claude/worktrees/agent-a13dac5ba37b7339a`), **held to go in last**,
-  after a ring of everything else at 10 pt; the arbiter scales the size ceilings (11.5 x 14 in) with the target
-  at the merge (simpson.1968 would pass them); the corpus checks must first handle a uniform scale (tool-corpus).
-- The bold last line of gury.1866 is in the source PDF's own 1-bit mask: not a fault of the tool. Its p9 line
-  starts are whole since `36d45fe`.
-- Junk: download stamps that run down the margin are dropped whole, with a line that says so (told to the user,
-  who may reverse it); the Google watermark is removed by pixels through a grey gate and what stays at its place
-  does not set the box; a page of its own size for a stamp or blot is left (listed; `erase`); thumb tabs,
-  strips, specks in the text are left to `erase`. The slanting line on blank pages is gone since session 6.
+- **R2** `56d3eaa`: every run prints one `Scale:` line saying what the scale rests on, and a doubt when the type
+  comes out small or large (`--input-dpi` named). Review A: sound. **Held: `c0e9d65` in worktree
+  `agent-a13dac5ba37b7339a`, the 10 to 11 pt target (the user's word: "Use 11 pt"); merge it after the 10 pt ring,
+  scaling the ceilings 11.5 x 14 in by 1.1 (simpson.1968 would otherwise stay at 10.1 pt with a false warning),
+  then a second ring.** The corpus checks follow a uniform scale since `7e2f6f4`.
+- **B3** `1061a4d`, `50f0c92`: the descreener keeps the small marks of type at the gutter (40 of 41 named marks
+  back on the three dithered books); after review A, doubled dots of an enlarged dither are not marks and chains
+  reach 20 px. Left: noisy dither of shade 0.35 to 0.5 about 13 % more junk; vermeersch.1932 p1 library stamp
+  erased and not listed; p5 newly listed (false alarm).
+- **Border fallback** `57b556a`, `2154b77` (from the gury.1866 trace): keenan.1993 p1 regains "REVUE" and the D;
+  "CON" still lost (listed). The bold last line of gury.1866 is in the source's own 1-bit mask: not a fault.
+- **2.3, layout** `31bcbe9`, `b355535`: in a tight book with side notes on both sides the text block comes from
+  the column profile (both vasquez samples; the gate needs free words of side notes on two thirds of the pages
+  at both sides). `09ffd30`, `d63d8b5`: at the fit only marginal marks that look like type, or a lone figure of
+  the body's size level with a line, claim room; the others are cut by the page edge and listed (kind `marks`).
+- **2.3, junk** `debcaa0`, `d68042a` (a stamp turned 90 degrees down the side margin is left out whole, one
+  "Left out" line; pages that lose a piece are listed, kind `run`, unless at one place on three pages),
+  `14521ae` (type inside the final box is kept: pellegrino.1988 p4), `e580f3a`, `6e51c41` (from 1 % ink on a
+  page is blank only if it holds nothing but leaf edges and a few specks: long.2015 p23).
+- **2.3, watermark** `0d54ae5`, `5114e05`, `4ee6fed` (`--keep-light-marks`): **review C found it erases print on
+  made-up pages (five faults); `impl-mark2` is narrowing it** (same shape and not same place; gate 0.55; foot
+  only; a line that moves with the text stays; a ranged run says so). Do not ring or release before its fix is
+  merged.
+- **B2/2.6** `08e4adc`, `0050d99`: small shapes that fill in on a soft scan are opened from the grey scan
+  (`--open-counters auto|on|off`; auto opens a book from 35 filled openings per 1000 pieces: hofstadter.1970,
+  both vasquez, cajetan, miranda.2014.01, keenan.1993), guards `filled` and `solid`. `--binarize-dpi 1200` and
+  sauvola cure 0 of 36. **Review E is running.** The five B2 loss entries (107, 116, 117, 118, 120) still fail:
+  their targets are erased ink; they need `mark` targets.
+- **Corpus checks** `7e2f6f4`, `bf6fe98`: scale-aware; ten entries checked on the print they name
+  (`Tests/Corpus/mark-boxes.s9.json`). `flags-diff.py` still compares boxes unscaled.
 
-**Running or waiting (each with a spec or brief; worktrees under `.claude/worktrees/`):** proto-b4 (the tint as
-halftone and as solid behind `--tint`, default off: **the user must be shown long.2015 p4 both ways and
-choose**), impl-layout (the text block from the column profile on the two vasquez samples; only type claims room
-at the fit), impl-mark (the watermark), impl-junk (C1 stamps, E1 pellegrino.1988 p4, D1 long.2015 p23),
-review-a (the three merged commits, with made-up inputs), tool-corpus (checks under a scale change; new targets
-for entries 103, 104, 122, 41, 68, 93, 58). Waiting for a slot: impl-b2 (`adhoc/s9/impl-b2/SPEC.md`: counters
-opened on soft sources behind a book switch, two guards).
+**Not merged:**
 
-**Still to do:** merge each agent's commits (fast suite after every merge, exit status kept), a review of every
-new rule with made-up inputs, rings 1 to 3 at 10 pt (`adhoc/s9/rings.sh <run-id>`, binary copied to
-`adhoc/s9/bin/<name>/`), then the 11 pt commit and a second ring, page reviews of the changed pages, the skill
-(the strings are in the agents' reports; plugin copy, then `scripts/sync-skill.sh`), README, CHANGELOG, an
-operator test of the changed skill, the closure table, RESUME.md for session 10.
+- **B4** (the user saw long.2015 p4 both ways and chose **halftone**): `6442951`, `bad464e`, `e55c6fd`,
+  `c575c8c` on `0050d99` in worktree `agent-a643a7b60f3568d43` (`--tint halftone|solid|off`, halftone the
+  default, kept covers as dot pictures). **Review D: not safe as the default as it stands (five faults);
+  `impl-tint2` is mending it** with the invariant that halftone never takes ink that `off` draws.
+
+**Still to do:** merge impl-mark2, impl-tint2 and the fixes for review E; a made-up-input review of their fixes
+where they are more than the reviewer's patch; rings 1 to 3 at 10 pt (`adhoc/s9/rings.sh <run>`, binary copied to
+`adhoc/s9/bin/<name>/`, reference `fix-s8d`), then `c0e9d65` and a ring at 11 pt; SLE.2 with
+`--ocr-languages lat+grc+eng` (the opening and the tints change ink before OCR); page reviews of the changed
+pages; the skill, README, usage, CHANGELOG from the agents' strings (each report has them; impl-junk's and
+impl-mark's later turns replace their earlier strings) and an operator test of the skill; README.md:128 is
+wrong for 96 DPI wrappers; the closure table and this section rewritten; RESUME.md for session 10.
+
+**Found, for later sessions or to list:** singer.1994 s2 "(continued on back flap)" lost without a line
+(probably `removeScanBorders`); donagan.1977 s16 stamps lost at binarization; vasquez.1614 has no header because
+`minRowInkFraction` merges tight lines (session 10); `offBorder` vasquez.1631 s4 stays red; boyle.1978 keeps its
+cover sheet with `--no-ocr` (14 pages against 13); `check-losses.py check` and `page-ink` write into the run's
+folder unless `-o` is given (the check files of `fix-s8d` are read-only now); keep
+`runs/fix-s8d/gury.1866/{default,cache}` (entry 58 reads it).
