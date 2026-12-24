@@ -2086,7 +2086,7 @@ public struct BookPipelineCoordinator: Sendable {
 
         // 1b-ii. Light marks that recur at one place at the foot of the scans (a watermark) leave the book before anything
         // else measures its pages.
-        let keepsLightMarks = configuration.keepsLightMarks || book?.keepsLightMarks == true
+        let keepsLightMarks = configuration.keepsLightMarks || book?.drewLightMarks == true
         var lightMarks = await leaveOutLightMarks(
             of: &scanResults, scanNumbers: scanNumbers, isPart: scanNumbers.count < sourceScanCount,
             keepsAll: keepsLightMarks, book: book, context: context, jobs: jobCount)

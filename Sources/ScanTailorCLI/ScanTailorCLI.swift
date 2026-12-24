@@ -1077,7 +1077,8 @@ public struct ScanTailorCLI {
            root["processingDPI"] != nil, root["pages"] is [Any] {
             var updated = options
             updated.priorManifestPath = path
-            if root["keepsLightMarks"] as? Bool == true { updated.keepsLightMarks = true }
+            // A manifest from before light marks were left out has neither the setting nor a mark: its pages show them.
+            if root["keepsLightMarks"] as? Bool ?? (root["leftOutMarks"] == nil) { updated.keepsLightMarks = true }
             // A manifest from before tints were drawn has no such setting: its pages are those of `off`.
             if !options.explicitTint { updated.tint = (root["tint"] as? String).flatMap(TintRendering.init(rawValue:)) ?? .off }
             // The book's decision, so that a few pages drawn again look like the rest of it.

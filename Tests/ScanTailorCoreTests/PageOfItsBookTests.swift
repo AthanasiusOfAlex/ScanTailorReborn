@@ -163,6 +163,20 @@ struct PageOfItsBookTests {
         }
     }
 
+    @Test("The manifest of a book drawn before the rule existed keeps the mark on a page drawn again, as on the pages of that book", arguments: [false, true])
+    func manifestFromBeforeTheRule(given: Bool) async throws {
+        let book = try await Self.run(Self.marked) { $0.keepsLightMarks = true }
+        var old = book.manifest
+        old.keepsLightMarks = nil
+        // All ten scans, or three of them, which without the manifest would name the mark.
+        for range in given ? [1...10, 3...5] : [3...5] {
+            let again = try await Self.run(Self.marked, range: range, book: old) { $0.takesBookDecisionsFromManifest = given }
+            #expect(again.output.cleanedBitmapsAtProcessingDPI == Array(book.output.cleanedBitmapsAtProcessingDPI[(range.lowerBound - 1)..<range.upperBound]))
+            #expect(again.manifest.leftOutMarks == nil && again.manifest.keptLightMarks == nil)
+            #expect(again.manifest.keepsLightMarks == true)
+        }
+    }
+
     @Test("A line that the whole book could not judge is not said to be judged by a run of the whole book, on a page drawn again either")
     func wholeBookCouldNotTell() async throws {
         let short = ScanReader(scans: (0..<4).map { Marks.page(Marks.marked(), dx: Marks.shift($0)) })

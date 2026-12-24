@@ -729,6 +729,10 @@ extension RecurringLightMarks.Picture: Codable {
 }
 
 extension BookProcessingManifest {
+    /// Whether the pages of the book were drawn with their light marks: the run was told to keep them, or it is from before
+    /// marks were left out, as neither the setting nor a mark is recorded.
+    var drewLightMarks: Bool { keepsLightMarks ?? (leftOutMarks == nil) }
+
     /// What the book decided on light marks: those it left out, and the lines it kept and named. `nil` when the manifest
     /// does not hold enough to do the same on another run's scans (one from before the pictures were recorded).
     var lightMarkDecision: (marks: [RecurringLightMarks.Mark], kept: [KeptLightMark])? {

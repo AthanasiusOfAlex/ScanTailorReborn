@@ -286,7 +286,8 @@ struct RecurringLightMarksTests {
             versoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1), rectoCanonicalFrame: Rect2I(x: 0, y: 0, width: 1, height: 1),
             sourcePageSplits: [], pages: []
         )
-        for (setting, expected) in [(true, true), (false, false), (nil, false)] as [(Bool?, Bool)] {
+        for (setting, expected) in [(true, true), (false, false), (nil, true)] as [(Bool?, Bool)] {
+            // Without the setting the manifest is from before the rule: the pages of its book were drawn with the mark.
             manifest.keepsLightMarks = setting
             let data = try JSONEncoder().encode(manifest)
             #expect(try JSONDecoder().decode(BookProcessingManifest.self, from: data).keepsLightMarks == setting)
