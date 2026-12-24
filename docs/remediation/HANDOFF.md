@@ -2236,11 +2236,28 @@ outputs identical to fix-s8d, 20 differ, each for a known reason except belmans 
 p12 (1 px), run again as `dev-s9-again` (result in the ledger). Opened by auto: cajetan, both vasquez,
 simpson.1968 (242 per 1000; p9 seen: better). donagan p2 is a false `filled` alarm (Hebrew line).
 
-**Out when this was saved (all on `156c522`):** review-f (tints), review-g (opening), review-h (watermark),
-review-i (second turns of descreener, junk, layout): second made-up-input reviews, reports `REVIEW.md` in their
-folders; impl-book (a page drawn again with `--apply-manifest` must take the book's decisions: the watermark
-rule does not yet, vasquez.1614 p9 keeps the line; then the other book-level rules); pages-vasquez.1631 (page
-review; brief for all page reviewers in `adhoc/s9/PAGES.md`).
+**State at 16:38 (the ledger has every line):**
+
+- Merged since the ring: impl-book's six commits `0d23af4`..`fc16f63` (a page drawn again with `--apply-manifest`
+  takes the book's decisions: light marks, text block and zones, scale, blank pages, covers; 0 different pixels
+  inside the content box; page size and position of a redrawn page still come from the run's pages); fast suite
+  exit 0. `94602d8` = the 11 pt target (`c0e9d65`). **Uncommitted in the main checkout:** the arbiter's change in
+  `FontScaleAnalyzer.estimatePreRasterScale` (the sheet ceilings grow by target/10) with the test
+  `sheetCeilingFollowsTheBodySize` (seen red); commit it once the fast suite gives 0. The draft documents are
+  in `git stash` (pop them after).
+- Second reviews: review-g (opening): safe as default with its patch, but a filled-in aperture opens as a closed
+  eye (6, s, 3 read as 8; seen on vasquez.1631 p2 and p12): **impl-b2c is mending it** (no eye where the letter
+  has an aperture; pages of an opened book where eyes stay filled listed; misses of `solid`; false `filled`
+  alarm on donagan p2). review-i: descreener/border and layout safe; the stamp rule drops line numbers in the
+  stamp's columns: **impl-junk2 takes `review-i/stamp-column.patch`**, lists every page drawn blank at 1 % ink
+  or more, and rewords "pen stroke" to "dark mark". review-f (tints) and review-h (light marks) are still out.
+- Page reviews on `fix-s9a` (folders `adhoc/s9/pages-*`): vasquez.1631 (0 new losses, the two 6s worse, B2 only
+  a little better: 25 of 40 eyes open against 23), vermeersch.1932 (0 losses, 17 pages better, 0 false marks in
+  the lines), boyle/timmermann/lugo (0 losses, 22 better), long.2015 (0 losses, 23 better; folio squares dots on
+  17 pages, solid on 8). pages-few (keenan, gury, hofstadter, torrell, pellegrino, cajetan, covers) is out.
+  **Not yet reviewed: vasquez.1614 and simpson.1968 (both opened): review them on the closing ring.**
+- The ring's run times were inflated by agents building beside it (EN alone: 11.6 s against 14.2 s for v1.2.0
+  under the same load): **run the closing ring with no agent building.**
 
 **Still to do:** merge what the second reviews and impl-book give (fast suite after each); `c0e9d65` with the
 ceilings; the closing ring (`adhoc/s9/rings.sh <run>`, binary copied to `adhoc/s9/bin/<name>/`, reference
