@@ -54,6 +54,15 @@ public struct FontScaleAnalyzer: Sendable {
         /// Aspect-preserving single-page physical bounding envelope in inches applied when an oversized wrapper's scale is ambiguous (default: `8.5" x 11.0"`).
         public var fallbackAmbiguousSinglePageSizeInches: Size2D
 
+        /// Body type under this size, at a scale the source declares, is reported as small for a book (default: `8.0`).
+        /// Books are set in about 9 to 12 pt; 8 pt is the size of notes. Only the report uses it: small type can be
+        /// true, so the scale stays as declared.
+        public var smallBodyTypePointSize: Double
+
+        /// Body type over this size, at a scale the source declares, is reported as large for a book (default: `13.0`);
+        /// see ``smallBodyTypePointSize``.
+        public var largeBodyTypePointSize: Double
+
         /// Creates a font-scale analyzer configuration.
         public init(
             targetBodyEmPointSize: Double = 10.0,
@@ -70,8 +79,12 @@ public struct FontScaleAnalyzer: Sendable {
             maxCalibratedSpreadWidthInches: Double = 22.0,
             maxCalibratedSpreadHeightInches: Double = 14.5,
             minConfidenceForAutoRescale: Double = 0.55,
-            fallbackAmbiguousSinglePageSizeInches: Size2D = Size2D(width: 8.5, height: 11.0)
+            fallbackAmbiguousSinglePageSizeInches: Size2D = Size2D(width: 8.5, height: 11.0),
+            smallBodyTypePointSize: Double = 8.0,
+            largeBodyTypePointSize: Double = 13.0
         ) {
+            self.smallBodyTypePointSize = max(0.0, smallBodyTypePointSize)
+            self.largeBodyTypePointSize = max(self.smallBodyTypePointSize, largeBodyTypePointSize)
             self.targetBodyEmPointSize = max(4.0, min(36.0, targetBodyEmPointSize))
             self.xHeightToEmRatio = max(0.30, min(0.65, xHeightToEmRatio))
             self.capHeightToEmRatio = max(self.xHeightToEmRatio + 0.10, min(0.90, capHeightToEmRatio))
@@ -108,6 +121,8 @@ public struct FontScaleAnalyzer: Sendable {
             case maxCalibratedSpreadHeightInches
             case minConfidenceForAutoRescale
             case fallbackAmbiguousSinglePageSizeInches
+            case smallBodyTypePointSize
+            case largeBodyTypePointSize
         }
 
         public init(from decoder: Decoder) throws {
@@ -127,7 +142,9 @@ public struct FontScaleAnalyzer: Sendable {
                 maxCalibratedSpreadWidthInches: try c.decodeIfPresent(Double.self, forKey: .maxCalibratedSpreadWidthInches) ?? 22.0,
                 maxCalibratedSpreadHeightInches: try c.decodeIfPresent(Double.self, forKey: .maxCalibratedSpreadHeightInches) ?? 14.5,
                 minConfidenceForAutoRescale: try c.decodeIfPresent(Double.self, forKey: .minConfidenceForAutoRescale) ?? 0.55,
-                fallbackAmbiguousSinglePageSizeInches: try c.decodeIfPresent(Size2D.self, forKey: .fallbackAmbiguousSinglePageSizeInches) ?? Size2D(width: 8.5, height: 11.0)
+                fallbackAmbiguousSinglePageSizeInches: try c.decodeIfPresent(Size2D.self, forKey: .fallbackAmbiguousSinglePageSizeInches) ?? Size2D(width: 8.5, height: 11.0),
+                smallBodyTypePointSize: try c.decodeIfPresent(Double.self, forKey: .smallBodyTypePointSize) ?? 8.0,
+                largeBodyTypePointSize: try c.decodeIfPresent(Double.self, forKey: .largeBodyTypePointSize) ?? 13.0
             )
         }
     }
@@ -886,10 +903,11 @@ public struct FontScaleAnalyzer: Sendable {
             else {
                 return nil
             }
-            if wasBillboardClamped && preScaleDecision?.declaredBodyPointSize == nil {
+            guard let prePt = preScaleDecision?.declaredBodyPointSize else {
+                // No type was measured, before or after: the sizes are zero, not the size a book usually has.
                 return BookScaleEstimate(
                     wasAutoRescaled: true,
-                    wasAntiBillboardClamped: true,
+                    wasAntiBillboardClamped: wasBillboardClamped,
                     appliedScaleCorrectionFactor: appliedScale,
                     inferredSourceOpticalDPI: preOptDPI,
                     processingDPI: safeProcDPI,
@@ -905,15 +923,7 @@ public struct FontScaleAnalyzer: Sendable {
                     confidence: preScaleDecision?.confidence ?? 0.0
                 )
             }
-            let postBodyPt: Double
-            let prePt: Double
-            if let explicitPrePt = preScaleDecision?.declaredBodyPointSize {
-                prePt = explicitPrePt
-                postBodyPt = explicitPrePt * appliedScale
-            } else {
-                postBodyPt = configuration.targetBodyEmPointSize
-                prePt = postBodyPt / max(1e-6, appliedScale)
-            }
+            let postBodyPt = prePt * appliedScale
             let emPx = postBodyPt * Double(safeProcDPI) / 72.0
             let xPx = emPx * configuration.xHeightToEmRatio
             let capPx = emPx * configuration.capHeightToEmRatio

@@ -23,6 +23,19 @@ Phone photos wrapped by tools such as `img2pdf` declare 72 DPI. A 4032 px photo 
 
   Typography with a median confidence below 0.55, such as a sparse display cover, is rejected.
 - **Precedence:** `--input-dpi`, then `--page-size`, then `--content-box-size`, then automatic calibration.
+- **Report.** Every run records what its scale rests on (manifest: `scaleBasis`, with the option in `scaleGiven`) and prints one line that starts with `Scale:`, with the size of the body type and the book's page. `inspect` repeats the line, and `inspect --json` carries the facts in the `scale` field of every row.
+
+  | `scaleBasis` | The scale rests on |
+  | :--- | :--- |
+  | `declared` | the page size of the source PDF, kept as it is |
+  | `judgedFromType` | the font-scale probe, on an oversized source |
+  | `given` | `--input-dpi`; or `--page-size` or `--content-box-size` on an oversized source |
+  | `fallback` | a limit: the source is oversized and the type did not settle the scale, or the page came out too large |
+
+  - On a source that is not oversized, `--page-size` and `--content-box-size` set the page around the type; the type keeps the declared scale, and the basis is `declared`.
+  - `--input-dpi` multiplies the declared page size by 72/dpi, whatever the resolution of the picture inside the page. It equals the true DPI only for a photo wrapped at 72 DPI (one pixel to the point). On any other source 72 keeps the declared size, and 60 makes it 1.2 times as large.
+  - A body type under 8 pt or over 13 pt at a **declared** scale (`smallBodyTypePointSize`, `largeBodyTypePointSize`) adds a sentence of doubt to the line. Nothing else follows from it: small type can be true, so the scale stays, and no page loses confidence.
+  - A run that stops after the layout measures the type on the same sample of pages, up to 16, and prints the line too. The measure uses the recognized text where there is any, so a run without OCR can differ by a few tenths of a point.
 - **Anti-billboard clamp:** when typography is missing or unreliable, the page is clamped with its aspect kept, to at most 11.5 × 14 in (portrait) or 22 × 14 in (landscape). The manifest then sets `physicalScaleAmbiguous: true` when the result is still taller than 14 in. An agent seeing that flag should ask the user for a trim size.
 - **Outliers** share the body's clamp factor, so a cover keeps its size relative to the book, and are capped on their own only if still too big. A page whose box got a canvas of its own (§13) shares the factor too and is not capped. Explicit size options skip the clamp.
 - **Sizes** (`PhysicalSizeSpec`): units are `in`, `mm`, `cm`, `pt` and `px`. Presets: octavo, trade-paperback, royal-octavo, crown-octavo, demy-octavo, duodecimo, mass-market, quarto, folio, a4, a5, a6, b5, jis-b5, letter, legal and executive. JSON accepts either an object or a short string such as `"a5"` or `"4.5x7.5in"`.

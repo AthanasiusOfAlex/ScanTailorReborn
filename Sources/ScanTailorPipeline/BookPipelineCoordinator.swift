@@ -370,6 +370,11 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     public var contentBoxSize: PhysicalSizeSpec?
     /// `true` when physical scale could not be determined automatically with high confidence and estimated single-page height exceeded `14"`, requiring AI agent-to-user escalation.
     public var physicalScaleAmbiguous: Bool
+    /// What the scale rests on: declared by the source, judged from the type, given by an option, or a fallback
+    /// (`nil` for manifests written before it was recorded; see ``scaleBasisFromFacts(canvasWasClamped:)``).
+    public var scaleBasis: ScaleBasis?
+    /// The option that gave the scale, with its value, such as `--input-dpi 300` (`nil` unless ``scaleBasis`` is `given`).
+    public var scaleGiven: String?
     /// Per-source-page document quadrangle detection and perspective rectification records
     /// (empty for manifests written before Substep 5.1.2).
     public var sourcePageGeometry: [SourcePageGeometryRecord]
@@ -502,6 +507,8 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case pageSize
         case contentBoxSize
         case physicalScaleAmbiguous
+        case scaleBasis
+        case scaleGiven
         case sourcePageGeometry
         case runningHeaderModel
         case marginaliaModel
@@ -538,6 +545,8 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.pageSize = try container.decodeIfPresent(PhysicalSizeSpec.self, forKey: .pageSize)
         self.contentBoxSize = try container.decodeIfPresent(PhysicalSizeSpec.self, forKey: .contentBoxSize)
         self.physicalScaleAmbiguous = try container.decodeIfPresent(Bool.self, forKey: .physicalScaleAmbiguous) ?? false
+        self.scaleBasis = try container.decodeIfPresent(ScaleBasis.self, forKey: .scaleBasis)
+        self.scaleGiven = try container.decodeIfPresent(String.self, forKey: .scaleGiven)
         self.sourcePageGeometry = try container.decodeIfPresent([SourcePageGeometryRecord].self, forKey: .sourcePageGeometry) ?? []
         self.runningHeaderModel = try container.decodeIfPresent(RunningHeaderModel.self, forKey: .runningHeaderModel)
         self.marginaliaModel = try container.decodeIfPresent(ContentBoxDetector.MarginaliaModel.self, forKey: .marginaliaModel)
@@ -2465,6 +2474,17 @@ public struct BookPipelineCoordinator: Sendable {
             return page
         }
 
+        // A run that stops after the layout renders no pages, but it measures the type on the same sample of them, so that
+        // it can say what scale the book has.
+        if stopsAfterLayout && shouldCollectScaleTelemetry {
+            let sample = sampledGlyphPageIndices.filter { !finalPlans[$0].isDimensionOutlier }.sorted()
+            let measured = await BoundedParallel.map(count: sample.count, jobs: jobCount) { (i: Int) async -> FontScaleAnalyzer.PageGlyphMetrics? in
+                let framed = harmonizer.renderPage(from: renderSources[sample[i]], plan: renderPlans[sample[i]])
+                return fontScaleAnalyzer.analyzePage(in: framed, declaredDPI: processingDPIValue, ocrObservations: [])
+            }
+            postCalibrationGlyphMetrics += measured.compactMap { $0 }
+        }
+
         for (idx, p1) in pass1Pages.enumerated() {
             let plan = finalPlans[idx]
             let isolatedCanvas = isolatedCanvasFlags[idx]
@@ -2695,6 +2715,7 @@ public struct BookPipelineCoordinator: Sendable {
             adjustments: adjustmentReport,
             sourceScanNumbers: scanNumbers
         )
+        (manifest.scaleBasis, manifest.scaleGiven) = manifest.scaleBasisFromFacts(canvasWasClamped: anyPageCanvasClamped)
         manifest.scope = configuration.scope?.rawValue
         manifest.coverHandling = configuration.coverHandling.rawValue
         manifest.autoPruneBlankPages = configuration.autoPruneBlankPages

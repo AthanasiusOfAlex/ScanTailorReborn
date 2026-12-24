@@ -50,6 +50,9 @@ extension ScanTailorCLI {
         /// text-block scaling), `flatCopy` for a flat copy with a dark surround (crop to the paper only), absent
         /// for an ordinary scan.
         public var scanClass: String? = nil
+        /// What the book's scale rests on, its body type and page: the same on every row, as the rows are the whole
+        /// of `inspect --json`.
+        public var scale: ScaleReport? = nil
     }
 
     private static func inches(_ pixels: Int, dpi: Int) -> Double {
@@ -85,6 +88,7 @@ extension ScanTailorCLI {
             if geometry.looksLikeCameraPhoto { scanClasses[geometry.sourcePageIndex] = "camera" }
             else if geometry.isFlatCopy && geometry.hasDarkSurround { scanClasses[geometry.sourcePageIndex] = "flatCopy" }
         }
+        let scale = scaleReport(manifest)
         return manifest.pages.map { record in
             let plan = record.layoutPlan
             var margins: PageRow.Margins? = nil
@@ -117,7 +121,8 @@ extension ScanTailorCLI {
                 flaggedLowConfidence: record.flaggedLowConfidence,
                 weakestConfidenceTerm: record.flaggedLowConfidence ? record.confidenceTerms?.weakest : nil,
                 overrides: overrideNames(record.manualOverride),
-                scanClass: scanClasses[record.sourcePageIndex]
+                scanClass: scanClasses[record.sourcePageIndex],
+                scale: scale
             )
         }
     }
@@ -180,6 +185,7 @@ extension ScanTailorCLI {
             lines.append("Low-confidence pages: " + flagged.joined(separator: ", "))
         }
         if let leftOut = formatPagesLeftOut(manifest) { lines.append(leftOut) }
+        lines.append(formatScaleLine(manifest))
         lines.append(formatReview(reviewFindings(manifest), pageSizeChange: manifest.adjustments?.pageSizeChange))
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
         return lines.joined(separator: "\n")

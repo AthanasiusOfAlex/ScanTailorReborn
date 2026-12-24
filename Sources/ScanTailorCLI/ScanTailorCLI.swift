@@ -867,22 +867,7 @@ public struct ScanTailorCLI {
             if options.showTimings { print(Self.formatTimings(run)) }
         }
 
-        if result.manifest.physicalScaleAmbiguous {
-            let pageSizeInches = result.manifest.fontScaleEstimate?.estimatedSinglePageSizeInches
-                ?? Size2D(
-                    width: Double(result.manifest.canonicalCanvasSizeAtProcessingDPI.width) / Double(max(1, result.manifest.processingDPI)),
-                    height: Double(result.manifest.canonicalCanvasSizeAtProcessingDPI.height) / Double(max(1, result.manifest.processingDPI))
-                )
-            let trimW = String(format: "%.2f", pageSizeInches.width)
-            let trimH = String(format: "%.2f", pageSizeInches.height)
-            print("WARNING [physicalScaleAmbiguous=true]: Physical page scale could not be determined automatically with high confidence (estimated height > 14\"). Clamped output canvas to \(trimW)\" x \(trimH)\" to prevent billboard pages. Escalate to user and re-run with --page-size (e.g. octavo, trade-paperback, a5, a4, letter, or <w>x<h>) or --input-dpi.")
-        } else if let scaleEst = result.manifest.fontScaleEstimate, scaleEst.wasAutoRescaled {
-            let scaleStr = String(format: "%.3fx", scaleEst.appliedScaleCorrectionFactor)
-            let optDPIStr = String(format: "%.0f", scaleEst.inferredSourceOpticalDPI)
-            let trimW = String(format: "%.2f", scaleEst.estimatedSinglePageSizeInches.width)
-            let trimH = String(format: "%.2f", scaleEst.estimatedSinglePageSizeInches.height)
-            print("Auto-rescaled uncalibrated source (\(scaleStr), inferred ~\(optDPIStr) optical DPI -> \(trimW)\" x \(trimH)\" canonical page)")
-        }
+        print(Self.formatScaleSummary(result.manifest))
 
         if let target = Self.manifestTarget(options: options, outputURL: outputURL) {
             do {
@@ -1289,6 +1274,7 @@ public struct ScanTailorCLI {
         if let report = manifest.adjustments {
             lines.append(formatAdjustmentReport(report))
         }
+        lines.append(formatScaleLine(manifest))
         if manifest.physicalScaleAmbiguous {
             lines.append("Physical Scale Status: AMBIGUOUS (physicalScaleAmbiguous=true) — escalate to user for --page-size (octavo, trade-paperback, a5, a4, letter) or --input-dpi")
         }
@@ -1409,9 +1395,12 @@ public struct ScanTailorCLI {
       --margins <spec>             Publication margins, e.g. "top=0.25in,bottom=0.25in,left=0.5in,right=0.5in"
                                    (supports in, pt, mm, cm, px; inner/gutter, outer)
       --page-size <spec>           Target output page trim size: preset (octavo, trade-paperback, royal-octavo,
-                                   crown-octavo, a5, a4, b5, letter) or <w>x<h> (e.g. 6x9in, 5.5x8.5in, 148x210mm)
+                                   crown-octavo, a5, a4, b5, letter) or <w>x<h> (e.g. 6x9in, 5.5x8.5in, 148x210mm).
+                                   The type is resized with it only where the source declares pages too large for a book
       --content-box-size <w>x<h>   Explicit canonical text block dimensions (e.g. 4.5x7.5in, 114x190mm)
-      --input-dpi <dpi>            Explicit genuine source optical DPI (overrides 72/96-DPI wrapper metadata)
+      --input-dpi <dpi>            Scale of the source: its declared page size is multiplied by 72/<dpi>. For photos
+                                   wrapped at 72 DPI this is their true DPI; 72 keeps the declared size, and a lower
+                                   number makes page and type larger
       --page-range <range>         1-based source scan range (e.g. 1-10, 5..20)
       --exclude-pages <list>       Comma-separated 1-based source scan indices to skip (e.g. 1,2,5)
       --first-page-side <side>     Initial logical book side: recto (default) or verso
