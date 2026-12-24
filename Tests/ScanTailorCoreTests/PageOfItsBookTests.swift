@@ -135,4 +135,54 @@ struct PageOfItsBookTests {
         #expect(try await Self.run(rare, range: 1...1).manifest.keptLightMarks != nil)
         #expect(try await Self.run(rare, range: 1...1, book: quiet.manifest).manifest.keptLightMarks == nil)
     }
+
+    // MARK: - The text blocks and the zones of a tight book with side notes
+
+    /// Six scans of a book whose paragraphs fuse with the notes beside them, at 600 dpi.
+    static func tightBook() -> ScanReader {
+        ScanReader(scans: [(600, true, false), (480, false, true), (720, true, true), (612, false, false), (540, true, true), (660, false, true)].map {
+            let ink = ColumnProfileBlockTests.draw(x: $0.0, left: $0.1, right: $0.2)
+            var gray = GrayscaleBuffer(width: ink.width, height: ink.height, dpi: 600, initialValue: 235)
+            for y in 0..<ink.height { for x in 0..<ink.width where ink[x, y] { gray.pixels[y * ink.width + x] = 30 } }
+            return gray
+        })
+    }
+
+    @Test("A page of a tight book with side notes gets the columns of its book as its text block, and the book's zones")
+    func tightPage() async throws {
+        let reader = Self.tightBook()
+        let book = try await Self.run(reader, dpi: 600)
+        let width = try #require(book.manifest.columnGate?.columnWidthInches)
+        #expect(abs(width - 4.99) < 0.05, "\(width)")
+        let whole = book.manifest.pages[2].layoutPlan
+
+        let alone = try await Self.run(reader, range: 3...3, dpi: 600)
+        #expect(alone.manifest.columnGate == .init(columnWidthInches: nil))
+        #expect(alone.manifest.pages[0].layoutPlan.textBlockBox!.width > whole.textBlockBox!.width + 300, "the notes are fused with the columns")
+
+        let again = try await Self.run(reader, range: 3...3, book: book.manifest, dpi: 600)
+        let plan = again.manifest.pages[0].layoutPlan
+        #expect(plan.textBlockBox == whole.textBlockBox)
+        #expect(plan.sourceContentBox == whole.sourceContentBox && plan.marginaliaBoxes == whole.marginaliaBoxes)
+        #expect(again.manifest.columnGate == book.manifest.columnGate && again.manifest.marginaliaModel == book.manifest.marginaliaModel)
+        #expect(again.manifest.marginTypeHeight == book.manifest.marginTypeHeight && book.manifest.marginTypeHeight != nil)
+    }
+
+    @Test("Whether a mark in the margin is type is judged by the type height of the book, not of the page alone")
+    func typeHeightOfTheBook() throws {
+        typealias R = MarginRoomTests
+        // Beside type 40 px tall the word is type; beside a page's own small print of 20 px so is the speck.
+        let page = ContentBoxDetector.DetectionResult(
+            contentBox: R.page([R.speck]).contentBox, mainBodyBox: R.block,
+            retainedClusters: [
+                .init(exactBounds: R.block, foregroundPixels: 3_000_000, largestComponentPixels: 900, pieceCount: 4000, pieceHeight: 20, pieceWidth: 12),
+                R.speck,
+            ],
+            rejectedClusters: [], textBlockBox: R.block, marginaliaBoxes: [R.speck.exactBounds], confidence: 0.95)
+        let input = MarginHarmonizer.PageInput(pageIndex: 0, side: .single, pageSize: Size2I(width: 4200, height: 6000), dpi: 600, detection: page)
+        let alone = MarginHarmonizer().harmonizeBook(pages: [input])
+        #expect(alone.typeHeight == 20 && alone.pagePlans[0].marksWithoutRoom == nil)
+        let ofBook = MarginHarmonizer().harmonizeBook(pages: [input], bookTypeHeight: 40)
+        #expect(ofBook.typeHeight == 40 && ofBook.pagePlans[0].marksWithoutRoom == [R.speck.exactBounds])
+    }
 }

@@ -77,6 +77,20 @@ extension ContentBoxDetector {
     ///   - dpi: Resolution of the coordinates.
     /// - Returns: The results in the same order.
     public static func settleTextBlocks(_ detections: [DetectionResult], dpi: Int) -> [DetectionResult] {
+        settleTextBlocks(detections, gate: columnGate(of: detections, dpi: dpi), dpi: dpi)
+    }
+
+    /// What the gate of ``settleTextBlocks(_:dpi:)`` found on the pages of a book. It stands in the manifest, so that a
+    /// part of the book is settled as the whole of it.
+    public struct ColumnGate: Sendable, Equatable, Codable {
+        /// The width of the book's columns in inches; `nil` when the gate is shut and every page keeps its block.
+        public var columnWidthInches: Double?
+
+        public init(columnWidthInches: Double?) { self.columnWidthInches = columnWidthInches }
+    }
+
+    /// Step 2 of ``settleTextBlocks(_:dpi:)``: the gate, on all pages of a book.
+    public static func columnGate(of detections: [DetectionResult], dpi: Int) -> ColumnGate {
         let inch = Double(max(72, dpi))
         var released: [Double] = [], columns: [Double] = [], whiteStrips: [Double] = []
         var notesLeft = 0, notesRight = 0
@@ -92,8 +106,14 @@ extension ContentBoxDetector {
         func spread(_ widths: [Double]) -> Double { (percentile(widths, 0.9) ?? 0) - (percentile(widths, 0.1) ?? 0) }
         guard released.count >= 5, spread(released) >= 0.3, spread(columns) <= 0.15,
               3 * min(notesLeft, notesRight) >= 2 * released.count,
-              let whiteStrip = percentile(whiteStrips, 0.5), whiteStrip <= 0.3,
-              let columnWidth = percentile(columns, 0.5) else { return detections }
+              let whiteStrip = percentile(whiteStrips, 0.5), whiteStrip <= 0.3 else { return ColumnGate(columnWidthInches: nil) }
+        return ColumnGate(columnWidthInches: percentile(columns, 0.5))
+    }
+
+    /// Step 3 of ``settleTextBlocks(_:dpi:)``: the blocks of the pages of a book with this gate, each page by itself.
+    public static func settleTextBlocks(_ detections: [DetectionResult], gate: ColumnGate, dpi: Int) -> [DetectionResult] {
+        guard let columnWidth = gate.columnWidthInches else { return detections }
+        let inch = Double(max(72, dpi))
         return detections.map { page in
             guard let profile = page.columnProfile, let block = page.textBlockBox,
                   Double(block.width) / inch > columnWidth + 0.1,

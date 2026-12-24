@@ -409,6 +409,13 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// numbers and references kept on its pages (`nil` for manifests written before they were learned; a side
     /// without a zone is left out).
     public var marginaliaModel: ContentBoxDetector.MarginaliaModel?
+    /// Whether the book is a tight one with side notes, whose text blocks come from its column profiles, and the width of
+    /// its columns (`nil` for manifests written before it was recorded).
+    public var columnGate: ContentBoxDetector.ColumnGate?
+    /// The book's type height in pixels, by which the fit tells type in the margin from junk
+    /// (``MarginHarmonizer/BookLayoutModel/typeHeight``; `nil` when no page has one and for manifests written before it was
+    /// recorded).
+    public var marginTypeHeight: Double?
     /// Where the text block of the verso pages sits on their scans, which rule V measures each page against
     /// (``MarginHarmonizer/BookLayoutModel/versoSourceFrame``; `nil` without full-size pages and for manifests written
     /// before it was recorded).
@@ -551,6 +558,8 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case sourcePageGeometry
         case runningHeaderModel
         case marginaliaModel
+        case columnGate
+        case marginTypeHeight
         case versoSourceFrame
         case rectoSourceFrame
         case placementSnapPixels
@@ -594,6 +603,8 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.sourcePageGeometry = try container.decodeIfPresent([SourcePageGeometryRecord].self, forKey: .sourcePageGeometry) ?? []
         self.runningHeaderModel = try container.decodeIfPresent(RunningHeaderModel.self, forKey: .runningHeaderModel)
         self.marginaliaModel = try container.decodeIfPresent(ContentBoxDetector.MarginaliaModel.self, forKey: .marginaliaModel)
+        self.columnGate = try container.decodeIfPresent(ContentBoxDetector.ColumnGate.self, forKey: .columnGate)
+        self.marginTypeHeight = try container.decodeIfPresent(Double.self, forKey: .marginTypeHeight)
         self.versoSourceFrame = try container.decodeIfPresent(Rect2I.self, forKey: .versoSourceFrame)
         self.rectoSourceFrame = try container.decodeIfPresent(Rect2I.self, forKey: .rectoSourceFrame)
         self.placementSnapPixels = try container.decodeIfPresent(Int.self, forKey: .placementSnapPixels)
@@ -1282,11 +1293,17 @@ public struct BookPipelineCoordinator: Sendable {
         overrides.indices.filter { !(overrides[$0]?.setsContentBox ?? false) }
     }
 
-    /// Gives `pages` (by index) the text blocks settled over the book (``ContentBoxDetector/settleTextBlocks(_:dpi:)``).
-    private static func settleTextBlocks(of pages: [Int], in detections: inout [ContentBoxDetector.DetectionResult], dpi: Int) {
-        for (k, settled) in zip(pages, ContentBoxDetector.settleTextBlocks(pages.map { detections[$0] }, dpi: dpi)) {
-            detections[k] = settled
-        }
+    /// Gives `pages` (by index) the text blocks settled over the book (``ContentBoxDetector/settleTextBlocks(_:dpi:)``) and
+    /// the marginal print its zones vouch for. Both are learned from these pages, or taken from the manifest of `book`.
+    private static func applyBookLayout(
+        to pages: [Int], in detections: inout [ContentBoxDetector.DetectionResult], book: BookProcessingManifest?, dpi: Int
+    ) -> (gate: ContentBoxDetector.ColumnGate, zones: ContentBoxDetector.MarginaliaModel) {
+        let gate = book?.columnGate ?? ContentBoxDetector.columnGate(of: pages.map { detections[$0] }, dpi: dpi)
+        // The text blocks of a tight book with side notes come first: the zones measure from them.
+        let settled = ContentBoxDetector.settleTextBlocks(pages.map { detections[$0] }, gate: gate, dpi: dpi)
+        let zones = book?.marginaliaModel ?? ContentBoxDetector.learnMarginalia(from: settled, dpi: dpi)
+        for (k, result) in zip(pages, settled) { detections[k] = ContentBoxDetector.applyMarginalia(zones, to: result, dpi: dpi) }
+        return (gate, zones)
     }
 
     /// Lays a page's hand-made content box over its automatic `detection`. A nudge moves the absolute box if one was
@@ -2181,14 +2198,8 @@ public struct BookPipelineCoordinator: Sendable {
         let learnablePages = Self.marginaliaModelPages(numbered.map(\.manualOverride)).filter { k in
             !scanResults[numbered[k].sourceIndex].slices[numbered[k].sliceIndex].drawnWhole
         }
-        // The text blocks of a tight book with side notes, from its column profiles, before the zones measure from them.
-        Self.settleTextBlocks(of: learnablePages, in: &finalDetections, dpi: configuration.processingDPI)
-        let marginaliaModel = ContentBoxDetector.learnMarginalia(
-            from: learnablePages.map { finalDetections[$0] }, dpi: configuration.processingDPI
-        )
-        for k in learnablePages {
-            finalDetections[k] = ContentBoxDetector.applyMarginalia(marginaliaModel, to: finalDetections[k], dpi: configuration.processingDPI)
-        }
+        let (columnGate, marginaliaModel) = Self.applyBookLayout(
+            to: learnablePages, in: &finalDetections, book: book, dpi: configuration.processingDPI)
 
         // 1c (continued). Content-box edits, applied over the automatic detection.
         var pass1Pages: [Pass1Page] = []
@@ -2365,6 +2376,7 @@ public struct BookPipelineCoordinator: Sendable {
                 minimumCanonicalPages: isManualOutlierList ? 1 : 3,
                 forcedTiers: forcedTiers,
                 marginaliaModel: marginaliaModel,
+                bookTypeHeight: book?.marginTypeHeight,
                 isolateOutliers: configuration.isolateOutlierCanvases,
                 outlierSizeTolerance: configuration.dimensionConsensusConfiguration.toleranceFraction
             ))
@@ -2395,11 +2407,7 @@ public struct BookPipelineCoordinator: Sendable {
                     }
                 }
                 let learnable = Self.marginaliaModelPages(overrides).filter { !pass1Pages[$0].drawnWhole }
-                Self.settleTextBlocks(of: learnable, in: &detections, dpi: configuration.processingDPI)
-                let model = ContentBoxDetector.learnMarginalia(from: learnable.map { detections[$0] }, dpi: configuration.processingDPI)
-                for k in learnable {
-                    detections[k] = ContentBoxDetector.applyMarginalia(model, to: detections[k], dpi: configuration.processingDPI)
-                }
+                let model = Self.applyBookLayout(to: learnable, in: &detections, book: book, dpi: configuration.processingDPI).zones
                 var pages = pass1Pages
                 for k in pages.indices {
                     _ = Self.applyContentBoxEdit(&overrides[k], to: &detections[k], on: pages[k].cleanedBitmap)
@@ -2921,6 +2929,8 @@ public struct BookPipelineCoordinator: Sendable {
         manifest.coverHandling = configuration.coverHandling.rawValue
         manifest.autoPruneBlankPages = configuration.autoPruneBlankPages
         manifest.marginaliaModel = marginaliaModel
+        manifest.columnGate = columnGate
+        manifest.marginTypeHeight = bookLayout.typeHeight
         manifest.leftOutMarks = lightMarks.marks.isEmpty ? nil : lightMarks.marks
         manifest.keptLightMarks = lightMarks.kept.isEmpty ? nil : lightMarks.kept.map { line in
             var line = line

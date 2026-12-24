@@ -194,34 +194,35 @@ struct ColumnProfileBlockTests {
         #expect(profile.inked == [1, 1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     }
 
+    /// Two columns of lines 12 px apart (they fuse), with notes 30 px beside them on every line of a passage.
+    static func draw(x: Int, left: Bool, right: Bool) -> BinaryBitmap {
+        var page = BinaryBitmap(width: 4200, height: 3400, initialBlack: false)
+        func glyphs(_ x: Int, _ y: Int, _ width: Int) {
+            for gx in stride(from: x, to: x + width - 13, by: 20) {
+                for y in y..<(y + 40) { for x in gx..<(gx + 14) { page[x, y] = true } }
+            }
+        }
+        for line in 0..<52 {
+            let y = 300 + 52 * line
+            glyphs(x, y, 1474)
+            glyphs(x + 1520, y, 1474)
+            if line % 12 < 4 {
+                if left { glyphs(x - 30 - 294, y, 294) }
+                if right { glyphs(x + 2994 + 30, y, 294) }
+            }
+            // Words of notes farther out, which stand free of the text.
+            if line % 12 == 8 {
+                glyphs(x - 90 - 114, y, 114)
+                glyphs(x + 2994 + 90, y, 114)
+            }
+        }
+        return page
+    }
+
     @Test("Tight pages drawn and detected: the released blocks take in the notes, the settled ones are the columns")
     func drawnBook() throws {
-        /// Two columns of lines 12 px apart (they fuse), with notes 30 px beside them on every line of a passage.
-        func draw(x: Int, left: Bool, right: Bool) -> BinaryBitmap {
-            var page = BinaryBitmap(width: 4200, height: 3400, initialBlack: false)
-            func glyphs(_ x: Int, _ y: Int, _ width: Int) {
-                for gx in stride(from: x, to: x + width - 13, by: 20) {
-                    for y in y..<(y + 40) { for x in gx..<(gx + 14) { page[x, y] = true } }
-                }
-            }
-            for line in 0..<52 {
-                let y = 300 + 52 * line
-                glyphs(x, y, 1474)
-                glyphs(x + 1520, y, 1474)
-                if line % 12 < 4 {
-                    if left { glyphs(x - 30 - 294, y, 294) }
-                    if right { glyphs(x + 2994 + 30, y, 294) }
-                }
-                // Words of notes farther out, which stand free of the text.
-                if line % 12 == 8 {
-                    glyphs(x - 90 - 114, y, 114)
-                    glyphs(x + 2994 + 90, y, 114)
-                }
-            }
-            return page
-        }
         let places = [(600, true, false), (480, false, true), (720, true, true), (612, false, false), (540, true, true), (660, false, true)]
-        let found = places.map { ContentBoxDetector().detect(in: draw(x: $0.0, left: $0.1, right: $0.2), dpi: 600) }
+        let found = places.map { ContentBoxDetector().detect(in: Self.draw(x: $0.0, left: $0.1, right: $0.2), dpi: 600) }
         #expect(found[2].textBlockBox!.width > 3500, "the notes are fused with the columns: \(found[2].textBlockBox!)")
         let settled = Self.settle(found)
         for (k, place) in places.enumerated() {

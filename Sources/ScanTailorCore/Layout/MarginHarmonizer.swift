@@ -394,6 +394,8 @@ public struct MarginHarmonizer: Sendable {
         /// the top or stand on the foot line. `nil` when rule V did not apply (no full-size page, or full pages
         /// whose tops stray by more than the cap: the rules before rule V), and in models written before it.
         public let placementSnapPixels: Int?
+        /// The book's type height in pixels (``MarginHarmonizer/typeHeight(of:)``), or the one given for it.
+        public var typeHeight: Double? = nil
 
         public init(
             canvasSize: Size2I,
@@ -457,6 +459,8 @@ public struct MarginHarmonizer: Sendable {
     /// - Parameter marginaliaModel: The book's marginalia zones (``ContentBoxDetector/learnMarginalia(from:dpi:)``).
     ///   With a zone, each side margin of an automatic canvas is at least the larger zone's outer limit plus
     ///   ``Configuration/marginaliaEdgeMarginInches``; an explicit `targetPageSize` keeps its canvas and margins.
+    /// - Parameter bookTypeHeight: The type height of the book when `pages` are only a part of it (by default it is measured
+    ///   on `pages`).
     /// - Parameter isolateOutliers: Whether dimensional outliers get pages of their own (`--outlier-canvas isolated`).
     ///   Then ruling R7 lays an outlier out on the book's canvas when its content fits it, and otherwise on a canvas
     ///   fitted to its content (`canvasSize`; `proposedCanvasSize` keeps the consensus's proposal). When `false` an
@@ -475,6 +479,7 @@ public struct MarginHarmonizer: Sendable {
         minimumCanonicalPages: Int = 3,
         forcedTiers: [Int: PlacementTier] = [:],
         marginaliaModel: ContentBoxDetector.MarginaliaModel? = nil,
+        bookTypeHeight: Double? = nil,
         isolateOutliers: Bool = false,
         outlierSizeTolerance: Double = 0.08
     ) -> BookLayoutModel {
@@ -727,7 +732,7 @@ public struct MarginHarmonizer: Sendable {
         let sinkageMin = max(inchFraction(0.25), 2 * snap)
 
         // Junk kept as marginal print claims no room at the fit (``marksWithoutRoom(on:typeHeight:zones:scale:)``).
-        let typeHeight = Self.typeHeight(of: refinedDetections)
+        let typeHeight = bookTypeHeight ?? Self.typeHeight(of: refinedDetections)
 
         // Step 5: Classify each page into Tier 1, Tier 2, or Tier 3 and compute its target origin. Every page is
         // centered left to right in its frame, except a floating page whose text sits off to one side.
@@ -1051,7 +1056,7 @@ public struct MarginHarmonizer: Sendable {
             )
         }
 
-        return BookLayoutModel(
+        var layout = BookLayoutModel(
             canvasSize: canvasSize,
             versoCanonicalFrame: versoFrame,
             rectoCanonicalFrame: rectoFrame,
@@ -1060,6 +1065,8 @@ public struct MarginHarmonizer: Sendable {
             rectoSourceFrame: sourceFramesBySide[.recto] ?? sourceFramesBySide[.single] ?? pooledSourceFrame,
             placementSnapPixels: usesRuleV ? snap : nil
         )
+        layout.typeHeight = typeHeight
+        return layout
     }
 
     /// Renders a cleaned & harmonized 600 DPI `BinaryBitmap` on the canonical canvas according to `plan`.
