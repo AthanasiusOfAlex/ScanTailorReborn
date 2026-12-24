@@ -185,4 +185,23 @@ struct PageOfItsBookTests {
         let ofBook = MarginHarmonizer().harmonizeBook(pages: [input], bookTypeHeight: 40)
         #expect(ofBook.typeHeight == 40 && ofBook.pagePlans[0].marksWithoutRoom == [R.speck.exactBounds])
     }
+
+    // MARK: - The scale
+
+    @Test("A scan whose page the file declares four times too large keeps the scale of its book")
+    func scaleOfTheBook() async throws {
+        var reader = ScanReader(scans: (0..<5).map { Marks.page(dx: Marks.shift($0)) })
+        reader.oversize = [3: 4]
+        let book = try await Self.run(reader)
+        #expect(book.manifest.scaleBasis == .declared)
+        let alone = try await Self.run(reader, range: 4...4)
+        #expect(alone.manifest.fontScaleEstimate?.wasAutoRescaled == true, "judged by itself the page is too large")
+
+        let again = try await Self.run(reader, range: 4...4, book: book.manifest)
+        #expect(again.manifest.fontScaleEstimate?.wasAutoRescaled != true)
+        #expect(again.output.cleanedBitmapsAtProcessingDPI[0] == book.output.cleanedBitmapsAtProcessingDPI[3])
+        // The manifest of that page alone does not set the scale of the book, where the page is one of five.
+        let resized = try await Self.run(reader, range: 1...3, book: again.manifest) { $0.takesBookDecisionsFromManifest = true }
+        #expect(resized.manifest.scaleBasis == .declared)
+    }
 }

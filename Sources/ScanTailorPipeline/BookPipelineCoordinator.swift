@@ -974,27 +974,10 @@ public struct BookPipelineCoordinator: Sendable {
                 readerPreScaleDecision = decision
                 effectiveRenderDPI = decision.effectiveRenderDPI(forProcessingDPI: configuration.processingDPI)
             } else {
-                // If no explicit dimension/DPI override is active and `existingManifest` already recorded a prior auto-rescale,
-                // reuse its exact scale correction factor deterministically.
-                if effectivePageSize == nil,
-                   effectiveContentBoxSize == nil,
-                   let priorEstimate = existingManifest?.fontScaleEstimate,
-                   priorEstimate.wasAutoRescaled
-                {
-                    let reusedDecision = FontScaleAnalyzer.PreRasterScaleDecision(
-                        shouldRescale: true,
-                        scaleCorrectionFactor: priorEstimate.appliedScaleCorrectionFactor,
-                        declaredBodyPointSize: priorEstimate.declaredBodyPointSizeBeforeRescale > 0.0
-                            ? priorEstimate.declaredBodyPointSizeBeforeRescale
-                            : nil,
-                        inferredSourceOpticalDPI: priorEstimate.inferredSourceOpticalDPI,
-                        confidence: priorEstimate.confidence,
-                        probedPageCount: priorEstimate.sampledPageCount,
-                        isPhysicalScaleAmbiguous: existingManifest?.physicalScaleAmbiguous ?? false,
-                        wasAntiBillboardClamped: priorEstimate.wasAntiBillboardClamped
-                    )
-                    readerPreScaleDecision = reusedDecision
-                    effectiveRenderDPI = reusedDecision.effectiveRenderDPI(forProcessingDPI: configuration.processingDPI)
+                // An earlier manifest says what the scale of its book is: a part of the book must not judge it anew.
+                if let stored = storedScaleDecision(existingManifest, scans: activeSourceIndices.map { $0 + 1 }) {
+                    readerPreScaleDecision = stored
+                    effectiveRenderDPI = stored.effectiveRenderDPI(forProcessingDPI: configuration.processingDPI)
                 } else {
                     var pageBoxesPts: [Rect2D] = []
                     pageBoxesPts.reserveCapacity(activeSourceIndices.count)
@@ -1287,6 +1270,34 @@ public struct BookPipelineCoordinator: Sendable {
         return configuration.takesBookDecisionsFromManifest || seen.count > own.count ? manifest : nil
     }
 
+    /// The scale an earlier manifest recorded, for a run of `scans`; `nil` when the run has to judge it.
+    ///
+    /// A source that was rescaled is always rescaled by the same factor. That it was not is taken over only from the book
+    /// (``decidingBook(_:scans:)``), and so is a factor that came from a page or text-block size in the manifest: the few
+    /// pages of a part of the book can differ in size or type from the rest. A size on the command line is weighed anew.
+    private func storedScaleDecision(_ manifest: BookProcessingManifest?, scans: [Int]) -> FontScaleAnalyzer.PreRasterScaleDecision? {
+        guard let manifest, configuration.targetPageSize == nil, configuration.targetContentBoxSize == nil else { return nil }
+        let isOfBook = decidingBook(manifest, scans: scans) != nil
+        guard isOfBook || (manifest.pageSize == nil && manifest.contentBoxSize == nil) else { return nil }
+        if let prior = manifest.fontScaleEstimate, prior.wasAutoRescaled {
+            return FontScaleAnalyzer.PreRasterScaleDecision(
+                shouldRescale: true,
+                scaleCorrectionFactor: prior.appliedScaleCorrectionFactor,
+                declaredBodyPointSize: prior.declaredBodyPointSizeBeforeRescale > 0.0 ? prior.declaredBodyPointSizeBeforeRescale : nil,
+                inferredSourceOpticalDPI: prior.inferredSourceOpticalDPI,
+                confidence: prior.confidence,
+                probedPageCount: prior.sampledPageCount,
+                isPhysicalScaleAmbiguous: manifest.physicalScaleAmbiguous,
+                wasAntiBillboardClamped: prior.wasAntiBillboardClamped
+            )
+        }
+        // A manifest that says nothing of the scale is from before it was recorded.
+        guard isOfBook, manifest.fontScaleEstimate != nil || manifest.scaleBasis != nil else { return nil }
+        return FontScaleAnalyzer.PreRasterScaleDecision(
+            shouldRescale: false, scaleCorrectionFactor: 1.0, declaredBodyPointSize: nil,
+            inferredSourceOpticalDPI: nil, confidence: 1.0, probedPageCount: 0)
+    }
+
     /// The pages (by index) that teach the book's marginalia zones and get them: those whose content box is not
     /// set or nudged by hand.
     static func marginaliaModelPages(_ overrides: [PageManualOverride?]) -> [Int] {
@@ -1454,30 +1465,16 @@ public struct BookPipelineCoordinator: Sendable {
                     targetProcessingDPI: configuration.processingDPI,
                     accelerator: accelerator
                 )
-            } else if effectivePageSize == nil,
-                      effectiveContentBoxSize == nil,
-                      let priorEstimate = existingManifest?.fontScaleEstimate,
-                      priorEstimate.wasAutoRescaled
-            {
-                let reusedDecision = FontScaleAnalyzer.PreRasterScaleDecision(
-                    shouldRescale: true,
-                    scaleCorrectionFactor: priorEstimate.appliedScaleCorrectionFactor,
-                    declaredBodyPointSize: priorEstimate.declaredBodyPointSizeBeforeRescale > 0.0
-                        ? priorEstimate.declaredBodyPointSizeBeforeRescale
-                        : nil,
-                    inferredSourceOpticalDPI: priorEstimate.inferredSourceOpticalDPI,
-                    confidence: priorEstimate.confidence,
-                    probedPageCount: priorEstimate.sampledPageCount,
-                    isPhysicalScaleAmbiguous: existingManifest?.physicalScaleAmbiguous ?? false,
-                    wasAntiBillboardClamped: priorEstimate.wasAntiBillboardClamped
-                )
-                effectivePreScaleDecision = reusedDecision
-                sourcePages = Self.resampleOversizedGrayscalePages(
-                    sourcePages,
-                    scaleCorrectionFactor: reusedDecision.scaleCorrectionFactor,
-                    targetProcessingDPI: configuration.processingDPI,
-                    accelerator: accelerator
-                )
+            } else if let stored = storedScaleDecision(existingManifest, scans: Array(1...sourcePages.count)) {
+                effectivePreScaleDecision = stored
+                if stored.shouldRescale {
+                    sourcePages = Self.resampleOversizedGrayscalePages(
+                        sourcePages,
+                        scaleCorrectionFactor: stored.scaleCorrectionFactor,
+                        targetProcessingDPI: configuration.processingDPI,
+                        accelerator: accelerator
+                    )
+                }
             } else {
                 let declaredSizesInches = sourcePages.map {
                     let dpi = Double(max(1, $0.dpi))
