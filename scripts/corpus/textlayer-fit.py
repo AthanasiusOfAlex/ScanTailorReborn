@@ -22,6 +22,11 @@ without ink ("gap hits")?  "white" is the share of blank columns in the printed 
 
 Verdict per PDF: good when at least --share (95) % of the measured lines have a right-edge error within --tol
 (2) % and no measured line reaches the page edge unless its printed line does; else bad.  Exit 1 if any PDF is bad.
+
+"twice" is the number of words pdftotext gives in content order (-raw) over the number it gives in layout order.
+Layout order drops text that lies on other text, content order keeps it, so a layer that holds lines twice (two
+OCR engines merged wrongly) shows as a ratio well above 1; the outputs of the corpus lie between 0.98 and 1.00.
+A PDF above --twice (1.03) is named at the end and the exit status is 1.
 """
 import argparse, html, json, os, re, subprocess, sys, tempfile
 from concurrent.futures import ProcessPoolExecutor
@@ -205,7 +210,8 @@ def measure(name, pdf, opt, pool):
         rows += r; hits += h; gaps += g; white += wh
     res = dict(name=name, pdf=pdf, pages=last - first + 1, lines=len(rows))
     res['words'], res['one_letter'], res['mean_word_len'] = word_stats(pdf, first, last, '-layout')
-    _, res['one_letter_raw'], res['mean_word_len_raw'] = word_stats(pdf, first, last, '-raw')
+    res['words_raw'], res['one_letter_raw'], res['mean_word_len_raw'] = word_stats(pdf, first, last, '-raw')
+    res['twice'] = round(res['words_raw'] / res['words'], 3) if res['words'] else None
     if not rows:
         res['verdict'] = 'n/a'
         return res
@@ -241,6 +247,7 @@ def main():
     ap.add_argument('--tol', type=float, default=2.0, help='right-edge tolerance, %% of the printed width')
     ap.add_argument('--share', type=float, default=95.0, help='%% of lines that must be within --tol')
     ap.add_argument('--gap', type=float, default=0.8, help='blank stretch that ends a printed line, in line heights')
+    ap.add_argument('--twice', type=float, default=1.03, help='words in content order over words in layout order')
     ap.add_argument('--min-words', type=int, default=3)
     ap.add_argument('--min-width', type=float, default=72.0, help='shortest printed line measured, pt')
     ap.add_argument('--jobs', type=int, default=4)
@@ -256,9 +263,9 @@ def main():
                  else os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(p)))), p) for p in a.pdf]
     if not pdfs:
         ap.error('no PDF to measure')
-    fmt = '%-24s %-4s %5s %7s %5s %5s %5s %8s %7s %7s %5s %5s %6s %5s %6s %5s'
+    fmt = '%-24s %-4s %5s %7s %5s %5s %5s %8s %7s %7s %5s %5s %6s %5s %6s %5s %5s'
     print(fmt % ('pdf', 'verd', 'lines', 'within', 'long', 'short', 'edge', 'err med', 'right', 'left',
-                 'gaps', 'white', '1-let', 'len', '1-raw', 'len'))
+                 'gaps', 'white', '1-let', 'len', '1-raw', 'len', 'twice'))
     res = []
     with ProcessPoolExecutor(a.jobs) as pool:
         for name, pdf in pdfs:
@@ -272,7 +279,7 @@ def main():
                          '%+.1fpt' % m['right_pt_median'], '%+.1fpt' % m['left_pt_median'],
                          '-' if m['gap_hits'] is None else '%.2f' % m['gap_hits'],
                          '%.2f' % (m['white'] or 0), '%.2f' % m['one_letter'], '%.1f' % m['mean_word_len'],
-                         '%.2f' % m['one_letter_raw'], '%.1f' % m['mean_word_len_raw']))
+                         '%.2f' % m['one_letter_raw'], '%.1f' % m['mean_word_len_raw'], '%.2f' % m['twice']))
             if a.verbose and m['verdict'] == 'bad':
                 for w in m['worst']:
                     print('    p%-3d %+7.1f%% (%+.1f pt)  %s' % (w['page'], 100 * w['error'], w['right_pt'],
@@ -282,10 +289,13 @@ def main():
     print('\n%d good, %d bad, %d n/a (tolerance %g %% of the line, %g %% of lines required)%s' % (
         sum(m['verdict'] == 'good' for m in res), len(bad), sum(m['verdict'] == 'n/a' for m in res),
         a.tol, a.share, ': bad: ' + ' '.join(bad) if bad else ''))
+    twice = [m['name'] for m in res if m.get('twice') and m['twice'] > a.twice]
+    print('lines written twice (content order has more than %g times the words of layout order): %s' % (
+        a.twice, ' '.join(twice) if twice else 'none'))
     if a.json:
         with open(a.json, 'w') as f:
             json.dump(res, f, indent=1)
-    sys.exit(1 if bad else 0)
+    sys.exit(1 if bad or twice else 0)
 
 
 if __name__ == '__main__':
