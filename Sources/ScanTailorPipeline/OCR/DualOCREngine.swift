@@ -48,9 +48,10 @@ public struct DualOCREngine: OCREngine, Sendable {
         self.strategy = strategy
     }
 
-    /// Both engines' identities and the synthesis strategy.
+    /// Both engines' identities, the synthesis strategy and the version of the merge (raise it when
+    /// the merge changes what it returns, or cached pages keep the old result).
     public var cacheIdentity: String {
-        "DualOCREngine(\(strategy); \(primary.cacheIdentity); \(secondary.cacheIdentity))"
+        "DualOCREngine(merge 2; \(strategy); \(primary.cacheIdentity); \(secondary.cacheIdentity))"
     }
 
     /// Recognizes text lines within a binary bitmap using dual-engine coordination.
@@ -121,8 +122,14 @@ public struct DualOCREngine: OCREngine, Sendable {
 
     // MARK: - Synthesis & Merging Logic
 
-    /// Merges observations from primary and secondary engines with spatial deduplication,
-    /// classical script prioritization, and reading-order sorting.
+    /// Merges the lines of the two engines so that each printed line is written once.
+    ///
+    /// Lines of the two engines that lie on the same print form a group: a line of one engine, the
+    /// two or three pieces into which the other cut it, and whatever those touch in turn. Of each
+    /// group one engine's reading is kept whole (``selectBestObservation(primary:secondary:)``
+    /// applied to the two readings joined), and of the other engine only a line that the kept
+    /// reading does not reach, such as a number in the margin that one engine alone read. Choosing
+    /// line by line instead wrote a whole line once for every piece it was set against.
     public static func mergeObservations(
         primary: [RecognizedTextObservation],
         secondary: [RecognizedTextObservation]
@@ -130,42 +137,109 @@ public struct DualOCREngine: OCREngine, Sendable {
         if primary.isEmpty { return secondary }
         if secondary.isEmpty { return primary }
 
-        var matchedSecondaryIndices = Set<Int>()
-        var merged: [RecognizedTextObservation] = []
-        merged.reserveCapacity(primary.count + secondary.count)
-
-        for pObs in primary {
-            // Find overlapping secondary observations
-            var bestSecondaryIndex: Int? = nil
-            var bestOverlapScore: Double = 0.0
-
-            for (sIdx, sObs) in secondary.enumerated() {
-                let score = computeOverlapScore(pObs.boundingBox, sObs.boundingBox)
-                if score > 0.35 && score > bestOverlapScore {
-                    bestOverlapScore = score
-                    bestSecondaryIndex = sIdx
-                }
+        // Groups: lines joined through any chain of lines on the same print. Primary lines are
+        // numbered first, secondary lines after them.
+        var parent = Array(0 ..< primary.count + secondary.count)
+        func root(_ i: Int) -> Int {
+            var i = i
+            while parent[i] != i {
+                parent[i] = parent[parent[i]]
+                i = parent[i]
             }
-
-            if let sIdx = bestSecondaryIndex {
-                matchedSecondaryIndices.insert(sIdx)
-                let sObs = secondary[sIdx]
-                let chosen = selectBestObservation(primary: pObs, secondary: sObs)
-                merged.append(chosen)
+            return i
+        }
+        for (pIdx, pObs) in primary.enumerated() {
+            for (sIdx, sObs) in secondary.enumerated() where liesOnSamePrint(pObs.boundingBox, sObs.boundingBox) {
+                let a = root(pIdx)
+                let b = root(primary.count + sIdx)
+                if a != b { parent[b] = a }
+            }
+        }
+        var groups: [Int: (primary: [RecognizedTextObservation], secondary: [RecognizedTextObservation])] = [:]
+        var groupOrder: [Int] = []
+        for index in parent.indices {
+            let key = root(index)
+            if groups[key] == nil {
+                groups[key] = ([], [])
+                groupOrder.append(key)
+            }
+            if index < primary.count {
+                groups[key]?.primary.append(primary[index])
             } else {
-                merged.append(pObs)
+                groups[key]?.secondary.append(secondary[index - primary.count])
             }
         }
 
-        // Add any non-overlapping secondary observations (e.g. polytonic blockquotes missed by primary)
-        for (sIdx, sObs) in secondary.enumerated() {
-            if !matchedSecondaryIndices.contains(sIdx) {
-                merged.append(sObs)
+        var merged: [RecognizedTextObservation] = []
+        merged.reserveCapacity(primary.count + secondary.count)
+        for key in groupOrder {
+            guard let group = groups[key] else { continue }
+            guard let pWhole = joined(group.primary) else {
+                merged.append(contentsOf: group.secondary)
+                continue
             }
+            guard let sWhole = joined(group.secondary) else {
+                merged.append(contentsOf: group.primary)
+                continue
+            }
+            let secondaryWins = selectBestObservation(primary: pWhole, secondary: sWhole) == sWhole && pWhole != sWhole
+            let kept = secondaryWins ? group.secondary : group.primary
+            let other = secondaryWins ? group.primary : group.secondary
+            // Of the other reading, what the kept one does not reach; and where such a line in turn
+            // reaches over a kept one (one engine read the left end of a line, the other the whole
+            // line), the longer line stands alone.
+            let beyond = other.filter { widthCovered(of: $0.boundingBox, by: kept.map(\.boundingBox)) < 0.5 }
+            merged.append(contentsOf: kept.filter { widthCovered(of: $0.boundingBox, by: beyond.map(\.boundingBox)) < 0.5 })
+            merged.append(contentsOf: beyond)
         }
 
         // Sort into natural reading order
         return sortReadingOrder(merged)
+    }
+
+    /// Whether two boxes hold the same printed line or part of it: on the same row, and sharing
+    /// more than a tenth of the narrower one's width. Unlike ``computeOverlapScore(_:_:)`` it does
+    /// not join two lines that stand side by side on one row (two columns, or a number in the
+    /// margin beside its line).
+    static func liesOnSamePrint(_ a: Rect2D, _ b: Rect2D) -> Bool {
+        guard computeOverlapScore(a, b) > 0.35 else { return false }
+        let xOverlap = min(a.maxX, b.maxX) - max(a.minX, b.minX)
+        return xOverlap > 0.1 * min(a.width, b.width)
+    }
+
+    /// The lines of one engine in a group as one reading: the texts in reading order, the boxes'
+    /// union, the confidence weighted by the length of each text.
+    static func joined(_ lines: [RecognizedTextObservation]) -> RecognizedTextObservation? {
+        guard let first = lines.first else { return nil }
+        if lines.count == 1 { return first }
+        let ordered = sortReadingOrder(lines)
+        var box = first.boundingBox
+        var weight = 0.0
+        var sum = 0.0
+        for line in ordered {
+            let b = line.boundingBox
+            let minX = min(box.minX, b.minX), minY = min(box.minY, b.minY)
+            box = Rect2D(x: minX, y: minY, width: max(box.maxX, b.maxX) - minX, height: max(box.maxY, b.maxY) - minY)
+            let length = Double(max(1, line.text.count))
+            weight += length
+            sum += length * Double(line.confidence)
+        }
+        return RecognizedTextObservation(
+            text: ordered.map(\.text).joined(separator: " "),
+            confidence: Float(sum / weight),
+            boundingBox: box
+        )
+    }
+
+    /// The share of a box's width that lies within the reach of the boxes on its row, from the
+    /// leftmost of them to the rightmost. The reach and not the sum of their widths: the two ends
+    /// of a line of an index, with dots between them, cover the whole line that the other engine
+    /// read, though they are a third of its width.
+    static func widthCovered(of box: Rect2D, by others: [Rect2D]) -> Double {
+        guard box.width > 0 else { return 1 }
+        let row = others.filter { computeOverlapScore(box, $0) > 0 }
+        guard let left = row.map(\.minX).min(), let right = row.map(\.maxX).max() else { return 0 }
+        return max(0, min(box.maxX, right) - max(box.minX, left)) / box.width
     }
 
     /// Selects the best candidate between two overlapping text observations.

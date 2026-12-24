@@ -147,6 +147,85 @@ struct DualOCREngineTests {
         ])
     }
 
+    // MARK: - No line is written twice
+
+    private func line(_ text: String, _ x: Double, _ y: Double, _ width: Double, confidence: Float = 0.9) -> RecognizedTextObservation {
+        RecognizedTextObservation(text: text, confidence: confidence, boundingBox: Rect2D(x: x, y: y, width: width, height: 0.02))
+    }
+
+    @Test("A line that one engine read whole and the other in pieces is kept once", arguments: [2, 3])
+    func wholeLineAgainstPieces(pieces: Int) {
+        // The first engine cut a line of the apparatus into pieces; the second read it whole, and its longer text wins.
+        let words = ["6 studiosis RT", "a studiosis AL 7 vel", "illis Rp 7-8 virtuti enim"]
+        let width = 0.8 / Double(pieces)
+        let primary = (0 ..< pieces).map { line(words[$0], 0.1 + Double($0) * width, 0.7, width - 0.01) }
+        let whole = "6 studiosis RT (lin. 21, 24-25) : a studiosis AL 7 vel ALRt : illis Rp 7-8 virtuti enim"
+        let merged = DualOCREngine.mergeObservations(primary: primary, secondary: [line(whole, 0.1, 0.7, 0.8)])
+        #expect(merged.map(\.text) == [whole])
+    }
+
+    @Test("A line read across the gutter by one engine and as two lines by the other is kept once")
+    func lineAcrossTheGutter() {
+        let across = line("dicenda sunt de anima probat praemissam divisionem", 0.1, 0.3, 0.8, confidence: 0.95)
+        let left = line("dicenda sunt de anirna", 0.1, 0.3, 0.38, confidence: 0.7)
+        let right = line("probat praernissam divisionem", 0.52, 0.3, 0.38, confidence: 0.7)
+        let merged = DualOCREngine.mergeObservations(primary: [across], secondary: [left, right])
+        #expect(merged.map(\.text) == [across.text])
+
+        // When the two lines win, both are kept and the line across is not.
+        let greekLeft = line("ἄνδρα μοι ἔννεπε", 0.1, 0.3, 0.38)
+        let greekRight = line("μοῦσα πολύτροπον", 0.52, 0.3, 0.38)
+        let latin = line("avdpa pou evvene uovoa nodvtponov", 0.1, 0.3, 0.8)
+        let second = DualOCREngine.mergeObservations(primary: [latin], secondary: [greekLeft, greekRight])
+        #expect(second.map(\.text) == [greekLeft.text, greekRight.text])
+    }
+
+    @Test("A number in the margin does not turn into a second copy of the line beside it")
+    func marginNumberBesideALine() {
+        // Only the first engine read the number; on the same row, to its right, both read the line.
+        let number = line("105", 0.05, 0.4, 0.04)
+        let text = line("nem habens eodem modo quo supra", 0.15, 0.4, 0.6)
+        let longer = line("nem habens eodem modo quo supra divisimus partes", 0.15, 0.4, 0.75)
+        let merged = DualOCREngine.mergeObservations(primary: [number, text], secondary: [longer])
+        #expect(merged.map(\.text) == ["105", longer.text])
+    }
+
+    @Test("A piece that the winning line does not cover is kept")
+    func pieceBeyondTheWinningLine() {
+        // The reference in the margin touches the line's box by a little; the second engine's line does not hold it.
+        let reference = line("1124 a 4 Maxime", 0.05, 0.2, 0.25)
+        let text = line("quidem igitur circa", 0.31, 0.2, 0.3)
+        let longer = line("quidem igitur circa honores et inhonorationes magnanimus", 0.26, 0.2, 0.65)
+        let merged = DualOCREngine.mergeObservations(primary: [reference, text], secondary: [longer])
+        #expect(merged.map(\.text) == [reference.text, longer.text])
+    }
+
+    @Test("The two ends of an index line, with dots between, stand for the whole line the other engine read")
+    func endsOfALineWithLeaders() {
+        // The first engine read the reference and the place; the second read the whole line, the dots as letters.
+        let reference = line("1094 b 27", 0.10, 0.5, 0.12, confidence: 0.95)
+        let place = line("201*", 0.78, 0.5, 0.06, confidence: 0.95)
+        let whole = line("1094 b 27 . we n n n n n 201*", 0.10, 0.5, 0.74, confidence: 0.55)
+        let merged = DualOCREngine.mergeObservations(primary: [reference, place], secondary: [whole])
+        #expect(merged.map(\.text) == ["1094 b 27", "201*"])
+    }
+
+    @Test("Where one engine read the left end of a line and the other the whole line, the whole line stands alone")
+    func leftEndAgainstTheWholeLine() {
+        let leftEnd = line("1094 b 23-25", 0.10, 0.5, 0.14, confidence: 0.95)
+        let whole = line("1094 b 23-25 . . ew tw th 5*", 0.10, 0.5, 0.74, confidence: 0.55)
+        let merged = DualOCREngine.mergeObservations(primary: [leftEnd], secondary: [whole])
+        #expect(merged.map(\.text) == [whole.text])
+    }
+
+    @Test("Lines of different rows are not taken for one line")
+    func rowsStayApart() {
+        let primary = [line("prima linea textus", 0.1, 0.10, 0.6), line("secunda linea textus", 0.1, 0.13, 0.6)]
+        let secondary = [line("prima linea textus hic", 0.1, 0.10, 0.62, confidence: 0.6), line("secunda linea textus hic et nunc", 0.1, 0.13, 0.7)]
+        let merged = DualOCREngine.mergeObservations(primary: primary, secondary: secondary)
+        #expect(merged.map(\.text) == ["prima linea textus", "secunda linea textus hic et nunc"])
+    }
+
     @Test("DualOCREngine gracefully falls back when one engine fails")
     func testDualOCREngineErrorResilience() async throws {
         let goodObs = [
