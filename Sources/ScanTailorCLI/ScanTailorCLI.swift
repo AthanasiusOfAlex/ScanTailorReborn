@@ -963,7 +963,7 @@ public struct ScanTailorCLI {
     }
 
     /// The pages left out, one line each; one line naming the pages that need a look, with the command that explains
-    /// why, followed by the message on a page size changed by hand-made boxes or erasures; and one on the marks taken for stamps.
+    /// why, followed by the message on a page size changed by hand-made boxes or erasures; one on what runs down the side margin; and one on the marks taken for stamps.
     private static func printReviewSummary(_ manifest: BookProcessingManifest) {
         if let summary = formatReviewSummary(manifest) { print(summary) }
     }
@@ -980,6 +980,7 @@ public struct ScanTailorCLI {
             lines.append("Pages to check: every page")
         }
         if let pageSizeChange { lines.append("  " + formatPageSizeChange(pageSizeChange)) }
+        if let runs = formatMarginRuns(manifest) { lines.append(runs) }
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
         if let marks = formatLeftOutMarks(manifest) { lines.append(marks) }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")

@@ -53,8 +53,9 @@ extension ScanTailorCLI {
         /// reports round it (singer.1994 s5's piece of a hairline is 25 px at 600 DPI, 0.042 in). A line of type is
         /// thicker.
         static let streakThickness = 0.045
-        /// Reasons that never mark a cluster as print.
-        static let neverPrint: Set<ContentBoxDetector.RejectionReason> = [.speck, .blankPage, .creaseSliver, .borderLine, .edgeStack, .unspecified]
+        /// Reasons that never mark a cluster as print. The pieces of a run down the margin have a line of their own
+        /// (``formatMarginRuns(_:)``).
+        static let neverPrint: Set<ContentBoxDetector.RejectionReason> = [.speck, .marginRun, .blankPage, .creaseSliver, .borderLine, .edgeStack, .unspecified]
     }
 
     /// Pages that most likely need a person's (or an agent's) eye.
@@ -406,23 +407,42 @@ extension ScanTailorCLI {
         )
     }
 
+    /// Sorted page numbers with runs of consecutive pages as ranges: "2, 4, 6-9".
+    static func pageRanges(_ pages: [Int]) -> String {
+        var runs: [String] = []
+        var i = 0
+        while i < pages.count {
+            var j = i
+            while j + 1 < pages.count, pages[j + 1] == pages[j] + 1 { j += 1 }
+            runs.append(i == j ? "\(pages[i])" : "\(pages[i])-\(pages[j])")
+            i = j + 1
+        }
+        return runs.joined(separator: ", ")
+    }
+
+    /// One line on the pieces of runs down the side margin that the rule for a column of numbers left out
+    /// (``ContentBoxDetector/RejectionReason/marginRun``), with the pages (`nil` when there are none). A page drawn
+    /// blank and a page with a box set by hand do not count: the detector's clusters do not say what those draw.
+    public static func formatMarginRuns(_ manifest: BookProcessingManifest) -> String? {
+        let pages = manifest.pages.filter { record in
+            let hasBox = record.layoutPlan.sourceContentBox.map { !$0.isEmpty } ?? false
+            return hasBox && record.manualOverride?.overrideContentBox == nil
+                && (record.layoutPlan.rejectedClusters ?? []).contains { $0.reason == .marginRun }
+        }.map { $0.outputPageIndex + 1 }.sorted()
+        guard !pages.isEmpty else { return nil }
+        let one = pages.count == 1
+        return "Left out: writing or marks that run down the side margin on \(one ? "page" : "pages") \(pageRanges(pages)) "
+            + "(a download stamp?). If it is print, set contentBox on \(one ? "that page" : "those pages")."
+    }
+
     /// One line on the marks taken for stamps (`nil` when there are none).
     public static func formatRecurringMarks(_ marks: RecurringMarks?) -> String? {
         guard let marks else { return nil }
         func inches(_ px: Int) -> String { String(format: "%.2f", Double(px) / Double(marks.dpi)) }
-        // Runs of consecutive pages as ranges: 2, 4, 6-9.
-        var runs: [String] = []
-        var i = 0
-        while i < marks.pages.count {
-            var j = i
-            while j + 1 < marks.pages.count, marks.pages[j + 1] == marks.pages[j] + 1 { j += 1 }
-            runs.append(i == j ? "\(marks.pages[i])" : "\(marks.pages[i])-\(marks.pages[j])")
-            i = j + 1
-        }
         let box = marks.largest
         let what = marks.count == 1 ? "1 mark at the same place" : "\(marks.count) marks, each at the same place"
         return "Recurring marks not drawn (taken for stamps): \(what) on \(LossGuard.repeatPages + 1) or more pages "
-            + "(pages \(runs.joined(separator: ", "))); the largest \(inches(box.width)) x \(inches(box.height)) in, "
+            + "(pages \(pageRanges(marks.pages))); the largest \(inches(box.width)) x \(inches(box.height)) in, "
             + "\(inches(box.minX)) in from the left and \(inches(box.minY)) in from the top of the scan. "
             + "If one of them is print, set contentBox on those pages."
     }

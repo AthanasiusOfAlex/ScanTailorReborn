@@ -163,6 +163,10 @@ public struct ContentBoxDetector: Sendable {
         /// A column group cut off from the text by an empty gap and carrying little ink: taken for an edge texture
         /// (leaf edges, a gutter shadow, a stamp down the margin). The same rule drops side notes (finding A3).
         case isolatedColumn
+        /// Stands beside the text in the columns of a run down the margin (``isRunDownTheMargin(_:scale:)``): a short
+        /// word of a download stamp turned 90 degrees, a piece of a streak. Alone it would pass for one of a column
+        /// of numbers (``marginalGlyphColumn(_:besideX:runs:scale:)``); its run says what it is.
+        case marginRun
         /// The page was laid out as a blank page; nothing of it is drawn.
         case blankPage
         /// No reason was recorded (results written before reasons existed).
@@ -174,7 +178,7 @@ public struct ContentBoxDetector: Sendable {
         public var identifiesNonPrint: Bool {
             switch self {
             case .creaseSliver, .lineArt, .edgeStack, .borderLine, .marginOutlier, .widthTrim, .isolatedColumn,
-                 .deskResidue: true
+                 .marginRun, .deskResidue: true
             case .gutterStrip, .speck, .outerEdge, .notHeaderOrFooter, .loneGlyph, .blankPage, .unspecified: false
             }
         }
@@ -1033,6 +1037,7 @@ public struct ContentBoxDetector: Sendable {
         // A column of section or page numbers beside the text can sit in the outer edge strip of a tightly cut
         // scan, where it was set aside above as border noise: take it back when it is one. Not in the strip at the
         // cut: the dots of a gutter shadow are glyph-sized and stacked.
+        let marginRuns = allClusters.filter { Self.isRunDownTheMargin($0, scale: scale) }
         let spareGlyphs = allClusters.filter { cluster in
             let box = cluster.exactBounds
             return !retainedAll.contains(cluster) && !inSplitStrip(box)
@@ -1040,8 +1045,19 @@ public struct ContentBoxDetector: Sendable {
                 && cluster.foregroundPixels >= max(4, minClusterPx / 4)
                 && box.minY >= mainBodyBox.minY - maxVertGap && box.maxY <= mainBodyBox.maxY + maxVertGap
         }
-        let rescued = Self.marginalGlyphColumn(spareGlyphs.filter { $0.exactBounds.maxX <= mainBodyBox.minX }, besideX: mainBodyBox.minX, scale: scale)
-            + Self.marginalGlyphColumn(spareGlyphs.filter { $0.exactBounds.minX >= mainBodyBox.maxX }, besideX: mainBodyBox.maxX, scale: scale)
+        let rescuedLeft = Self.marginalGlyphColumn(
+            spareGlyphs.filter { $0.exactBounds.maxX <= mainBodyBox.minX }, besideX: mainBodyBox.minX, runs: marginRuns, scale: scale)
+        let rescuedRight = Self.marginalGlyphColumn(
+            spareGlyphs.filter { $0.exactBounds.minX >= mainBodyBox.maxX }, besideX: mainBodyBox.maxX, runs: marginRuns, scale: scale)
+        let rescued = rescuedLeft.kept + rescuedRight.kept
+        // The pieces of a run down the margin stay out; the reason says what they are.
+        let edgePieces = Set((rescuedLeft.ofRuns + rescuedRight.ofRuns).map(\.exactBounds))
+        if !edgePieces.isEmpty {
+            rejected = rejected.map {
+                edgePieces.contains($0.box) && Self.marginalCandidateReasons.contains($0.reason)
+                    ? RejectedCluster(box: $0.box, reason: .marginRun) : $0
+            }
+        }
         if !rescued.isEmpty {
             let rescuedBoxes = Set(rescued.map { [$0.exactBounds.minX, $0.exactBounds.minY, $0.exactBounds.maxX, $0.exactBounds.maxY] })
             rejected.removeAll { rescuedBoxes.contains([$0.box.minX, $0.box.minY, $0.box.maxX, $0.box.maxY]) }
@@ -1066,8 +1082,12 @@ public struct ContentBoxDetector: Sendable {
                 // little ink behind a gap too, but it is a stack of separate glyph-sized clusters beside the text,
                 // not a texture: keep it.
                 let dropped = retainedAll.filter { !kept.contains($0) }
-                kept += Self.marginalGlyphColumn(dropped.filter { $0.exactBounds.maxX <= keepRange.lowerBound }, besideX: keepRange.lowerBound, scale: scale)
-                kept += Self.marginalGlyphColumn(dropped.filter { $0.exactBounds.minX >= keepRange.upperBound }, besideX: keepRange.upperBound, scale: scale)
+                let numbersLeft = Self.marginalGlyphColumn(
+                    dropped.filter { $0.exactBounds.maxX <= keepRange.lowerBound }, besideX: keepRange.lowerBound, runs: marginRuns, scale: scale)
+                let numbersRight = Self.marginalGlyphColumn(
+                    dropped.filter { $0.exactBounds.minX >= keepRange.upperBound }, besideX: keepRange.upperBound, runs: marginRuns, scale: scale)
+                kept += numbersLeft.kept + numbersRight.kept
+                let runPieces = numbersLeft.ofRuns + numbersRight.ofRuns
                 // A header or a folio behind the gap is not a texture: of text height, wholly above or below the kept
                 // body rows, inside the kept clusters' columns (a folio at the head corner of a narrow block).
                 let keptBodyRows = retainedBody.filter { kept.contains($0) }.map(\.exactBounds)
@@ -1084,7 +1104,8 @@ public struct ContentBoxDetector: Sendable {
                 }
                 if !kept.isEmpty && kept.count < retainedAll.count {
                     for cluster in retainedAll where !kept.contains(cluster) {
-                        rejected.append(RejectedCluster(box: cluster.exactBounds, reason: .isolatedColumn))
+                        rejected.append(RejectedCluster(
+                            box: cluster.exactBounds, reason: runPieces.contains(cluster) ? .marginRun : .isolatedColumn))
                     }
                     retainedAll = kept
                     finalContentBox = kept[0].exactBounds
@@ -1274,7 +1295,7 @@ public struct ContentBoxDetector: Sendable {
     /// Reasons of the clusters the marginal rules may take back: what was left out for its distance, its ink or
     /// its place, not what was identified as a crease, leaf edges, a border line or line art.
     static let marginalCandidateReasons: Set<RejectionReason> = [
-        .marginOutlier, .isolatedColumn, .notHeaderOrFooter, .outerEdge, .loneGlyph, .deskResidue, .speck,
+        .marginOutlier, .isolatedColumn, .marginRun, .notHeaderOrFooter, .outerEdge, .loneGlyph, .deskResidue, .speck,
     ]
 
     /// Whether a cluster has the shape of type, by itself (lengths at 600 dpi, times `scale`):
@@ -1849,12 +1870,19 @@ public struct ContentBoxDetector: Sendable {
     /// wide, and no more than three times as tall as wide, so a `§` passes but a leaf edge does not). There must
     /// be at least three, stacked one above another with blank space between them (together they fill at most
     /// 60 % of the height they span), and the column must be at most 0.75 in wide.
+    ///
+    /// The clusters among them that share half their width with a run down the margin on their side are no numbers but
+    /// pieces of it: the short words of a download stamp turned 90 degrees, whose long words are runs. They are
+    /// returned apart. The others are kept when they form a column with those pieces or without them.
     /// - Parameters:
     ///   - clusters: Clusters on one side of the text, all left or all right of it.
     ///   - besideX: The text's edge on that side.
+    ///   - runs: The page's runs down the margin (``isRunDownTheMargin(_:scale:)``), on either side.
     ///   - scale: The page's resolution divided by 600 dpi.
-    /// - Returns: The column's clusters, or nothing when they do not form one.
-    static func marginalGlyphColumn(_ clusters: [Cluster], besideX: Int, scale: Double) -> [Cluster] {
+    /// - Returns: The column's clusters to keep, and those that are pieces of a run; nothing when they form no column.
+    static func marginalGlyphColumn(
+        _ clusters: [Cluster], besideX: Int, runs: [Cluster], scale: Double
+    ) -> (kept: [Cluster], ofRuns: [Cluster]) {
         let maxGap = Int((300.0 * scale).rounded())
         let maxHeight = Int((180.0 * scale).rounded())
         // A digit or a section sign is at least 0.04 in tall; crumbs of a page edge are not.
@@ -1866,11 +1894,22 @@ public struct ContentBoxDetector: Sendable {
             return gap <= maxGap && box.height >= minHeight && box.height <= maxHeight && box.width <= maxWidth
                 && box.height <= 3 * box.width
         }
-        guard column.count >= 3, let first = column.first else { return [] }
-        let span = column.dropFirst().reduce(first.exactBounds) { $0.union($1.exactBounds) }
-        let filledRows = column.reduce(0) { $0 + $1.exactBounds.height }
-        guard span.width <= maxWidth, filledRows * 10 <= span.height * 6 else { return [] }
-        return column
+        func isColumn(_ column: [Cluster]) -> Bool {
+            guard column.count >= 3, let first = column.first else { return false }
+            let span = column.dropFirst().reduce(first.exactBounds) { $0.union($1.exactBounds) }
+            let filledRows = column.reduce(0) { $0 + $1.exactBounds.height }
+            return span.width <= maxWidth && filledRows * 10 <= span.height * 6
+        }
+        guard let first = column.first else { return ([], []) }
+        let left = first.exactBounds.maxX <= besideX
+        let besideRuns = runs.map(\.exactBounds).filter { left ? $0.minX + $0.maxX < 2 * besideX : $0.minX + $0.maxX > 2 * besideX }
+        let isPiece = column.map { cluster in
+            let box = cluster.exactBounds
+            return besideRuns.contains { $0 != box && 2 * (min($0.maxX, box.maxX) - max($0.minX, box.minX)) >= box.width }
+        }
+        let numbers = column.indices.filter { !isPiece[$0] }.map { column[$0] }
+        if isColumn(column) { return (numbers, column.indices.filter { isPiece[$0] }.map { column[$0] }) }
+        return isColumn(numbers) ? (numbers, []) : ([], [])
     }
 
     /// The strokes along the border of the scan (the edge of the glass, of the platen or of a camera slice), cut for
