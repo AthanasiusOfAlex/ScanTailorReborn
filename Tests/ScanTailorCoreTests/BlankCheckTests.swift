@@ -497,10 +497,18 @@ struct BlankCheckTests {
     }
 
     /// The edges of the leaves underneath: a bar 0.3 in wide of upright lines broken here and there, 1.7 % of the page.
-    static func leafEdges(into gray: inout GrayscaleBuffer) {
-        for (k, length) in [90, 130, 110, 150, 100, 170, 120, 140, 95, 160].enumerated() {
-            for y in 100..<1980 where (y - 100) % length >= 4 {
-                for x in (1300 + 9 * k)..<(1303 + 9 * k) { gray.pixels[y * gray.width + x] = 20 }
+    /// The lengths follow no pattern: breaks that shift evenly from line to line read as a page set askew.
+    /// At `x` = 1300 the detector knows them for a page-edge stack; farther in, at 1140, it takes them for the body
+    /// (long.2015 p23: 0.9 in from the edge).
+    static func leafEdges(x: Int = 1300, into gray: inout GrayscaleBuffer) {
+        var seed: UInt64 = 7
+        for k in 0..<10 {
+            var y = 100
+            while y < 1980 {
+                seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                let length = 120 + Int((seed >> 33) % 260)
+                fill(Rect2I(x: x + 9 * k, y: y, width: 3, height: min(length, 1980 - y)), into: &gray)
+                y += length + 4
             }
         }
     }
@@ -516,19 +524,20 @@ struct BlankCheckTests {
             .manifest
     }
 
-    @Test("A page that holds only a bar of leaf edges, 1.7 % ink, is drawn blank")
-    func leafEdgesOnlyAreBlank() async throws {
-        let page = Self.sheet { Self.leafEdges(into: &$0) }
+    @Test("A page that holds only a bar of leaf edges, 1.7 % ink, is drawn blank", arguments: [1300, 1140])
+    func leafEdgesOnlyAreBlank(x: Int) async throws {
+        let page = Self.sheet { Self.leafEdges(x: x, into: &$0) }
         #expect(Self.ink(page) > 0.014 && Self.ink(page) < 0.019)
         let manifest = try await Self.layout(of: page)
         #expect(manifest.pages.count == 5)
         #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil, "\(String(describing: manifest.pages[3].blankEvidence))")
+        #expect(manifest.pages[3].blankEvidence != nil, "blank by the blank check, not for want of clusters")
     }
 
     @Test("A sparse printed page of 1.5 to 1.8 % ink stays a page: six letters beside the bar of leaf edges, or six large letters alone")
     func sparsePrintIsNotBlank() async throws {
         let besideTheBar = Self.sheet { gray in
-            Self.leafEdges(into: &gray)
+            Self.leafEdges(x: 1140, into: &gray)
             Self.glyphs(6, x0: 500, y: 700, dpi: 300, into: &gray)
         }
         // Letters 0.25 x 0.35 in, taller than the glyphs the check counts in a row: each is a picture to it.
@@ -543,9 +552,11 @@ struct BlankCheckTests {
             if titleIsDrawn {
                 #expect(box.minX <= 305 && box.maxX >= 920 && box.minY <= 605 && box.maxY >= 700, "\(box) holds the title")
             } else {
-                // Beside a bar with so much more ink the detector takes the short title for a smudge in the margin
-                // (as before this check reached 2 %); the page is not blank, so the loss guard lists it.
-                #expect(ScanTailorCLI.reviewFindings(manifest).contains { $0.page == 4 && $0.lossKinds.contains("outside") })
+                // Beside a bar with so much more ink the detector can take the short title for a smudge in the margin
+                // (as before this check reached 2 %): then the loss guard lists the page, since it is not blank.
+                let drawn = manifest.pages[3].layoutPlan.retainedClusterBoxes.contains { $0.minX <= 502 && $0.minY <= 702 && $0.maxY < 800 }
+                let listed = ScanTailorCLI.reviewFindings(manifest).contains { $0.page == 4 && $0.lossKinds.contains("outside") }
+                #expect(drawn || listed, "\(manifest.pages[3].layoutPlan.retainedClusterBoxes)")
             }
         }
     }

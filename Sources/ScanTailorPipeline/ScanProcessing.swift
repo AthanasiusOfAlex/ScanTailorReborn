@@ -287,7 +287,7 @@ extension BookPipelineCoordinator {
         var hasher = KeyHasher()
         for part in [
             "dpi=\(c.processingDPI);out=\(c.outputDPI);gutter=\(c.gutterTrimWidth)",
-            "blank=\(c.blankPageInkDensityThreshold);blankCheck=glyphLines+marks+figures+rules;ground=grid",
+            "blank=\(c.blankPageInkDensityThreshold);blankCheck=glyphLines+marks+figures+rules+leafEdges;ground=grid",
             "dewarp=\(c.enableDewarp);sag=\(c.minDewarpSagPixelsAt600DPI);heldBeyondLines=1",
             String(reflecting: c.binarizerConfiguration),
             String(reflecting: c.cleanerConfiguration),
@@ -615,6 +615,34 @@ extension BookPipelineCoordinator {
         var ocrFailed: Bool
     }
 
+    /// From this ink density on, a page is blank only when it holds nothing but leaf edges.
+    static let leafEdgeInkDensity = 0.010
+
+    /// Whether the page holds a bar of leaf edges and beside it nothing but a few specks.
+    ///
+    /// A bar of leaf edges is what the detector left out as a page-edge stack (`edgeStack`), or a cluster in the outer quarter of the page's width, at least three quarters of its height
+    /// tall, of 20 pieces or more that are thin upright strokes (at most 0.03 in wide, ten times taller, by the
+    /// ink-weighted medians). A few specks: every connected piece shorter than the smallest figure of type
+    /// (``BlankEvidence/figureMinimumInches``) both ways, and all of them together at most 0.01 % of the page (long.2015
+    /// p23: four pieces, 0.0005 %; the dots of a drawing are more).
+    static func holdsOnlyLeafEdges(_ cleaned: BinaryBitmap, detection: ContentBoxDetector.DetectionResult, dpi: Int) -> Bool {
+        let inch = Double(max(1, dpi))
+        let clusters = (detection.retainedClusters + detection.rejectedClusters.compactMap(\.cluster)).filter { cluster in
+            guard let pieces = cluster.pieceCount, let width = cluster.pieceWidth, let height = cluster.pieceHeight else { return false }
+            let box = cluster.exactBounds
+            return 4 * box.height >= 3 * cleaned.height && (4 * box.maxX <= cleaned.width || 4 * box.minX >= 3 * cleaned.width)
+                && pieces >= 20 && Double(width) <= 0.03 * inch && height >= 10 * width
+        }
+        let bars = clusters.map(\.exactBounds) + detection.rejectedClusters.filter { $0.reason == .edgeStack }.map(\.box)
+        guard !bars.isEmpty else { return false }
+        var beside = cleaned
+        for bar in bars { beside.clear(bar) }
+        guard beside.countBlackPixels() * 10_000 <= cleaned.width * cleaned.height else { return false }
+        return ConnectedComponentAnalyzer.extractComponents(from: beside).allSatisfy {
+            Double(max($0.boundingBox.width, $0.boundingBox.height)) < BlankEvidence.figureMinimumInches * inch
+        }
+    }
+
     /// The content box and the blank check of one cleaned page.
     func measureCleanedPage(
         _ cleaned: BinaryBitmap, side: PageSide, geometry: SourcePageGeometryRecord, context: Pass1Context, clock: inout StageClock
@@ -678,6 +706,13 @@ extension BookPipelineCoordinator {
                 clock.add("pass1.blankCheck", ContinuousClock.now - start)
             } else {
                 isBlank = evidence.holdsOnlySpecksAndStreaks
+            }
+            // From 1 % of ink on, that much ink is something. Only the leaf edges of a blank page are known to reach
+            // it, so what is on the page beside them decides: the evidence above takes the dots of a stippled drawing
+            // for specks, strokes that run off the paper for edge noise, and a lone "1" for a streak.
+            if isBlank == true, inkDensity >= Self.leafEdgeInkDensity,
+               !Self.holdsOnlyLeafEdges(cleaned, detection: detection, dpi: configuration.processingDPI) {
+                isBlank = false
             }
         }
         return PageMeasurement(
