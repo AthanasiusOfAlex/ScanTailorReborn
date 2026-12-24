@@ -853,6 +853,7 @@ public struct ScanTailorCLI {
         pipeConfig.openCounters = options.openCounters
         pipeConfig.tint = options.tint
         pipeConfig.takesOpenCountersFromManifest = options.takesOpenCountersFromManifest
+        pipeConfig.takesBookDecisionsFromManifest = options.priorManifestPath != nil
 
         let coordinator = BookPipelineCoordinator(configuration: pipeConfig)
         print("Processing '\(inputURL.lastPathComponent)' (\(reader.pageCount) source page(s))...")

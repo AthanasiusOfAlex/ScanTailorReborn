@@ -487,7 +487,7 @@ extension ScanTailorCLI {
         let scans = Set(lines.flatMap(\.scans)).sorted(), one = lines.count == 1
         let what: String
         if lines.contains(where: { $0.reason == .pageStandsStill }) {
-            what = (one ? "a light line recurs" : "\(lines.count) light lines recur") + " at the foot of \(scans.count) scans. "
+            what = (one ? "a light line recurs" : "\(lines.count) light lines recur") + " at the foot of \(scans.count) scan\(scans.count == 1 ? "" : "s"). "
                 + "\(one ? "It" : "They") may be a watermark or print: the page lies at the same place under \(one ? "it" : "them") on scan after scan, so the tool cannot tell. "
         } else {
             what = "a light line at the foot of \(scans.count == 1 ? "scan" : "scans") \(pageRanges(scans)). "

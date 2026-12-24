@@ -14,6 +14,9 @@ public struct LeftOutMark: Sendable, Equatable, Codable {
     public var darkness: Double
     /// The scans (1-based, of the source PDF) that carry it.
     public var scans: [Int]
+    /// What was learned of the mark, with its picture: enough to find it on another run's scans (`nil` in manifests
+    /// written before it was recorded).
+    var model: RecurringLightMarks.Mark?
 
     public init(edge: Edge, size: Size2I, darkness: Double, scans: [Int]) {
         self.edge = edge
@@ -41,6 +44,15 @@ public struct KeptLightMark: Sendable, Equatable, Codable {
     /// there (pixels, in the frame of ``ManualPageOverride/eraseRects``).
     public var firstSide: PageSide
     public var firstBox: Rect2I
+    /// The line on every scan that has it, in the pixels of the page as pass 1 leaves it (a camera page is not yet
+    /// resampled): a run of a part of the book names it from here (`nil` in manifests written before it was recorded).
+    var places: [Place]?
+
+    struct Place: Sendable, Equatable, Codable {
+        var scan: Int
+        var side: PageSide
+        var box: Rect2I
+    }
 
     public init(reason: Reason, size: Size2I, scans: [Int], firstSide: PageSide, firstBox: Rect2I) {
         self.reason = reason
@@ -145,7 +157,7 @@ enum RecurringLightMarks {
 
     /// What the horizontal place of a mark is measured from: scans of one book differ in width, and a mark keeps its
     /// distance from a side, from the middle, or its share of the width.
-    enum Across: CaseIterable, Sendable {
+    enum Across: String, CaseIterable, Sendable, Codable {
         case left, right, middle, share
 
         func measure(_ x: Double, width: Int, typical: Double) -> Double {
@@ -168,7 +180,7 @@ enum RecurringLightMarks {
     }
 
     /// A learned mark.
-    struct Mark: Sendable {
+    struct Mark: Sendable, Equatable {
         var side: PageSide
         var across: Across
         /// Its centre on the turned page: across as ``across`` measures it, and up from the foot.
@@ -198,7 +210,7 @@ enum RecurringLightMarks {
     static let reach = 3
 
     /// The ink of a mark on the scan as it came.
-    struct Picture: Sendable {
+    struct Picture: Sendable, Equatable {
         var ink: BinaryBitmap
         var pieces: [Rect2I]
         /// The place of its middle: across as `across` measures it, and up from the foot.
@@ -570,6 +582,85 @@ enum RecurringLightMarks {
     }
 }
 
+/// In the manifest the levels and the picture stand as base64; the pieces are cut from the picture anew.
+extension RecurringLightMarks.Mark: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case side, across, x, y, typicalWidth, size, darkness, block, columns, rows, levels, picture
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        side = try c.decode(PageSide.self, forKey: .side)
+        across = try c.decode(RecurringLightMarks.Across.self, forKey: .across)
+        x = try c.decode(Double.self, forKey: .x)
+        y = try c.decode(Double.self, forKey: .y)
+        typicalWidth = try c.decode(Double.self, forKey: .typicalWidth)
+        size = try c.decode(Size2I.self, forKey: .size)
+        darkness = try c.decode(Double.self, forKey: .darkness)
+        block = try c.decode(Int.self, forKey: .block)
+        columns = try c.decode(Int.self, forKey: .columns)
+        rows = try c.decode(Int.self, forKey: .rows)
+        levels = [UInt8](try c.decode(Data.self, forKey: .levels))
+        picture = try c.decode(RecurringLightMarks.Picture.self, forKey: .picture)
+        guard block > 0, columns > 0, rows > 0, levels.count == columns * rows else {
+            throw DecodingError.dataCorruptedError(forKey: .levels, in: c, debugDescription: "the levels do not fill the mark")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(side, forKey: .side)
+        try c.encode(across, forKey: .across)
+        try c.encode(x, forKey: .x)
+        try c.encode(y, forKey: .y)
+        try c.encode(typicalWidth, forKey: .typicalWidth)
+        try c.encode(size, forKey: .size)
+        try c.encode(darkness, forKey: .darkness)
+        try c.encode(block, forKey: .block)
+        try c.encode(columns, forKey: .columns)
+        try c.encode(rows, forKey: .rows)
+        try c.encode(Data(levels), forKey: .levels)
+        try c.encode(picture, forKey: .picture)
+    }
+}
+
+extension RecurringLightMarks.Picture: Codable {
+    private enum CodingKeys: String, CodingKey { case ink, across, x, up, typicalWidth }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let bitmap = try c.decode(CachedBitmap.self, forKey: .ink).bitmap else {
+            throw DecodingError.dataCorruptedError(forKey: .ink, in: c, debugDescription: "bitmap size mismatch")
+        }
+        ink = bitmap
+        pieces = PictureLikeness.pieces(of: bitmap)
+        across = try c.decode(RecurringLightMarks.Across.self, forKey: .across)
+        x = try c.decode(Double.self, forKey: .x)
+        up = try c.decode(Double.self, forKey: .up)
+        typicalWidth = try c.decode(Double.self, forKey: .typicalWidth)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(CachedBitmap(ink), forKey: .ink)
+        try c.encode(across, forKey: .across)
+        try c.encode(x, forKey: .x)
+        try c.encode(up, forKey: .up)
+        try c.encode(typicalWidth, forKey: .typicalWidth)
+    }
+}
+
+extension BookProcessingManifest {
+    /// What the book decided on light marks: those it left out, and the lines it kept and named. `nil` when the manifest
+    /// does not hold enough to do the same on another run's scans (one from before the pictures were recorded).
+    var lightMarkDecision: (marks: [RecurringLightMarks.Mark], kept: [KeptLightMark])? {
+        let marks = leftOutMarks ?? [], kept = keptLightMarks ?? []
+        let models = marks.compactMap(\.model)
+        guard keepsLightMarks == false, models.count == marks.count, kept.allSatisfy({ $0.places != nil }) else { return nil }
+        return (models, kept)
+    }
+}
+
 extension BookPipelineCoordinator {
     /// The light marks left out of a book.
     struct LeftOutMarks {
@@ -592,10 +683,14 @@ extension BookPipelineCoordinator {
     /// the marks. A stroke of a pen left at the place of a mark (padded by 0.2 in) does not count when the page is
     /// measured, so it neither extends the box nor claims room. A 1-bit scan has no grey to judge, and a cover drawn whole keeps all its ink.
     /// With `--keep-light-marks` nothing is looked for. `isPart`: the run holds only some of the book's scans.
+    ///
+    /// With `book` (``decidingBook(_:scans:)``) nothing is learned: the marks it left out go from the scans of this run by
+    /// the same test, scan by scan, and the lines it kept and named are named for these scans.
     func leaveOutLightMarks(
-        of results: inout [ScanResult], scanNumbers: [Int], isPart: Bool, context: Pass1Context, jobs: Int
+        of results: inout [ScanResult], scanNumbers: [Int], isPart: Bool, keepsAll: Bool, book: BookProcessingManifest?,
+        context: Pass1Context, jobs: Int
     ) async -> LeftOutMarks {
-        if configuration.keepsLightMarks {
+        if keepsAll {
             // The grey and the picture of the foot have no other use.
             for s in results.indices {
                 for n in results[s].slices.indices { (results[s].slices[n].edgeGrey, results[s].slices[n].scanFoot) = (nil, nil) }
@@ -622,17 +717,34 @@ extension BookPipelineCoordinator {
             }
         }
         let dpi = configuration.processingDPI
-        let (marks, kept) = RecurringLightMarks.learn(from: tasks.map(\.page), dpi: dpi, isPart: isPart)
+        let marks: [RecurringLightMarks.Mark]
+        let kept: [(reason: KeptLightMark.Reason, size: Size2I, places: [KeptLightMark.Place])]
+        if let decision = book?.lightMarkDecision {
+            marks = decision.marks
+            kept = decision.kept.map { ($0.reason, $0.size, $0.places ?? []) }
+        } else {
+            let learned = RecurringLightMarks.learn(from: tasks.map(\.page), dpi: dpi, isPart: isPart)
+            marks = learned.marks
+            kept = learned.kept.map { line in
+                (line.reason, line.size, line.places.map { .init(scan: scanNumbers[tasks[$0.page].scan], side: tasks[$0.page].page.side, box: $0.box) })
+            }
+        }
         var leftOut = LeftOutMarks()
         let room = Int((0.03 * Double(dpi)).rounded())
         leftOut.kept = kept.compactMap { line in
-            guard let first = line.places.first else { return nil }
-            let page = tasks[first.page].page, box = first.box
-            return KeptLightMark(
-                reason: line.reason, size: line.size, scans: Set(line.places.map { scanNumbers[tasks[$0.page].scan] }).sorted(), firstSide: page.side,
+            func page(of place: KeptLightMark.Place) -> RecurringLightMarks.Page? {
+                tasks.first { scanNumbers[$0.scan] == place.scan && $0.page.side == place.side }?.page
+            }
+            let places = line.places.filter { page(of: $0) != nil }
+            guard let first = places.first, let page = page(of: first) else { return nil }
+            let box = first.box
+            var named = KeptLightMark(
+                reason: line.reason, size: line.size, scans: Set(places.map(\.scan)).sorted(), firstSide: first.side,
                 firstBox: Rect2I(
                     minX: max(0, box.minX - room), minY: max(0, box.minY - room),
                     maxX: min(page.size.width, box.maxX + room), maxY: min(page.size.height, box.maxY + room)))
+            named.places = places
+            return named
         }
         guard !marks.isEmpty else { return leftOut }
 
@@ -688,7 +800,10 @@ extension BookPipelineCoordinator {
         }
         leftOut.marks = marks.indices.compactMap { m in
             let scans = Set(zip(tasks, done).filter { $0.1.boxes[m] != nil }.map { scanNumbers[$0.0.scan] }).sorted()
-            return scans.isEmpty ? nil : LeftOutMark(edge: .foot, size: marks[m].size, darkness: marks[m].darkness, scans: scans)
+            guard !scans.isEmpty else { return nil }
+            var mark = LeftOutMark(edge: .foot, size: marks[m].size, darkness: marks[m].darkness, scans: scans)
+            mark.model = marks[m]
+            return mark
         }
         return leftOut
     }

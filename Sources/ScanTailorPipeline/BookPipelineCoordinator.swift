@@ -665,6 +665,9 @@ public struct BookPipelineCoordinator: Sendable {
         public var openCounters: CounterOpeningMode = .auto
         /// Whether ``openCounters`` is the decision in the existing manifest, which is then recorded as it stands there.
         public var takesOpenCountersFromManifest = false
+        /// Whether the run takes over what the book of the existing manifest decided from all its pages (`--apply-manifest`;
+        /// see ``BookPipelineCoordinator/decidingBook(_:scans:)``).
+        public var takesBookDecisionsFromManifest = false
         /// Whether light marks that recur at the foot of the scans stay in the book (`--keep-light-marks`).
         public var keepsLightMarks = false
         /// Maximum foreground ink density threshold (fraction in `[0, 1]`) to qualify as a blank page candidate (default: `0.020`, i.e. 2.0%).
@@ -1263,6 +1266,16 @@ public struct BookPipelineCoordinator: Sendable {
         )
     }
 
+    /// The manifest whose decisions for the whole book hold for a run of `scans` too, so that a page drawn again comes out
+    /// as in its book: `manifest`, when its run saw all these scans at this resolution, and either saw more than them or was
+    /// given for its decisions (`--apply-manifest`). `nil` otherwise: the run then judges from its own pages.
+    func decidingBook(_ manifest: BookProcessingManifest?, scans: [Int]) -> BookProcessingManifest? {
+        guard let manifest, manifest.processingDPI == configuration.processingDPI else { return nil }
+        let seen = Set(manifest.sourceScanNumbers), own = Set(scans)
+        guard !own.isEmpty, own.isSubset(of: seen) else { return nil }
+        return configuration.takesBookDecisionsFromManifest || seen.count > own.count ? manifest : nil
+    }
+
     /// The pages (by index) that teach the book's marginalia zones and get them: those whose content box is not
     /// set or nudged by hand.
     static func marginaliaModelPages(_ overrides: [PageManualOverride?]) -> [Int] {
@@ -1666,6 +1679,9 @@ public struct BookPipelineCoordinator: Sendable {
         let harmonizer = MarginHarmonizer(configuration: effectiveHarmonizerConfig)
         let fontScaleAnalyzer = FontScaleAnalyzer(configuration: configuration.fontScaleConfiguration)
 
+        // The manifest whose decisions for the whole book hold for this run too.
+        let book = decidingBook(existingManifest, scans: scanNumbers)
+
         // The manual overrides of an existing manifest, by scan and half.
         let storedOverrides = StoredOverrides(existingManifest)
 
@@ -2014,7 +2030,10 @@ public struct BookPipelineCoordinator: Sendable {
 
         // 1b-ii. Light marks that recur at one place at the foot of the scans (a watermark) leave the book before anything
         // else measures its pages.
-        var lightMarks = await leaveOutLightMarks(of: &scanResults, scanNumbers: scanNumbers, isPart: scanNumbers.count < sourceScanCount, context: context, jobs: jobCount)
+        let keepsLightMarks = configuration.keepsLightMarks || book?.keepsLightMarks == true
+        var lightMarks = await leaveOutLightMarks(
+            of: &scanResults, scanNumbers: scanNumbers, isPart: scanNumbers.count < sourceScanCount,
+            keepsAll: keepsLightMarks, book: book, context: context, jobs: jobCount)
 
         // 1b-iii. A blank page that is kept (between pages, or at an end without pruning) is laid out blank: the
         // fibres, specks, streaks and leaf edges the detector found on it would otherwise be drawn, and make a text
@@ -2909,7 +2928,7 @@ public struct BookPipelineCoordinator: Sendable {
             if let page, let box = inPlanFrame([line.firstBox], of: page)?.first { line.firstBox = box }
             return line
         }
-        manifest.keepsLightMarks = configuration.keepsLightMarks
+        manifest.keepsLightMarks = keepsLightMarks
         manifest.versoSourceFrame = bookLayout.versoSourceFrame
         manifest.rectoSourceFrame = bookLayout.rectoSourceFrame
         manifest.placementSnapPixels = bookLayout.placementSnapPixels
