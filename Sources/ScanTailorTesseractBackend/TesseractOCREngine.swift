@@ -686,6 +686,15 @@ private final class HandlePool: @unchecked Sendable {
     private let lock = NSLock()
     private var idleHandles: [HandleKey: [OpaquePointer]] = [:]
 
+    /// Sends Tesseract's remarks ("Empty page!!", "Detected 12 diacritics", a file it cannot open) nowhere: they name no page,
+    /// and what matters of them comes back as a status. The variable is one for the whole process, so it is set once,
+    /// before the first handle is opened and not on each, which threads would do at the same time.
+    private static let silenced: Void = {
+        guard let handle = TessBaseAPICreate() else { return }
+        _ = TessBaseAPISetVariable(handle, "debug_file", "/dev/null")
+        TessBaseAPIDelete(handle)
+    }()
+
     init() {}
 
     static func close(_ handle: OpaquePointer) {
@@ -715,6 +724,7 @@ private final class HandlePool: @unchecked Sendable {
         }
         lock.unlock()
 
+        _ = Self.silenced
         guard let handle = TessBaseAPICreate() else {
             throw .engineUnavailable(reason: "TessBaseAPICreate returned NULL.")
         }

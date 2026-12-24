@@ -538,4 +538,26 @@ struct TesseractOCREngineTests {
         #expect(none.usable == [])
         #expect(none.missing == ["eng"])
     }
+
+    @Test("Tesseract writes nothing to stderr: not on an empty crop, not on a file it cannot load", .enabled(if: TesseractOCREngine().usableLanguages(["en-US"]).missing.isEmpty))
+    func silent() async throws {
+        let broken = try Self.dataFolder(english: Data("not a model".utf8))
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("stderr-\(UUID().uuidString)")
+        defer { for url in [broken, log] { try? FileManager.default.removeItem(at: url) } }
+        // Only this program's stderr is turned aside; other tests may write to it meanwhile, so look for Tesseract's words.
+        fflush(stderr)
+        let saved = dup(STDERR_FILENO), file = open(log.path, O_WRONLY | O_CREAT, 0o600)
+        dup2(file, STDERR_FILENO)
+        close(file)
+        let blank = BinaryBitmap(width: 400, height: 300)
+        _ = try? await TesseractOCREngine().segmenting(.singleBlock).recognizeText(in: blank, dpi: 300, languages: ["en-US"])
+        _ = TesseractOCREngine(tessdataPath: broken.path).usableLanguages(["en-US"])
+        fflush(stderr)
+        dup2(saved, STDERR_FILENO)
+        close(saved)
+        let text = String(decoding: try Data(contentsOf: log), as: UTF8.self)
+        for words in ["Empty page", "Error opening data file", "Failed loading language", "couldn't load any languages"] {
+            #expect(!text.contains(words))
+        }
+    }
 }
