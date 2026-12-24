@@ -1388,6 +1388,23 @@ public struct ContentBoxDetector: Sendable {
             && Double(count * height) <= 1.6 * Double(cluster.exactBounds.height)
     }
 
+    /// Whether a cluster looks like a short word turned 90 degrees, by the ink-weighted medians of its pieces: two
+    /// letters or more, wider than tall, one below the other. The figures of a number are taller than wide.
+    static func isShortTurnedWord(_ cluster: Cluster) -> Bool {
+        guard let count = cluster.pieceCount, count >= 2, let width = cluster.pieceWidth, let height = cluster.pieceHeight else { return false }
+        return width > height && Double(count * height) <= 1.6 * Double(cluster.exactBounds.height)
+    }
+
+    /// Whether a cluster looks like a number of two figures or more set upright, by the same medians: its pieces are
+    /// taller than wide and stand side by side, each at most 0.6 of the cluster's width. The letters of a turned word
+    /// stand one below the other; a turned "m", which is taller than wide, takes up the width of its word but for an
+    /// ascender. A lone figure cannot be told from it.
+    static func isUprightNumber(_ cluster: Cluster) -> Bool {
+        guard let count = cluster.pieceCount, count >= 2, let width = cluster.pieceWidth, let height = cluster.pieceHeight else { return false }
+        return height > width && Double(width) <= 0.6 * Double(cluster.exactBounds.width)
+            && Double(count * height) >= 1.6 * Double(cluster.exactBounds.height)
+    }
+
     /// The text block of a page: the columns of its wide lines, the rows of `body`.
     ///
     /// The wide lines are the retained clusters at least 0.8 in wide (and a quarter of the body's width) whose rows
@@ -1924,8 +1941,10 @@ public struct ContentBoxDetector: Sendable {
     /// 60 % of the height they span), and the column must be at most 0.75 in wide.
     ///
     /// The clusters among them that share half their width with a run down the margin on their side are no numbers but
-    /// pieces of it: the short words of a download stamp turned 90 degrees, whose long words are runs. They are
-    /// returned apart. The others are kept when they form a column with those pieces or without them.
+    /// pieces of it (the short words of a download stamp turned 90 degrees, whose long words are runs) when their
+    /// letters lie on their side (``isShortTurnedWord(_:)``), or when they follow the run or another such piece at a
+    /// word space (1.5 times its width at most) and are no upright number (``isUprightNumber(_:)``). They are returned
+    /// apart. The others are kept when they form a column with those pieces or without them.
     /// - Parameters:
     ///   - clusters: Clusters on one side of the text, all left or all right of it.
     ///   - besideX: The text's edge on that side.
@@ -1955,10 +1974,29 @@ public struct ContentBoxDetector: Sendable {
         guard let first = column.first else { return ([], []) }
         let left = first.exactBounds.maxX <= besideX
         let besideRuns = runs.map(\.exactBounds).filter { left ? $0.minX + $0.maxX < 2 * besideX : $0.minX + $0.maxX > 2 * besideX }
-        let isPiece = column.map { cluster in
-            let box = cluster.exactBounds
-            return besideRuns.contains { $0 != box && 2 * (min($0.maxX, box.maxX) - max($0.minX, box.minX)) >= box.width }
+        func sharesColumns(_ box: Rect2I, _ run: Rect2I) -> Bool {
+            run != box && 2 * (min(run.maxX, box.maxX) - max(run.minX, box.minX)) >= box.width
         }
+        // Words whose letters lie on their side belong to the run however far off they stand (a stamp of several fields).
+        var ofRuns = besideRuns
+        var pieces = Set(clusters.filter { cluster in
+            Self.isShortTurnedWord(cluster) && besideRuns.contains { sharesColumns(cluster.exactBounds, $0) }
+        }.map(\.exactBounds))
+        ofRuns += pieces
+        // From there outwards, word by word (also over words that are too long for a number and too short for a run):
+        // what stands in the same columns farther off, a line number above the stamp, is no piece of it.
+        var others = clusters.filter { !Self.isUprightNumber($0) }.map(\.exactBounds).filter { !pieces.contains($0) }
+        while !ofRuns.isEmpty {
+            let next = others.filter { box in
+                ofRuns.contains { run in
+                    sharesColumns(box, run) && 2 * max(box.minY - run.maxY, run.minY - box.maxY) <= 3 * max(run.width, box.width)
+                }
+            }
+            pieces.formUnion(next)
+            ofRuns = next
+            others.removeAll { pieces.contains($0) }
+        }
+        let isPiece = column.map { pieces.contains($0.exactBounds) }
         let numbers = column.indices.filter { !isPiece[$0] }.map { column[$0] }
         if isColumn(column) { return (numbers, column.indices.filter { isPiece[$0] }.map { column[$0] }) }
         return isColumn(numbers) ? (numbers, []) : ([], [])
