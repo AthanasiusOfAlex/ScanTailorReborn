@@ -10,8 +10,10 @@ import ScanTailorCore
 /// ink the first engine has read, and given to a filler set up for its shape. A page that is covered costs one pass over
 /// its ink.
 ///
-/// The first engine's observations are always kept as they are. When the fillers fail (no Tesseract data), they are the
-/// result.
+/// The first engine's observations are always kept as they are, in their order. The filled ones are marked
+/// (``RecognizedTextObservation/isFilled``) and are for the hidden text of the PDF alone: the measure of the type size, the
+/// blank check and the test for library sheets go by the first engine's lines, so that neither the pages nor the manifest
+/// depend on the second read. When the fillers fail, the first engine's lines are the result.
 public struct GapFillingOCREngine: OCREngine, Sendable {
     /// Goes into the cache key: raise it when the choice of regions or of lines changes.
     public static let ruleVersion = 1
@@ -69,10 +71,10 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
                     x: pixels.minX / w, y: pixels.minY / h, width: pixels.width / w, height: pixels.height / h
                 ).intersection(Rect2D(x: 0, y: 0, width: 1, height: 1)) else { continue }
                 if (read + filled).contains(where: { Self.isOver(onPage, $0.boundingBox) }) { continue }
-                filled.append(RecognizedTextObservation(text: line.text, confidence: line.confidence, boundingBox: onPage))
+                filled.append(RecognizedTextObservation(text: line.text, confidence: line.confidence, boundingBox: onPage, isFilled: true))
             }
         }
-        return filled.isEmpty ? read : Self.sortedTopToBottom(read + filled)
+        return Self.merging(filled, into: read)
     }
 
     /// The least confidence of a filled line. Tesseract's lines of old Latin print under 0.3 have hardly a word right.
@@ -94,13 +96,24 @@ public struct GapFillingOCREngine: OCREngine, Sendable {
         return shared.width * shared.height > 0.5 * line.width * line.height
     }
 
+    /// `read` in its own order, with each filled line put before the first line that comes after it on the page.
+    static func merging(_ filled: [RecognizedTextObservation], into read: [RecognizedTextObservation]) -> [RecognizedTextObservation] {
+        var merged = read
+        for line in sortedTopToBottom(filled) {
+            merged.insert(line, at: merged.firstIndex { isBefore(line, $0) } ?? merged.endIndex)
+        }
+        return merged
+    }
+
     /// From top to bottom, and from left to right among lines that start at one height: the order of the Vision engine.
     public static func sortedTopToBottom(_ observations: [RecognizedTextObservation]) -> [RecognizedTextObservation] {
-        observations.sorted { lhs, rhs in
-            if abs(lhs.boundingBox.minY - rhs.boundingBox.minY) > 0.008 {
-                return lhs.boundingBox.minY < rhs.boundingBox.minY
-            }
-            return lhs.boundingBox.minX < rhs.boundingBox.minX
+        observations.sorted(by: isBefore)
+    }
+
+    private static func isBefore(_ lhs: RecognizedTextObservation, _ rhs: RecognizedTextObservation) -> Bool {
+        if abs(lhs.boundingBox.minY - rhs.boundingBox.minY) > 0.008 {
+            return lhs.boundingBox.minY < rhs.boundingBox.minY
         }
+        return lhs.boundingBox.minX < rhs.boundingBox.minX
     }
 }

@@ -2453,7 +2453,7 @@ public struct BookPipelineCoordinator: Sendable {
                 page.clock.add("pass3.ocr", ContinuousClock.now - start)
             }
             if shouldCollectScaleTelemetry && sampledGlyphPageIndices.contains(idx) && !plan.isDimensionOutlier {
-                let observations = page.observations
+                let observations = page.observations.filter { !$0.isFilled }
                 page.glyphMetrics = page.clock.measure("pass3.glyphTelemetry") {
                     fontScaleAnalyzer.analyzePage(in: framed, declaredDPI: processingDPIValue, ocrObservations: observations)
                 }

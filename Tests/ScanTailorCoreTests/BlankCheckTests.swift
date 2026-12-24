@@ -297,17 +297,26 @@ struct BlankCheckTests {
     func secondReadDoesNotDecide() async throws {
         struct Reads: OCREngine {
             func recognizeText(in bitmap: borrowing BinaryBitmap, dpi: Int, languages: [String]) async throws(OCRError) -> [RecognizedTextObservation] {
-                [RecognizedTextObservation(text: "word", confidence: 0.95, boundingBox: Rect2D(x: 0.2, y: 0.2, width: 0.6, height: 0.6))]
+                [RecognizedTextObservation(text: "word", confidence: 0.95, boundingBox: Rect2D(x: 0.1, y: 0.1, width: 0.8, height: 0.8))]
             }
         }
+        // The last page holds a lone hollow figure: print the fill reads, and no line that keeps the page by itself.
+        let figure = Self.lowInk { gray in
+            Self.fill(Rect2I(x: 300, y: 300, width: 30, height: 44), into: &gray)
+            for y in 308..<336 { for x in 308..<322 { gray.pixels[y * gray.width + x] = 235 } }
+        }
+        let filled = GapFillingOCREngine(primary: NoWordsOCR(), blockFiller: Reads(), lineFiller: Reads(), figureFiller: Reads())
         func pruned(_ engine: any OCREngine) async throws -> [String?] {
             try await Self.pipeline()
-                .processGrayscalePages(Self.book(middle: Self.streakPage, last: Self.threeGlyphPage),
+                .processGrayscalePages(Self.book(middle: Self.streakPage, last: figure),
                                        writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: engine)
                 .manifest.prunedPages.map(\.kind)
         }
+        // The filled engine by itself reads the word at the resolution of the check, and a word keeps the page.
+        let check = PortableComputeAccelerator().downsampleBinaryTo300DPI(Self.bitmap(figure))
+        #expect(try await filled.recognizeText(in: check, dpi: 150, languages: ["en-US"]).map(\.text) == ["word"])
         #expect(try await pruned(Reads()) == [])
-        #expect(try await pruned(GapFillingOCREngine(primary: NoWordsOCR(), blockFiller: Reads(), lineFiller: Reads(), figureFiller: Reads())) == ["trailingBlank"])
+        #expect(try await pruned(filled) == ["trailingBlank"])
     }
 
     @Test("A blank page left out with glyphs in a row short of a line is listed as possibly printed")
