@@ -367,6 +367,24 @@ public struct ContentBoxDetector: Sendable {
             return retainedClusters.allSatisfy { Double($0.exactBounds.height) < limit }
         }
 
+        /// The same detection with `tints` as further print: each is a retained cluster, and the content box holds it.
+        /// The page is measured without them, for a large black shape would change what is kept beside it.
+        public func adding(tints: [Cluster]) -> DetectionResult {
+            guard let first = tints.first?.exactBounds else { return self }
+            let all = tints.dropFirst().reduce(first) { $0.union($1.exactBounds) }
+            return DetectionResult(
+                contentBox: contentBox?.union(all) ?? all,
+                mainBodyBox: mainBodyBox ?? all,
+                retainedClusters: retainedClusters + tints,
+                rejectedClusters: rejectedClusters,
+                hangingMarks: hangingMarks,
+                creaseJoinedPieces: creaseJoinedPieces,
+                textBlockBox: textBlockBox,
+                marginaliaBoxes: marginaliaBoxes,
+                confidence: confidence
+            )
+        }
+
         /// The same detection with nothing retained: the page is laid out as a blank page. The clusters it held
         /// are kept among the rejected boxes for the diagnostic overlays.
         public var blanked: DetectionResult {

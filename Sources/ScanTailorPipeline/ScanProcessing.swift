@@ -607,10 +607,11 @@ extension BookPipelineCoordinator {
             applyTints(to: &finalCleaned, page: finalGray)
         } : nil
 
-        let measured = await measureCleanedPage(finalCleaned, side: side, geometry: geometry, context: context, clock: &clock)
+        let measured = await measureCleanedPage(finalCleaned, tint: tint, side: side, geometry: geometry, context: context, clock: &clock)
         // 1e. The ink that fills the small openings of the type. Whether it is taken away is decided for the whole book.
+        let type = tint.map { finalCleaned.subtracting($0.mask) } ?? finalCleaned   // a tint is no type, nor a light mark
         let fillings = clock.measure("pass1.fillings") {
-            CounterOpener.fillings(of: finalCleaned, trace: trace, accelerator: accelerator)
+            CounterOpener.fillings(of: type, trace: trace, accelerator: accelerator)
                 .flatMap { PageFillings($0, strokeWidth: trace.strokeWidth) }
         }
 
@@ -634,7 +635,7 @@ extension BookPipelineCoordinator {
         outcome.ocrFailed = measured.ocrFailed
         if measuresGrey {
             outcome.edgeGrey = clock.measure("pass1.edgeGrey") {
-                EdgeInkGrey.measure(finalCleaned, gray: finalGray, dpi: configuration.processingDPI)
+                EdgeInkGrey.measure(type, gray: finalGray, dpi: configuration.processingDPI)
             }
             outcome.scanFoot = clock.measure("pass1.edgeGrey") { ScanFoot.measure(buffer, dpi: configuration.processingDPI) }
         }
@@ -688,6 +689,32 @@ extension BookPipelineCoordinator {
         return ConnectedComponentAnalyzer.extractComponents(from: beside).allSatisfy {
             Double(max($0.boundingBox.width, $0.boundingBox.height)) < BlankEvidence.figureMinimumInches * inch
         }
+    }
+
+    /// The content box and the blank check of one cleaned page. Tints count as print: the content box holds
+    /// them, and the page is not blank. The page is measured without its large ones, for a black mass changes what is
+    /// kept beside it (the cover sheet of boyle.1978); a small one stays, for it holds its neighbour (the squares
+    /// between a folio and the text in long.2015, without which the folio stands alone and is left out).
+    func measureCleanedPage(
+        _ cleaned: BinaryBitmap, tint: TintLayer?, side: PageSide, geometry: SourcePageGeometryRecord, context: Pass1Context,
+        clock: inout StageClock
+    ) async -> PageMeasurement {
+        guard let tint else { return await measureCleanedPage(cleaned, side: side, geometry: geometry, context: context, clock: &clock) }
+        let large = tint.regions.filter { 4 * max($0.box.width, $0.box.height) > configuration.processingDPI }   // 0.25 in
+        var without = cleaned
+        for region in large {
+            var mask = BinaryBitmap(width: cleaned.width, height: cleaned.height, initialBlack: false)
+            mask.blit(from: tint.mask.cropped(to: region.box), at: Point2I(x: region.box.minX, y: region.box.minY))
+            without = without.subtracting(mask)
+        }
+        var measured = await measureCleanedPage(without, side: side, geometry: geometry, context: context, clock: &clock)
+        let tints = large.compactMap { region -> ContentBoxDetector.Cluster? in
+            let left = tint.mask.cropped(to: region.box).countBlackPixels()   // none where it was erased by hand
+            return left > 0 ? ContentBoxDetector.Cluster(exactBounds: region.box, foregroundPixels: left) : nil
+        }
+        measured.detection = measured.detection.adding(tints: tints)
+        if measured.isBlank == true, tint.mask.countBlackPixels() > 0 { measured.isBlank = false }
+        return measured
     }
 
     /// The content box and the blank check of one cleaned page.
@@ -792,7 +819,7 @@ extension BookPipelineCoordinator {
             slice.inkDensity = Double(slice.cleaned.countBlackPixels()) / Double(max(1, slice.cleaned.width * slice.cleaned.height))
             return (slice, cutPieces, clock)
         }
-        let measured = await measureCleanedPage(slice.cleaned, side: slice.side, geometry: geometry, context: context, clock: &clock)
+        let measured = await measureCleanedPage(slice.cleaned, tint: slice.tint, side: slice.side, geometry: geometry, context: context, clock: &clock)
         slice.detection = measured.detection
         slice.inkDensity = measured.inkDensity
         slice.isBlank = measured.isBlank

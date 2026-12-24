@@ -379,7 +379,7 @@ extension TintDetector {
         guard beside.count >= 20, atTwo.count > 0 else { return nil }
         let paper = Double(beside.percentile(0.5)) / 255
         let contrast = 1 - lightness / max(0.01, paper)
-        guard paper >= 0.88, contrast >= (isSmall ? configuration.minimumContrastOfSmall : configuration.minimumContrast),
+        guard paper >= 0.80, contrast >= (isSmall ? configuration.minimumContrastOfSmall : configuration.minimumContrast),
               contrast >= 5 * spread else { return nil }
         let step = (Double(atTwo.percentile(0.5)) / 255 - lightness) / (paper - lightness)
 
@@ -439,7 +439,7 @@ extension TintDetector {
     }
 
     /// The page reduced to about 300 DPI, divided by the paper round each pixel: the 70th percentile of the lightest
-    /// values of 8 × 8 tiles in a window of 1.6 in, smoothed. The window is wider than any ornament, so a tint is
+    /// values of 8 × 8 tiles in a window of 4 in, smoothed. The window is wider than most shaded boxes, so a tint is
     /// measured against the paper round it.
     static func lightnessMap(of gray: borrowing GrayscaleBuffer) -> LightnessMap {
         let f = max(1, Int((Double(max(72, gray.dpi)) / 300).rounded()))
@@ -462,7 +462,7 @@ extension TintDetector {
             let t = y / k * tw + x / k
             lightest[t] = max(lightest[t], UInt8(small[y * w + x]))
         } }
-        let r = 30
+        let r = 75
         var level = [Float](repeating: 0, count: tw * th)
         for ty in 0..<th {
             var window = Histogram()

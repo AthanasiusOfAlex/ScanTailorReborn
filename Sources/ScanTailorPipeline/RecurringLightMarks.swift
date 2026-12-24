@@ -658,7 +658,7 @@ extension BookPipelineCoordinator {
                     return within.count * 4 >= line.points.count * 3
                 }
             }
-            var measured = await self.measureCleanedPage(slice.cleaned, side: slice.side, geometry: inputs[i].geometry, context: context, clock: &clock)
+            var measured = await self.measureCleanedPage(slice.cleaned, tint: slice.tint, side: slice.side, geometry: inputs[i].geometry, context: context, clock: &clock)
             let around = Int((0.2 * Double(dpi)).rounded())
             var strokes = measured.detection.retainedClusters.map(\.exactBounds).filter { ink in
                 boxes.contains { box in
@@ -669,7 +669,7 @@ extension BookPipelineCoordinator {
             if !strokes.isEmpty {
                 var without = slice.cleaned
                 for stroke in strokes { without.clear(stroke) }
-                let rest = await self.measureCleanedPage(without, side: slice.side, geometry: inputs[i].geometry, context: context, clock: &clock)
+                let rest = await self.measureCleanedPage(without, tint: slice.tint, side: slice.side, geometry: inputs[i].geometry, context: context, clock: &clock)
                 // A page that holds nothing else, or nothing but specks, keeps it as its content.
                 if rest.detection.contentBox != nil, rest.isBlank != true { measured = rest } else { strokes = [] }
             }

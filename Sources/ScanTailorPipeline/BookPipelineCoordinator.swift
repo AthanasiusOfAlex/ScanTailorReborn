@@ -2540,7 +2540,8 @@ public struct BookPipelineCoordinator: Sendable {
             let p = pass1Pages[k]
             return CounterOpeningPage(
                 bitmap: p.cleanedBitmap, fillings: p.fillings, contentBox: finalPlans[k].sourceContentBox,
-                coreHeight: PrintSize.coreHeight(of: runningHeaderModel, side: p.bookSide, dpi: configuration.processingDPI))
+                coreHeight: PrintSize.coreHeight(of: runningHeaderModel, side: p.bookSide, dpi: configuration.processingDPI),
+                tint: p.tint?.mask)
         } replace: { k, bitmap in
             pass1Pages[k].cleanedBitmap = bitmap
         }

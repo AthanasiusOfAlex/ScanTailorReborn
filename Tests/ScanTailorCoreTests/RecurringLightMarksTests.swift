@@ -82,7 +82,7 @@ struct RecurringLightMarksTests {
         func box(_ page: Int) -> Rect2I? { manifest.pages[page - 1].layoutPlan.sourceContentBox }
     }
 
-    static func run(_ pages: [GrayscaleBuffer], json: String? = nil, cache: URL? = nil, keeps: Bool = false) async throws -> Run {
+    static func run(_ pages: [GrayscaleBuffer], json: String? = nil, cache: URL? = nil, keeps: Bool = false, tint: TintRendering = .off) async throws -> Run {
         let log = ReadLog()
         var configuration = BookPipelineCoordinator.Configuration(
             processingDPI: 300, outputDPI: 150, splitMode: .singlePage,
@@ -92,6 +92,7 @@ struct RecurringLightMarksTests {
             jobs: 4, cache: cache.map { PipelineCacheOptions(directory: $0, codeVersion: "test-1") }
         )
         configuration.keepsLightMarks = keeps
+        configuration.tint = tint
         let output = try await BookPipelineCoordinator(configuration: configuration).processGrayscalePages(
             pages, writer: CountingWriter(log: log), accelerator: PortableComputeAccelerator(), ocrEngine: MarkReader(), existingManifest: nil
         )
@@ -129,6 +130,18 @@ struct RecurringLightMarksTests {
         let stored = try JSONDecoder().decode(BookProcessingManifest.self, from: JSONEncoder().encode(run.manifest))
         #expect(stored.leftOutMarks == marks)
         #expect(stored.pages[4].leftOutMarkBoxes == run.manifest.pages[4].leftOutMarkBoxes)
+    }
+
+    @Test("Grey printed squares that recur at the foot of every page are print, no light mark, when tints are drawn")
+    func keepsRecurringTints() async throws {
+        let squares = (0..<6).map { Rect2I(x: 480 + $0 * 38, y: 1400, width: 31, height: 31) }
+        let pages = (0..<6).map { _ in Self.page(squares.map { ($0, UInt8(180)) }) }
+        let run = try await Self.run(pages, tint: .solid)
+        #expect(run.manifest.leftOutMarks == nil)
+        for page in 1...6 {
+            #expect(run.manifest.pages[page - 1].tints?.count == 6, "page \(page)")
+            for square in squares { #expect(run.ink(page, square) >= 900, "page \(page)") }
+        }
     }
 
     @Test("A mark whose letters differ in darkness goes whole when the most of it is light")

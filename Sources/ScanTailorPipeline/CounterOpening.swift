@@ -101,6 +101,12 @@ struct CounterOpeningPage: Sendable {
     var contentBox: Rect2I?
     /// Height of a lower-case letter of the body, in pixels.
     var coreHeight: Double
+    /// The pixels of the page's flat printed tints, black in ``bitmap``: they are no type, and would join the letters
+    /// that lie on them.
+    var tint: BinaryBitmap? = nil
+
+    /// `page` without its tints.
+    private func type(of page: borrowing BinaryBitmap) -> BinaryBitmap { tint.map { page.subtracting($0) } ?? copy page }
 
     /// The part of the content box that lies on the bitmap.
     private var drawnBox: Rect2I? {
@@ -110,7 +116,7 @@ struct CounterOpeningPage: Sendable {
     /// The words in the content box of `drawn` (this page as it is drawn) that are solid bars of ink, `nil` without any.
     func solidWords(on drawn: borrowing BinaryBitmap, dpi: Int) -> [Rect2I]? {
         guard fillings != nil, let box = drawnBox else { return nil }
-        let words = CounterOpener.solidWords(in: drawn, box: box, coreHeight: coreHeight, dpi: dpi)
+        let words = CounterOpener.solidWords(in: type(of: drawn), box: box, coreHeight: coreHeight, dpi: dpi)
         return words.isEmpty ? nil : words
     }
 
@@ -118,14 +124,16 @@ struct CounterOpeningPage: Sendable {
     func census(dpi: Int) -> CounterOpener.Census? {
         guard let box = drawnBox, let filled = fillings?.bitmap,
               filled.width == bitmap.width, filled.height == bitmap.height else { return nil }
-        return CounterOpener.census(of: bitmap, fillings: filled, in: box, coreHeight: coreHeight, dpi: dpi)
+        return CounterOpener.census(of: type(of: bitmap), fillings: filled, in: box, coreHeight: coreHeight, dpi: dpi)
     }
 
     /// The page with its openings open; `nil` when it stays as it is.
     func opened() -> BinaryBitmap? {
         guard let fillings, let filled = fillings.bitmap,
               filled.width == bitmap.width, filled.height == bitmap.height else { return nil }
-        return CounterOpener.open(bitmap, removing: filled, coreHeight: coreHeight, strokeWidth: fillings.strokeWidth)
+        var page = CounterOpener.open(type(of: bitmap), removing: filled, coreHeight: coreHeight, strokeWidth: fillings.strokeWidth)
+        if let tint { page.formBitwiseOr(tint) }
+        return page
     }
 }
 

@@ -281,7 +281,78 @@ struct TintTests {
         #expect(try JSONDecoder().decode(BookProcessingManifest.self, from: json).tint == nil)
     }
 
+    @Test("A large tint changes nothing in what is kept beside it, and the content box holds it")
+    func keepsWhatStandsBesideATint() async throws {
+        // The cover sheet of boyle.1978: a grey logo over the title, a small picture of the journal in a frame at the right.
+        var page = Self.page(width: 5100, height: 6600)
+        let logo = Rect2I(x: 2160, y: 300, width: 856, height: 1142)
+        Self.fill(&page, logo, 190)
+        Self.type(&page, in: Rect2I(x: 1800, y: 1600, width: 1300, height: 200))
+        Self.type(&page, in: Rect2I(x: 400, y: 2000, width: 2600, height: 1200))
+        for (x, y, w, h) in [(3980, 2000, 721, 8), (3980, 3223, 721, 8), (4693, 2000, 8, 1231)] {
+            Self.fill(&page, Rect2I(x: x, y: y, width: w, height: h), 20)
+        }
+        for row in 0..<14 { Self.fill(&page, Rect2I(x: 4040, y: 2080 + 80 * row, width: 560, height: 22), 20) }
+        let off = try await Self.run(page, tint: .off).manifest.pages[0].layoutPlan
+        for tint in [TintRendering.solid, .halftone] {
+            let output = try await Self.run(page, tint: tint)
+            let plan = output.manifest.pages[0].layoutPlan
+            #expect(output.manifest.pages[0].tints?.count == 1)
+            #expect(plan.rejectedClusterBoxes == off.rejectedClusterBoxes)
+            let box = try #require(plan.sourceContentBox), before = try #require(off.sourceContentBox)
+            #expect(box.union(before) == box && box.union(logo).area - box.area < 6 * box.width)
+        }
+    }
+
+    @Test("Small squares between a folio and the text hold the folio in the content box")
+    func keepsAFolioBesideSquares() async throws {
+        // The measures of long.2015 p24: the squares end over the right end of the lines, the folio stands beside them.
+        var page = Self.page(width: 3500, height: 5200)
+        Self.type(&page, in: Rect2I(x: 304, y: 600, width: 2670, height: 4200))
+        for y in 0..<3 { Self.fill(&page, Rect2I(x: 2920, y: 272 + 38 * y, width: 30, height: 30), 205, grain: 20) }
+        let folio = Rect2I(x: 3009, y: 311, width: 93, height: 58)
+        for x in 0..<3 { Self.fill(&page, Rect2I(x: folio.minX + 36 * x, y: folio.minY, width: 21, height: 58), 25) }
+        for tint in [TintRendering.solid, .halftone] {
+            let output = try await Self.run(page, tint: tint)
+            #expect(output.manifest.pages[0].tints?.count == 3)
+            let box = try #require(output.manifest.pages[0].layoutPlan.sourceContentBox)
+            #expect(box.union(folio) == box, "\(box)")
+        }
+    }
+
+    @Test("A page that holds only a tint is not blank")
+    func keepsAPageWithATintAlone() async throws {
+        var page = Self.page()
+        for square in Self.ornament { Self.fill(&page, square, 205, grain: 24) }
+        let output = try await Self.run(page, tint: .halftone)
+        #expect(output.manifest.pages.count == 1 && output.manifest.pages[0].layoutPlan.sourceContentBox != nil)
+    }
+
     // MARK: - Covers
+
+    @Test("The step that opens filled-in shapes sees the type without the tints: a grey bar is no solid word, and type on a shaded box is opened")
+    func isNoFilledInType() async throws {
+        var page = Self.page()
+        Self.type(&page, in: Rect2I(x: 300, y: 500, width: 1400, height: 1700))
+        Self.fill(&page, Rect2I(x: 700, y: 2300, width: 300, height: 60), 205)
+        let run = try await Self.run(page, tint: .solid)
+        #expect(run.manifest.pages[0].tints?.count == 1)
+        #expect(run.manifest.pages[0].openings != nil && run.manifest.pages[0].openings?.solidWords == nil)
+
+        // A ring whose hole has filled in, on a box.
+        let box = Rect2I(x: 20, y: 20, width: 960, height: 660), ring = Rect2I(x: 100, y: 70, width: 60, height: 60)
+        let hole = Rect2I(x: 120, y: 90, width: 20, height: 20)
+        func black(_ rects: [Rect2I]) -> BinaryBitmap {
+            var bitmap = BinaryBitmap(width: 1000, height: 700, initialBlack: false)
+            for r in rects { for y in r.minY..<r.maxY { for x in r.minX..<r.maxX { bitmap[x, y] = true } } }
+            return bitmap
+        }
+        var tint = black([box])
+        tint.clear(ring)
+        let opened = CounterOpeningPage(
+            bitmap: black([box]), fillings: PageFillings(black([hole]), strokeWidth: 20), contentBox: box, coreHeight: 60, tint: tint).opened()
+        #expect(opened == black([box]).subtracting(black([hole])))
+    }
 
     @Test("A cover drawn in dots: white type on a dark grey ground stays white, the ground is an even grey, black type is solid")
     func drawsACoverInDots() {
