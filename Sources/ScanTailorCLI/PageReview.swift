@@ -473,6 +473,28 @@ extension ScanTailorCLI {
         return parts.isEmpty ? nil : "Left out: " + parts.joined(separator: ", and ") + " (a watermark?). To keep \(marks.count == 1 ? "it" : "them"), give --keep-light-marks."
     }
 
+    /// One line on the light lines at the foot that may be a watermark or print and were kept (`nil` when there are none),
+    /// with the entry of the adjustments file that erases the first of them.
+    public static func formatKeptLightMarks(_ manifest: BookProcessingManifest) -> String? {
+        let lines = manifest.keptLightMarks ?? []
+        guard let first = lines.first else { return nil }
+        let dpi = Double(max(1, manifest.processingDPI))
+        let scans = Set(lines.flatMap(\.scans)).sorted(), one = lines.count == 1
+        let what: String
+        if lines.contains(where: { $0.reason == .pageStandsStill }) {
+            what = (one ? "a light line recurs" : "\(lines.count) light lines recur") + " at the foot of \(scans.count) scans. "
+                + "\(one ? "It" : "They") may be a watermark or print: the page lies at the same place under \(one ? "it" : "them") on scan after scan, so the tool cannot tell. "
+        } else {
+            what = "a light line at the foot of \(scans.count == 1 ? "scan" : "scans") \(pageRanges(scans)). "
+                + "It may be a watermark or print: this run has too few scans to tell, and a run of the whole book may leave it out. "
+        }
+        let name = "s\(first.scans.first ?? 1)" + (first.firstSide == .leftVerso ? "L" : first.firstSide == .rightRecto ? "R" : "")
+        let box = first.firstBox
+        let edges = [box.minX, box.minY, box.maxX, box.maxY].map { String(format: "\"%.2fin\"", Double($0) / dpi) }.joined(separator: ", ")
+        return "Kept: " + what + "If it is a mark, an erase rectangle under \"pages\" in the adjustments file takes it off, scan by scan: "
+            + "\"\(name)\": { \"erase\": [[\(edges)]] }"
+    }
+
     /// The loss guard on one page: see ``reviewFindings(_:)``.
     static func pageLoss(
         _ record: PageProcessingRecord, manifest: BookProcessingManifest, stamps: Set<Rect2I>, stampRuns: Set<Rect2I>, maskedFraction: Double

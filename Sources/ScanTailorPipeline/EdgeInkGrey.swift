@@ -1,7 +1,7 @@
 import Foundation
 import ScanTailorContracts
 
-/// How dark the ink of a cleaned page is in the scan, near the head and the foot of the page: what the book-level
+/// How dark the ink of a cleaned page is in the scan, near the foot of the page: what the book-level
 /// model of light marks (``RecurringLightMarks``) needs once the grey page is gone.
 ///
 /// The page is divided into blocks of ``block`` pixels. A block's level is the darkest grey of its ink, as a share of
@@ -9,7 +9,7 @@ import ScanTailorContracts
 struct EdgeInkGrey: Sendable, Equatable, Codable {
     /// The level of a block without ink.
     static let noInk: UInt8 = 255
-    /// Share of the page's height recorded at the head and at the foot.
+    /// Share of the page's height recorded at the foot.
     static let bandShare = 0.12
 
     /// Side of a block in pixels (4 at 600 dpi).
@@ -17,10 +17,9 @@ struct EdgeInkGrey: Sendable, Equatable, Codable {
     /// Blocks in a row, and rows on the whole page.
     var columns: Int
     var rows: Int
-    /// Rows recorded at the head, and as many at the foot.
+    /// Rows recorded at the foot.
     var bandRows: Int
-    /// The levels of the two bands, row by row.
-    var head: Data
+    /// The levels of the band, row by row.
     var foot: Data
     /// How dark the page's ink is as a rule: the median, over the squares of 32 px (at 600 dpi) that hold ink, of the
     /// darkest level in the square (`nil` on a page without ink).
@@ -29,7 +28,7 @@ struct EdgeInkGrey: Sendable, Equatable, Codable {
     /// The level of a share of the paper's grey.
     static func level(_ share: Double) -> Int { Int((share * 254).rounded()) }
 
-    /// The level of the block that holds the pixel (`x`, `y`); ``noInk`` outside the bands.
+    /// The level of the block that holds the pixel (`x`, `y`); ``noInk`` outside the band.
     func level(x: Int, y: Int) -> UInt8 {
         guard x >= 0, y >= 0 else { return Self.noInk }
         return level(column: x / block, row: y / block)
@@ -37,9 +36,23 @@ struct EdgeInkGrey: Sendable, Equatable, Codable {
 
     func level(column: Int, row: Int) -> UInt8 {
         guard column >= 0, column < columns, row >= 0, row < rows else { return Self.noInk }
-        if row < bandRows { return head[head.startIndex + row * columns + column] }
         let footRow = row - (rows - bandRows)
         return footRow >= 0 ? foot[foot.startIndex + footRow * columns + column] : Self.noInk
+    }
+
+    /// The page's paper: the commonest grey is the paper's on any page, the median of a sample tells it well enough.
+    static func paper(of gray: borrowing GrayscaleBuffer) -> Int {
+        var histogram = [Int](repeating: 0, count: 256)
+        for y in stride(from: 0, to: gray.height, by: 8) {
+            for x in stride(from: 0, to: gray.width, by: 8) { histogram[Int(gray.pixels[y * gray.width + x])] += 1 }
+        }
+        var seen = 0
+        let half = histogram.reduce(0, +) / 2
+        for (value, count) in histogram.enumerated() {
+            seen += count
+            if seen > half { return max(1, value) }
+        }
+        return 255
     }
 
     /// Measures the ink of `cleaned` on `gray`, the page it was thresholded from.
@@ -52,17 +65,7 @@ struct EdgeInkGrey: Sendable, Equatable, Codable {
         let bandRows = min(rows / 2, Int((Double(rows) * bandShare).rounded(.up)))
         guard bandRows > 0 else { return nil }
 
-        // The page's paper: the commonest grey is the paper's on any page, the median of a sample tells it well enough.
-        var histogram = [Int](repeating: 0, count: 256)
-        for y in stride(from: 0, to: height, by: 8) {
-            for x in stride(from: 0, to: width, by: 8) { histogram[Int(gray.pixels[y * width + x])] += 1 }
-        }
-        var paper = 255, seen = 0
-        let half = histogram.reduce(0, +) / 2
-        for (value, count) in histogram.enumerated() {
-            seen += count
-            if seen > half { paper = max(1, value); break }
-        }
+        let paper = paper(of: gray)
 
         /// The levels of the rows from `firstRow` on.
         func band(from firstRow: Int) -> Data {
@@ -122,7 +125,7 @@ struct EdgeInkGrey: Sendable, Equatable, Codable {
         typical.sort()
         return EdgeInkGrey(
             block: block, columns: columns, rows: rows, bandRows: bandRows,
-            head: band(from: 0), foot: band(from: rows - bandRows),
+            foot: band(from: rows - bandRows),
             typicalInk: typical.isEmpty ? nil : typical[typical.count / 2]
         )
     }

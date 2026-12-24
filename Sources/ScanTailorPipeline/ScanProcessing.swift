@@ -144,16 +144,18 @@ struct SliceOutcome: Sendable, Codable {
     var blankEvidence: BlankEvidence? = nil
     /// The blank check's OCR threw, so the verdict came from the evidence alone (review B D3).
     var ocrFailed: Bool = false
-    /// How dark the ink near the head and the foot is in the scan (`nil` for a 1-bit scan, a cover drawn whole, and in
+    /// How dark the ink near the foot is in the scan (`nil` for a 1-bit scan, a cover drawn whole, and in
     /// results cached before it was measured). Dropped once the book's light marks are known.
     var edgeGrey: EdgeInkGrey? = nil
+    /// The ink at the foot of the scan before it was turned (as ``edgeGrey``: there and dropped with it).
+    var scanFoot: ScanFoot? = nil
     /// The ink that fills small openings of the type (`nil` on a cover drawn whole).
     var fillings: PageFillings? = nil
 
     private enum CodingKeys: String, CodingKey {
         case side, edits, skewEstimate, appliedSkewDegrees, dewarpApplied, dewarpVerticalSagPixels
         case dewarpCoveredSagPixels, dewarpResidualRMSPixels, tracedLines, cleaned, borderFallback, detection, inkDensity, isBlank
-        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, fillings
+        case drawnWhole, blankEvidence, ocrFailed, edgeGrey, scanFoot, fillings
     }
 
     init(
@@ -202,6 +204,7 @@ struct SliceOutcome: Sendable, Codable {
         blankEvidence = try c.decodeIfPresent(BlankEvidence.self, forKey: .blankEvidence)
         ocrFailed = try c.decodeIfPresent(Bool.self, forKey: .ocrFailed) ?? false
         edgeGrey = try c.decodeIfPresent(EdgeInkGrey.self, forKey: .edgeGrey)
+        scanFoot = try c.decodeIfPresent(ScanFoot.self, forKey: .scanFoot)
         fillings = try c.decodeIfPresent(PageFillings.self, forKey: .fillings)
     }
 
@@ -225,6 +228,7 @@ struct SliceOutcome: Sendable, Codable {
         try c.encodeIfPresent(blankEvidence, forKey: .blankEvidence)
         if ocrFailed { try c.encode(ocrFailed, forKey: .ocrFailed) }
         try c.encodeIfPresent(edgeGrey, forKey: .edgeGrey)
+        try c.encodeIfPresent(scanFoot, forKey: .scanFoot)
         try c.encodeIfPresent(fillings, forKey: .fillings)
     }
 }
@@ -297,7 +301,7 @@ extension BookPipelineCoordinator {
             "rectify=\(c.enablePerspectiveRectification);flatCopy=1",
             String(reflecting: c.quadDetectorConfiguration),
             String(reflecting: c.rectifierConfiguration),
-            "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=marksOfType;edgeGrey=1",
+            "deskMask=\(c.enableDeskMasking);descreen=\(c.enableDescreen);bilevel=marksOfType;edgeGrey=foot;scanFoot=1",
             String(reflecting: c.deskMaskerConfiguration),
             "fallback=\(c.enableBorderFallback);marginal=\(c.borderFallbackMarginalConfidence);depth=sustained",
             "pageSize=\(String(reflecting: effectivePageSize))",
@@ -601,6 +605,7 @@ extension BookPipelineCoordinator {
             outcome.edgeGrey = clock.measure("pass1.edgeGrey") {
                 EdgeInkGrey.measure(finalCleaned, gray: finalGray, dpi: configuration.processingDPI)
             }
+            outcome.scanFoot = clock.measure("pass1.edgeGrey") { ScanFoot.measure(buffer, dpi: configuration.processingDPI) }
         }
         outcome.fillings = fillings
         return outcome

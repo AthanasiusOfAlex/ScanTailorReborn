@@ -23,30 +23,90 @@ public struct LeftOutMark: Sendable, Equatable, Codable {
     }
 }
 
-/// The book-level model of the light marks that recur at one place of the scans, and their removal.
+/// A light line at the foot of the scans that may be a watermark or print, and was kept because the run could not tell.
+public struct KeptLightMark: Sendable, Equatable, Codable {
+    public enum Reason: String, Sendable, Codable {
+        /// The line recurs, but the page stands at the same place under it on scan after scan (a file that was never
+        /// scanned, or pages cut out alike): a line set into the page and one put on afterwards look the same.
+        case pageStandsStill
+        /// The run has too few scans to learn from (a page range, a short file).
+        case tooFewScans
+    }
+    public var reason: Reason
+    /// Width and height of the line in pixels at the processing resolution (of the first one where there are several).
+    public var size: Size2I
+    /// The scans (1-based, of the source PDF) that carry such a line.
+    public var scans: [Int]
+    /// The first of these scans, the half of it that holds the line, and the rectangle of `erase` that takes the line off
+    /// there (pixels, in the frame of ``ManualPageOverride/eraseRects``).
+    public var firstSide: PageSide
+    public var firstBox: Rect2I
+
+    public init(reason: Reason, size: Size2I, scans: [Int], firstSide: PageSide, firstBox: Rect2I) {
+        self.reason = reason
+        self.size = size
+        self.scans = scans
+        self.firstSide = firstSide
+        self.firstBox = firstBox
+    }
+}
+
+/// The book-level model of the light marks that recur at the foot of the scans, and their removal.
 ///
-/// Recurrence alone would take running heads and feet; what makes the rule safe is the grey. A mark is learned only when
-/// it is light in the scan by itself, and clearly lighter than the book's print. On each scan it is then looked for at
-/// its place, and only ink no darker than the mark itself is there goes: a pen stroke across it, or a line of print
-/// that reaches into it, stays.
+/// A mark is learned only when everything says that a machine put it on after the scan. It is light by itself and clearly
+/// lighter than the book's print; its ink is the same picture on every scan, read from the scan as it came
+/// (``ScanFoot``); it stands upright and at one place of the scan to the pixel; and the page under it does not. Print lies
+/// as the paper lay on the glass, so a grey line that belongs to the page moves with its text. Where the page stands still
+/// too, the two cannot be told apart: the line stays, and the run says so. Marks at the head are not looked for, as
+/// running heads are there.
+///
+/// On each scan the mark goes only where the scan shows that picture at that place, and only ink no darker than the mark
+/// itself is there: a pen stroke across it, or a line of print that reaches into it, stays.
 enum RecurringLightMarks {
     // Lengths are in pixels at 600 dpi.
     static let minimumWidth = 300.0
     static let heights = 30.0...250.0
-    /// A mark lies wholly in this share of the page's height at the head or the foot.
+    /// A mark lies wholly in this share of the page's height at the foot.
     static let bandShare = 0.1
     static let widthTolerance = 6.0
     static let heightTolerance = 12.0
     static let placeTolerance = 15.0
-    /// The darkest pixel of a mark's pieces, as a share of the paper (their median).
+    /// Ink at least this light, as a share of the paper, can be the mark's.
     static let lightestInk = 0.40
+    /// A mark is learned only when it is at least this light: the median, over its pieces, of their darkest pixel. The
+    /// watermarks of the samples are at 0.58 to 0.65; red ink is at 0.41 to 0.53, small black type in a scan of 100 dpi
+    /// near 0.50.
+    static let lightestMark = 0.55
     /// A mark is lighter than the book's print by at least this much of the paper's grey: in a book printed or scanned
     /// pale, a running head can pass the gate above.
     static let lighterThanPrint = 0.20
     /// Ink darker than the mark at its place by more than this is not the mark's.
     static let darkerThanMark = 0.08
-    /// How far from its predicted place a mark is looked for.
+    /// How far from its predicted place a mark is looked for on the turned and flattened page.
     static let search = 24.0
+
+    // The picture on the scan as it came.
+    /// Room around a mark in its picture.
+    static let pictureRoom = 8.0
+    /// How far the picture can lie from where the cluster on the flattened page puts it.
+    static let pictureSearch = 14.0
+    /// How far from its place on the scan a mark may stand. The samples' marks are within 1 px: a service computes the
+    /// place in whole pixels of a smaller scan.
+    static let fixedWithin = 3.0
+    /// Two scans show one picture when the correlation of its ink is this high in half of its pieces, and in every piece
+    /// ``leastPiece``, or nearly all of the mark's ink is there (``mostlyHeld``: a blot or a dark edge lies on it).
+    static let likeness = 0.6
+    static let leastPiece = 0.7
+    static let mostlyHeld = 0.8
+    /// The least constant piece of a mark, by its median over the scans. In the samples it is 0.9 or more; a page number
+    /// that changes in a line that is otherwise the same falls below.
+    static let leastConstantPiece = 0.8
+
+    // Whether the page moves under a mark.
+    /// Fewer pages with a text block of a common width say nothing.
+    static let fewestPages = 5
+    /// Text blocks are of one width when they differ by no more than this share.
+    static let blockWidthTolerance = 0.015
 
     /// One page as the model reads it.
     struct Page: Sendable {
@@ -58,6 +118,19 @@ enum RecurringLightMarks {
         var clusters: [Rect2I]
         var cleaned: BinaryBitmap
         var grey: EdgeInkGrey
+        /// The foot of the scan before it was turned.
+        var foot: ScanFoot
+        /// The text block of the page, and the boxes of the clusters its content box holds.
+        var textBlock: Rect2I?
+        var content: [Rect2I]
+
+        /// The text block, without a mark whose top lies at `top`: where the page has too few lines to tell its columns,
+        /// the block is the whole body and can hold the mark.
+        func textBlock(above top: Double) -> Rect2I? {
+            guard let block = textBlock, Double(block.maxY) > top else { return textBlock }
+            let rest = content.filter { Double($0.maxY) <= top }
+            return rest.dropFirst().reduce(rest.first) { $0?.union($1) }
+        }
 
         /// Where a point of the deskewed page lies on the scan.
         func onScan(_ x: Double, _ y: Double) -> Point2D { turned(x, y, by: skewDegrees) }
@@ -96,10 +169,9 @@ enum RecurringLightMarks {
 
     /// A learned mark.
     struct Mark: Sendable {
-        var edge: LeftOutMark.Edge
         var side: PageSide
         var across: Across
-        /// Its centre: across as ``across`` measures it, and down from the head (or up from the foot).
+        /// Its centre on the turned page: across as ``across`` measures it, and up from the foot.
         var x: Double
         var y: Double
         var typicalWidth: Double
@@ -111,63 +183,107 @@ enum RecurringLightMarks {
         var columns: Int
         var rows: Int
         var levels: [UInt8]
+        /// Its picture on the scan as it came, and where the middle of the picture stands there.
+        var picture: Picture
 
         /// The mark's centre on the scan of a page.
         func centre(on page: Page) -> Point2D {
             Point2D(
                 x: across.place(x, width: page.size.width, typical: typicalWidth),
-                y: edge == .head ? y : Double(page.size.height) - y)
+                y: Double(page.size.height) - y)
         }
     }
 
     /// Room around a mark in the model, in blocks: ink of the page this near the mark's own can be the mark's.
     static let reach = 3
 
+    /// The ink of a mark on the scan as it came.
+    struct Picture: Sendable {
+        var ink: BinaryBitmap
+        var pieces: [Rect2I]
+        /// The place of its middle: across as `across` measures it, and up from the foot.
+        var across: Across
+        var x: Double
+        var up: Double
+        var typicalWidth: Double
+
+        /// Where its top left corner belongs on the scan of `page`.
+        func origin(on page: Page) -> Point2I {
+            Point2I(
+                x: Int((across.place(x, width: page.size.width, typical: typicalWidth) - Double(ink.width) / 2).rounded()),
+                y: Int((Double(page.size.height) - up - Double(ink.height) / 2).rounded()))
+        }
+
+        /// Whether `other` shows the same picture.
+        func isLike(_ other: BinaryBitmap) -> Bool {
+            let parts = PictureLikeness.compare(ink, other, in: pieces)
+            guard !parts.isEmpty, median(parts.map(\.correlation)) >= likeness else { return false }
+            return parts.allSatisfy { $0.correlation >= leastPiece || $0.held >= mostlyHeld }
+        }
+
+        /// Whether the scan of `page` shows the mark at its place.
+        func shows(on page: Page, scale: Double) -> Bool {
+            let within = max(1, Int((fixedWithin * scale).rounded()))
+            guard let at = page.foot.place(of: ink, near: origin(on: page), within: within),
+                  let there = page.foot.cut(Rect2I(x: at.x, y: at.y, width: ink.width, height: ink.height)) else { return false }
+            return isLike(there)
+        }
+    }
+
+    /// A light line at the foot that was kept because it may be print: the pages that have it, with its box there.
+    struct Kept: Sendable {
+        var reason: KeptLightMark.Reason
+        var size: Size2I
+        var places: [(page: Int, box: Rect2I)]
+    }
+
     private struct Candidate {
         var page: Int
         var box: Rect2I
-        var edge: LeftOutMark.Edge
+        var darkness: Int
         var centre: Point2D
-        var down: Double
+        var up: Double
     }
 
     /// Learns the book's light marks.
-    static func learn(from pages: [Page], dpi: Int) -> [Mark] {
+    static func learn(from pages: [Page], dpi: Int) -> (marks: [Mark], kept: [Kept]) {
         let scale = Double(max(72, dpi)) / 600
         let prints = pages.compactMap(\.grey.typicalInk).sorted()
-        guard !prints.isEmpty else { return [] }
+        guard !prints.isEmpty else { return ([], []) }
         let print = prints[prints.count / 2]
-        let gate = max(EdgeInkGrey.level(lightestInk), print + EdgeInkGrey.level(lighterThanPrint))
-        var marks: [Mark] = []
+        let gate = max(EdgeInkGrey.level(lightestMark), print + EdgeInkGrey.level(lighterThanPrint))
+        var marks: [Mark] = [], kept: [Kept] = []
         for side in [PageSide.single, .leftVerso, .rightRecto] {
             let members = pages.indices.filter { pages[$0].side == side }
+            guard !members.isEmpty else { continue }
             let needed = max(3, Int((0.25 * Double(members.count)).rounded(.up)))
-            guard members.count >= needed else { continue }
-            let widths = members.map { pages[$0].size.width }.sorted()
-            let typical = Double(widths[widths.count / 2])
+            let typical = Double(median(members.map { pages[$0].size.width }))
             var candidates: [Candidate] = []
             for k in members {
                 let page = pages[k], height = Double(page.size.height)
                 for box in page.clusters where Double(box.width) >= minimumWidth * scale
-                    && heights.contains(Double(box.height) / scale) {
-                    let atHead = Double(box.maxY) < bandShare * height
-                    guard atHead || Double(box.minY) > (1 - bandShare) * height else { continue }
+                    && heights.contains(Double(box.height) / scale) && Double(box.minY) > (1 - bandShare) * height {
+                    let darkness = Self.darkness(of: box, on: page, scale: scale)
+                    // One scan can be a little darker than the others.
+                    guard darkness >= gate - EdgeInkGrey.level(0.05) else { continue }
                     let c = page.onScan(Double(box.minX + box.maxX) / 2, Double(box.minY + box.maxY) / 2)
-                    candidates.append(Candidate(page: k, box: box, edge: atHead ? .head : .foot, centre: c, down: atHead ? c.y : height - c.y))
+                    candidates.append(Candidate(page: k, box: box, darkness: darkness, centre: c, up: height - c.y))
                 }
             }
             /// The candidates at the place of `seed`, one a page, measured across from `across`.
             func alike(_ seed: Candidate, _ across: Across) -> [Candidate] {
                 let x = across.measure(seed.centre.x, width: pages[seed.page].size.width, typical: typical)
                 var found: [Int: (candidate: Candidate, away: Double)] = [:]
-                for c in candidates where c.edge == seed.edge
-                    && abs(Double(c.box.width - seed.box.width)) <= widthTolerance * scale
+                for c in candidates where abs(Double(c.box.width - seed.box.width)) <= widthTolerance * scale
                     && abs(Double(c.box.height - seed.box.height)) <= heightTolerance * scale
-                    && abs(c.down - seed.down) <= placeTolerance * scale {
+                    && abs(c.up - seed.up) <= placeTolerance * scale {
                     let away = abs(across.measure(c.centre.x, width: pages[c.page].size.width, typical: typical) - x)
                     if away <= placeTolerance * scale, away < found[c.page]?.away ?? .infinity { found[c.page] = (c, away) }
                 }
                 return found.values.map(\.candidate).sorted { $0.page < $1.page }
+            }
+            func forget(_ group: [Candidate]) {
+                candidates.removeAll { c in group.contains { $0.page == c.page && $0.box == c.box } }
             }
             // The place that most pages share first; its candidates are then taken.
             while !candidates.isEmpty {
@@ -182,29 +298,124 @@ enum RecurringLightMarks {
                     }
                 }
                 guard let best else { break }
-                candidates.removeAll { c in best.group.contains { $0.page == c.page && $0.box == c.box } }
-                let darkness = median(best.group.map { Self.darkness(of: $0.box, on: pages[$0.page], scale: scale) })
-                guard darkness >= gate else { continue }
-                let xs = best.group.map { best.across.measure($0.centre.x, width: pages[$0.page].size.width, typical: typical) }.sorted()
-                let size = Size2I(width: median(best.group.map(\.box.width)), height: median(best.group.map(\.box.height)))
-                let block = pages[best.group[0].page].grey.block
+                // Lines of one size at one place are not one mark yet: print of the full measure is so too.
+                guard let same = samePicture(best.group, on: pages, needed: needed, typical: typical, scale: scale) else {
+                    forget(best.group)
+                    continue
+                }
+                let group = same.group
+                forget(group)
+                let darkness = median(group.map(\.darkness))
+                // A line that does not keep its place on the scan moves with the page: print.
+                guard darkness >= gate, let picture = same.picture else { continue }
+                let xs = group.map { best.across.measure($0.centre.x, width: pages[$0.page].size.width, typical: typical) }
+                let size = Size2I(width: median(group.map(\.box.width)), height: median(group.map(\.box.height)))
+                let block = pages[group[0].page].grey.block
                 let columns = (size.width + block - 1) / block + 2 * reach, rows = (size.height + block - 1) / block + 2 * reach
                 var levels = [UInt8](repeating: EdgeInkGrey.noInk, count: columns * rows)
                 for row in 0..<rows {
                     for column in 0..<columns {
-                        levels[row * columns + column] = median(best.group.map { c in
+                        levels[row * columns + column] = median(group.map { c in
                             sample(pages[c.page], centre: c.centre, column: column, row: row, columns: columns, rows: rows, block: block)
                         })
                     }
                 }
-                marks.append(Mark(
-                    edge: best.group[0].edge, side: side, across: best.across,
-                    x: xs[xs.count / 2], y: median(best.group.map(\.down)), typicalWidth: typical, size: size,
-                    darkness: Double(darkness) / 254, block: block, columns: columns, rows: rows, levels: levels
-                ))
+                let mark = Mark(
+                    side: side, across: best.across,
+                    x: median(xs), y: median(group.map(\.up)), typicalWidth: typical, size: size,
+                    darkness: Double(darkness) / 254, block: block, columns: columns, rows: rows, levels: levels, picture: picture
+                )
+                let footing = footing(of: picture, under: members.map { pages[$0] }, scale: scale)
+                if footing == .moves {
+                    marks.append(mark)
+                    continue
+                }
+                kept.append(Kept(reason: footing == .unknown ? .tooFewScans : .pageStandsStill, size: size, places: members.compactMap { k in
+                    find(mark, on: pages[k], dpi: dpi).map { (k, box(of: mark, at: $0, on: pages[k])) }
+                }))
             }
         }
-        return marks
+        return (marks, kept)
+    }
+
+    /// The scans of a group that show one picture (`nil` when fewer than `needed` do), and the picture with its place, if
+    /// it has one: where nine in ten of them have it within ``fixedWithin``, upright, however they are measured across.
+    private static func samePicture(
+        _ group: [Candidate], on pages: [Page], needed: Int, typical: Double, scale: Double
+    ) -> (group: [Candidate], picture: Picture?)? {
+        let room = 2 * Int((pictureRoom * scale).rounded())
+        let width = median(group.map(\.box.width)) + room, height = median(group.map(\.box.height)) + room
+        func origin(_ c: Candidate) -> Point2I {
+            Point2I(x: Int((c.centre.x - Double(width) / 2).rounded()), y: Int((c.centre.y - Double(height) / 2).rounded()))
+        }
+        func cut(_ c: Candidate, at o: Point2I) -> BinaryBitmap? { pages[c.page].foot.cut(Rect2I(x: o.x, y: o.y, width: width, height: height)) }
+        func picture(_ ink: BinaryBitmap) -> Picture {
+            Picture(ink: ink, pieces: PictureLikeness.pieces(of: ink), across: .left, x: 0, up: 0, typicalWidth: typical)
+        }
+        // A mark that a quarter of the scans carry is met by one of twelve tries.
+        let tries = min(12, group.count - needed + 1), within = Int((pictureSearch * scale).rounded())
+        for k in 0..<tries {
+            let seed = group[k * group.count / tries]
+            guard let ink = cut(seed, at: origin(seed)) else { continue }
+            let first = picture(ink)
+            let found = group.compactMap { c -> (candidate: Candidate, at: Point2I, ink: BinaryBitmap)? in
+                guard let at = pages[c.page].foot.place(of: ink, near: origin(c), within: within), let there = cut(c, at: at),
+                      first.isLike(there) else { return nil }
+                return (c, at, there)
+            }
+            guard found.count >= needed else { continue }
+            // The picture is what most of them have; at most 31 are asked.
+            let asked = (0..<min(31, found.count)).map { found[$0 * found.count / min(31, found.count)].ink }
+            var votes = [Int](repeating: 0, count: width * height)
+            for one in asked { for y in 0..<height { for x in 0..<width where one[x, y] { votes[y * width + x] += 1 } } }
+            var common = BinaryBitmap(width: width, height: height, initialBlack: false)
+            for y in 0..<height { for x in 0..<width where votes[y * width + x] * 2 > asked.count { common.setPixel(x: x, y: y, isBlack: true) } }
+            var learned = picture(common)
+            let parts = found.map { PictureLikeness.compare(common, $0.ink, in: learned.pieces) }
+            guard let least = learned.pieces.indices.map({ p in median(parts.map { $0[p].correlation }) }).min(), least >= leastConstantPiece else { continue }
+
+            var best: (count: Int, spread: Double, across: Across, x: Double)? = nil
+            let ups = found.map { Double(pages[$0.candidate.page].size.height - $0.at.y) - Double(height) / 2 }, up = median(ups)
+            let limit = max(1, fixedWithin * scale)
+            for across in Across.allCases {
+                let xs = found.map { across.measure(Double($0.at.x) + Double(width) / 2, width: pages[$0.candidate.page].size.width, typical: typical) }
+                let x = median(xs)
+                let count = zip(xs, ups).filter { abs($0 - x) <= limit && abs($1 - up) <= limit }.count, spread = xs.max()! - xs.min()!
+                if count > best?.count ?? -1 || (count == best?.count && spread < best!.spread) { best = (count, spread, across, x) }
+            }
+            guard let best, best.count >= needed, best.count * 10 >= found.count * 9 else { return (found.map(\.candidate), nil) }
+            (learned.across, learned.x, learned.up) = (best.across, best.x, up)
+            return (found.map(\.candidate), learned)
+        }
+        return nil
+    }
+
+    enum Footing { case moves, standsStill, unknown }
+
+    /// Whether the text of the pages lies elsewhere under a mark from scan to scan.
+    ///
+    /// Only text blocks of one width are compared (each with at least two others within ``blockWidthTolerance``): the left
+    /// edge of a block that is narrower or wider tells of the setting, not of the paper. In a file that was never scanned
+    /// the edges agree to the pixel, or fall into the few places of its odd and even pages; on the glass hardly two do. A
+    /// page stands still when an eighth of its like, and at least one other, have the edge within ``fixedWithin`` of its
+    /// own, measured from the mark; the book moves when no more than a third of the pages do.
+    static func footing(of picture: Picture, under pages: [Page], scale: Double) -> Footing {
+        let blocks = pages.compactMap { page -> (width: Double, left: Double)? in
+            let top = Double(page.size.height) - picture.up - Double(picture.ink.height) / 2
+            guard let block = page.textBlock(above: top), Double(block.width) >= 900 * scale else { return nil }
+            let left = page.onScan(Double(block.minX), Double(block.minY + block.maxY) / 2).x
+            return (Double(block.width), left - picture.across.place(picture.x, width: page.size.width, typical: picture.typicalWidth))
+        }
+        var judged = 0, still = 0
+        for block in blocks {
+            let like = blocks.filter { abs($0.width - block.width) <= blockWidthTolerance * block.width }
+            guard like.count >= 3 else { continue }
+            judged += 1
+            let here = like.filter { abs($0.left - block.left) <= max(1, fixedWithin * scale) }.count
+            if here >= 2, here * 8 >= like.count { still += 1 }
+        }
+        guard judged >= fewestPages else { return .unknown }
+        return still * 3 <= judged ? .moves : .standsStill
     }
 
     /// The level of `page` under a block of the model laid with its centre at `centre` on the scan.
@@ -237,11 +448,13 @@ enum RecurringLightMarks {
 
     private static func median<T: Comparable>(_ values: [T]) -> T { values.sorted()[values.count / 2] }
 
-    /// Where `mark` stands on `page` (its centre on the scan), or `nil` when it is not there: at least half of the
-    /// mark's blocks must be on the page with the mark's grey, at the place where most of them are.
+    /// Where `mark` stands on `page` (its centre on the scan), or `nil` when it is not there: the scan must show its
+    /// picture at its place, and at least half of the mark's blocks must be on the page with the mark's grey, at the place
+    /// where most of them are.
     static func find(_ mark: Mark, on page: Page, dpi: Int) -> Point2D? {
         guard page.side == mark.side, page.grey.block == mark.block else { return nil }
         let scale = Double(max(72, dpi)) / 600
+        guard mark.picture.shows(on: page, scale: scale) else { return nil }
         let centre = mark.centre(on: page)
         let inked = mark.levels.indices.filter { mark.levels[$0] != EdgeInkGrey.noInk }
         guard !inked.isEmpty else { return nil }
@@ -356,6 +569,8 @@ extension BookPipelineCoordinator {
         var places: [PageKey: [Rect2I]] = [:]
         /// Pen strokes at those places, still on the page but in none of its measurements.
         var strokes: [PageKey: [Rect2I]] = [:]
+        /// Light lines at the foot that were kept because they may be print; the boxes in the page's pixels.
+        var kept: [KeptLightMark] = []
 
         struct PageKey: Hashable {
             var scan: Int
@@ -363,7 +578,7 @@ extension BookPipelineCoordinator {
         }
     }
 
-    /// Learns the light marks that recur at the head or the foot of the scans, erases them, and measures the pages they
+    /// Learns the light marks that recur at the foot of the scans, erases them, and measures the pages they
     /// stood on again, as ``erasing(_:from:geometry:context:)`` does. It works on the results of the cached stage, which keep
     /// the marks. A stroke of a pen left at the place of a mark (padded by 0.2 in) does not count when the page is
     /// measured, so it neither extends the box nor claims room. A 1-bit scan has no grey to judge, and a cover drawn whole keeps all its ink.
@@ -372,8 +587,10 @@ extension BookPipelineCoordinator {
         of results: inout [ScanResult], scanNumbers: [Int], context: Pass1Context, jobs: Int
     ) async -> LeftOutMarks {
         if configuration.keepsLightMarks {
-            // The grey of the edges has no other use.
-            for s in results.indices { for n in results[s].slices.indices { results[s].slices[n].edgeGrey = nil } }
+            // The grey and the picture of the foot have no other use.
+            for s in results.indices {
+                for n in results[s].slices.indices { (results[s].slices[n].edgeGrey, results[s].slices[n].scanFoot) = (nil, nil) }
+            }
             return LeftOutMarks()
         }
         struct Task {
@@ -384,19 +601,31 @@ extension BookPipelineCoordinator {
         var tasks: [Task] = []
         for (s, result) in results.enumerated() {
             for (n, slice) in result.slices.enumerated() {
-                guard let grey = slice.edgeGrey, !slice.drawnWhole else { continue }
+                guard let grey = slice.edgeGrey, let foot = slice.scanFoot, !slice.drawnWhole else { continue }
                 tasks.append(Task(scan: s, slice: n, page: RecurringLightMarks.Page(
                     side: slice.side, size: Size2I(width: slice.cleaned.width, height: slice.cleaned.height),
                     skewDegrees: slice.appliedSkewDegrees,
                     clusters: slice.detection.retainedClusters.map(\.exactBounds)
                         + slice.detection.rejectedClusters.filter { $0.reason != .speck }.map(\.box),
-                    cleaned: slice.cleaned, grey: grey)))
-                results[s].slices[n].edgeGrey = nil
+                    cleaned: slice.cleaned, grey: grey, foot: foot, textBlock: slice.detection.textBlockBox,
+                    content: slice.detection.retainedClusters.map(\.exactBounds))))
+                (results[s].slices[n].edgeGrey, results[s].slices[n].scanFoot) = (nil, nil)
             }
         }
         let dpi = configuration.processingDPI
-        let marks = RecurringLightMarks.learn(from: tasks.map(\.page), dpi: dpi)
-        guard !marks.isEmpty else { return LeftOutMarks() }
+        let (marks, kept) = RecurringLightMarks.learn(from: tasks.map(\.page), dpi: dpi)
+        var leftOut = LeftOutMarks()
+        let room = Int((0.03 * Double(dpi)).rounded())
+        leftOut.kept = kept.compactMap { line in
+            guard let first = line.places.first else { return nil }
+            let page = tasks[first.page].page, box = first.box
+            return KeptLightMark(
+                reason: line.reason, size: line.size, scans: Set(line.places.map { scanNumbers[tasks[$0.page].scan] }).sorted(), firstSide: page.side,
+                firstBox: Rect2I(
+                    minX: max(0, box.minX - room), minY: max(0, box.minY - room),
+                    maxX: min(page.size.width, box.maxX + room), maxY: min(page.size.height, box.maxY + room)))
+        }
+        guard !marks.isEmpty else { return leftOut }
 
         let inputs = tasks.map { (page: $0.page, slice: results[$0.scan].slices[$0.slice], geometry: results[$0.scan].header.geometry) }
         let done = await BoundedParallel.map(count: inputs.count, jobs: jobs) { (i: Int) async -> (slice: SliceOutcome, boxes: [Rect2I?], strokes: [Rect2I], clock: StageClock) in
@@ -442,7 +671,6 @@ extension BookPipelineCoordinator {
             slice.ocrFailed = measured.ocrFailed
             return (slice, boxes, strokes, clock)
         }
-        var leftOut = LeftOutMarks()
         for (task, result) in zip(tasks, done) where result.boxes.contains(where: { $0 != nil }) {
             results[task.scan].slices[task.slice] = result.slice
             results[task.scan].clock.merge(result.clock)
@@ -451,7 +679,7 @@ extension BookPipelineCoordinator {
         }
         leftOut.marks = marks.indices.compactMap { m in
             let scans = Set(zip(tasks, done).filter { $0.1.boxes[m] != nil }.map { scanNumbers[$0.0.scan] }).sorted()
-            return scans.isEmpty ? nil : LeftOutMark(edge: marks[m].edge, size: marks[m].size, darkness: marks[m].darkness, scans: scans)
+            return scans.isEmpty ? nil : LeftOutMark(edge: .foot, size: marks[m].size, darkness: marks[m].darkness, scans: scans)
         }
         return leftOut
     }

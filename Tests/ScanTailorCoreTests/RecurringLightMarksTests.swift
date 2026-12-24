@@ -46,12 +46,17 @@ struct RecurringLightMarksTests {
     /// A pen stroke that runs through the mark and past it.
     static let stroke = Rect2I(x: 850, y: 1404, width: 8, height: 60)
 
+    /// How the paper of scan `i` lies on the glass: no two scans of twelve agree. A mark is taken for a watermark only
+    /// when the page moves under it.
+    static func shift(_ i: Int) -> Int { [0, 14, -10, 22, 6, -18, 30, -26, 10, -4, 18, -14][i % 12] }
+
     /// A page with 40 lines of type, and the ink given, each piece with its grey.
-    static func page(_ extra: [(Rect2I, UInt8)] = [], print: UInt8 = 30, dy: Int = 0) -> GrayscaleBuffer {
+    /// The type lies `dx` pixels to the right of its place; the ink given does not move.
+    static func page(_ extra: [(Rect2I, UInt8)] = [], print: UInt8 = 30, dx: Int = 0) -> GrayscaleBuffer {
         var gray = GrayscaleBuffer(width: width, height: height, dpi: 300, initialValue: 235)
         var ink: [(Rect2I, UInt8)] = extra
         for i in 0..<40 {
-            ink += RunningHeaderDetectionTests.lineRects(baseline: 180 + dy + i * 28, x0: 200, x1: 1000, core: 14).map { ($0, print) }
+            ink += RunningHeaderDetectionTests.lineRects(baseline: 180 + i * 28, x0: 200, x1: 1000, core: 14).map { ($0.offsetBy(dx: dx, dy: 0), print) }
         }
         for (r, value) in ink {
             for y in r.minY..<r.maxY { for x in r.minX..<r.maxX { gray.pixels[y * width + x] = min(gray.pixels[y * width + x], value) } }
@@ -98,9 +103,9 @@ struct RecurringLightMarksTests {
     @Test("A light mark at the same place of ten scans goes, from the page, its box and its text; a dark stroke through it stays")
     func removesTheMark() async throws {
         let pages = (0..<10).map { i -> GrayscaleBuffer in
-            Self.page(Self.marked() + Self.strokeInk(on: i))
+            Self.page(Self.marked() + Self.strokeInk(on: i), dx: Self.shift(i))
         }
-        let clean = try await Self.run((0..<10).map { _ in Self.page() })
+        let clean = try await Self.run((0..<10).map { Self.page(dx: Self.shift($0)) })
         let run = try await Self.run(pages)
         for page in 1...10 where page != 5 {
             #expect(run.ink(page, Self.around) == 0, "page \(page)")
@@ -131,7 +136,7 @@ struct RecurringLightMarksTests {
         // Three of the ten letters at 0.30 of the paper, darker than the gate for a mark as a whole.
         let ink: [(Rect2I, UInt8)] = Self.letters.enumerated().map { ($0.element, $0.offset < 3 ? 70 : 150) }
         let run = try await Self.run((0..<10).map { i -> GrayscaleBuffer in
-            Self.page(ink + Self.strokeInk(on: i))
+            Self.page(ink + Self.strokeInk(on: i), dx: Self.shift(i))
         })
         for page in 1...10 where page != 5 { #expect(run.ink(page, Self.around) == 0, "page \(page)") }
         #expect(run.ink(5, Self.stroke) >= Self.stroke.width * Self.stroke.height * 95 / 100)
@@ -139,9 +144,9 @@ struct RecurringLightMarksTests {
 
     @Test("A dark running foot at the same place stays, and so does a light mark on two scans of ten")
     func keepsPrintAndRareMarks() async throws {
-        let foot = try await Self.run((0..<10).map { _ in Self.page(Self.marked(30)) })
+        let foot = try await Self.run((0..<10).map { Self.page(Self.marked(30), dx: Self.shift($0)) })
         #expect(foot.manifest.leftOutMarks == nil)
-        let rare = try await Self.run((0..<10).map { Self.page($0 < 2 ? Self.marked() : []) })
+        let rare = try await Self.run((0..<10).map { Self.page($0 < 2 ? Self.marked() : [], dx: Self.shift($0)) })
         #expect(rare.manifest.leftOutMarks == nil)
         for page in 1...10 { #expect(foot.ink(page, Self.around) > 3000, "page \(page)") }
         for page in 1...2 { #expect(rare.ink(page, Self.around) > 3000, "page \(page)") }
@@ -150,8 +155,8 @@ struct RecurringLightMarksTests {
 
     @Test("A book of 1-bit scans is untouched: a mark in it is as black as the print")
     func keepsEverythingInOneBitScans() async throws {
-        let pages = (0..<10).map { _ -> GrayscaleBuffer in
-            var page = Self.page(Self.marked())
+        let pages = (0..<10).map { i -> GrayscaleBuffer in
+            var page = Self.page(Self.marked(), dx: Self.shift(i))
             for i in page.pixels.indices { page.pixels[i] = page.pixels[i] > 200 ? 255 : 0 }
             return page
         }
@@ -162,7 +167,7 @@ struct RecurringLightMarksTests {
 
     @Test("In a book printed pale a running foot as pale as the print stays")
     func keepsPalePrint() async throws {
-        let run = try await Self.run((0..<10).map { _ in Self.page(Self.marked(125), print: 120) })
+        let run = try await Self.run((0..<10).map { Self.page(Self.marked(125), print: 120, dx: Self.shift($0)) })
         #expect(run.manifest.leftOutMarks == nil)
         for page in 1...10 { #expect(run.ink(page, Self.around) > 3000, "page \(page)") }
     }
@@ -171,7 +176,7 @@ struct RecurringLightMarksTests {
     func keepsOtherInkAtThePlace() async throws {
         // Page 5 has no mark but a short light word where the mark stands on the others.
         let word: [(Rect2I, UInt8)] = [(Rect2I(x: 860, y: 1424, width: 9, height: 20), 150), (Rect2I(x: 874, y: 1424, width: 9, height: 20), 150)]
-        let run = try await Self.run((0..<10).map { Self.page($0 == 4 ? word : Self.marked()) })
+        let run = try await Self.run((0..<10).map { Self.page($0 == 4 ? word : Self.marked(), dx: Self.shift($0)) })
         #expect(run.ink(5, Self.around) >= 300)
         #expect(run.manifest.leftOutMarks?.first?.scans == [1, 2, 3, 4, 6, 7, 8, 9, 10])
     }
@@ -182,9 +187,9 @@ struct RecurringLightMarksTests {
 
     @Test("A pen stroke at the place of the mark sets no box and no page size, and its page is listed; a figure there does")
     func strokeAtThePlace() async throws {
-        let plain = try await Self.run((0..<10).map { _ in Self.page(Self.marked()) })
+        let plain = try await Self.run((0..<10).map { Self.page(Self.marked(), dx: Self.shift($0)) })
         let stroke: [(Rect2I, UInt8)] = Self.slant.map { ($0, 20) }
-        let run = try await Self.run((0..<10).map { Self.page(Self.marked() + ($0 == 6 ? stroke : [])) })
+        let run = try await Self.run((0..<10).map { Self.page(Self.marked() + ($0 == 6 ? stroke : []), dx: Self.shift($0)) })
         #expect(run.box(7) == plain.box(7))
         #expect(run.manifest.canonicalCanvasSizeAtProcessingDPI == plain.manifest.canonicalCanvasSizeAtProcessingDPI)
         #expect(run.manifest.pages[6].layoutPlan.destinationOrigin == plain.manifest.pages[6].layoutPlan.destinationOrigin)
@@ -199,7 +204,7 @@ struct RecurringLightMarksTests {
 
         // A box set by hand on that page is the operator's: nothing outside it is drawn or listed.
         let byHand = try await Self.run(
-            (0..<10).map { Self.page(Self.marked() + ($0 == 6 ? stroke : [])) },
+            (0..<10).map { Self.page(Self.marked() + ($0 == 6 ? stroke : []), dx: Self.shift($0)) },
             json: #"{ "pages": { "s7": { "contentBox": { "rect": ["380px","300px","2040px","2600px"] } } } }"#)
         #expect(byHand.manifest.pages[6].strokesAtMarkBoxes == nil)
         #expect(byHand.manifest.pages[6].layoutPlan.hangingMarkBoxes == nil)
@@ -212,7 +217,7 @@ struct RecurringLightMarksTests {
             figures.append((Rect2I(x: x, y: 1385, width: 18, height: 4), 20))
             figures.append((Rect2I(x: x, y: 1409, width: 18, height: 4), 20))
         }
-        let number = try await Self.run((0..<10).map { Self.page(Self.marked() + ($0 == 6 ? figures : [])) })
+        let number = try await Self.run((0..<10).map { Self.page(Self.marked() + ($0 == 6 ? figures : []), dx: Self.shift($0)) })
         let foot: Int = number.box(7)?.maxY ?? 0
         #expect(foot >= 1412)
         #expect(number.manifest.pages[6].strokesAtMarkBoxes == nil)
@@ -221,7 +226,7 @@ struct RecurringLightMarksTests {
     @Test("With --keep-light-marks the marks are drawn, set the box and are read, and nothing is said")
     func keepsTheMarksWhenTold() async throws {
         let stroke: [(Rect2I, UInt8)] = Self.slant.map { ($0, 20) }
-        let pages = (0..<10).map { Self.page(Self.marked() + ($0 == 6 ? stroke : [])) }
+        let pages = (0..<10).map { Self.page(Self.marked() + ($0 == 6 ? stroke : []), dx: Self.shift($0)) }
         let run = try await Self.run(pages, keeps: true)
         for page in 1...10 {
             #expect(run.ink(page, Self.around) > 3000, "page \(page)")
@@ -323,7 +328,7 @@ struct RecurringLightMarksTests {
     func worksWithEraseAndCache() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("light-marks-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let pages = (0..<6).map { _ in Self.page(Self.marked()) }
+        let pages = (0..<6).map { Self.page(Self.marked(), dx: Self.shift($0)) }
         let first = try await Self.run(pages, cache: directory)
         let erase = #"{ "pages": { "s3": { "erase": [["1580px","2820px","2080px","2920px"]] } } }"#
         let second = try await Self.run(pages, json: erase, cache: directory)

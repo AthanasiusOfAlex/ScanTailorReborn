@@ -88,7 +88,7 @@ public struct ScanTailorCLI {
         public var gutterTrimWidth: Int = 24
         public var autoPruneBlankPages: Bool = true
         public var coverHandling: CoverHandling = .auto
-        /// Keep the light marks that recur at the head or the foot of the scans (`--keep-light-marks`).
+        /// Keep the light marks that recur at the foot of the scans (`--keep-light-marks`).
         public var keepsLightMarks: Bool = false
         /// Which pages make the book (`--scope`): `cover-to-cover` sets the two options above unless they are given.
         public var scope: BookScope = .substantive
@@ -1004,6 +1004,7 @@ public struct ScanTailorCLI {
         if let runs = formatMarginRuns(manifest) { lines.append(runs) }
         if let marks = formatRecurringMarks(recurringMarks(manifest)) { lines.append(marks) }
         if let marks = formatLeftOutMarks(manifest) { lines.append(marks) }
+        if let kept = formatKeptLightMarks(manifest) { lines.append(kept) }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
@@ -1454,8 +1455,8 @@ public struct ScanTailorCLI {
                                    Internet Archive cover sheets and covers (a first or last scan that is not a paper
                                    page, or odd-sized with a dark area); sheets: drop only the library sheets;
                                    keep: drop none. A cover that is kept is drawn whole
-      --keep-light-marks           Keep a light mark that recurs at the head or the foot of the scans (a watermark such
-                                   as "Digitized by Google"); by default it is erased from every page
+      --keep-light-marks           Keep a light mark that recurs at the foot of the scans (a watermark such as
+                                   "Digitized by Google"); by default it is erased from every page that shows it
       --no-dewarp                  Disable 3D cubic-sheet curvature dewarping
       --no-perspective             Disable document-quad detection and perspective rectification (alias --no-quad)
       --no-desk-mask               Disable residual desk/background masking before binarization

@@ -444,6 +444,9 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
     /// The light marks that recur at one place of the scans and were left out of the book (watermarks; `nil` when there
     /// are none and for manifests written before they were looked for).
     public var leftOutMarks: [LeftOutMark]?
+    /// The light lines at the foot of the scans that may be such marks and were kept, because the run could not tell them
+    /// from print (`nil` when there are none and for manifests written before it was recorded).
+    public var keptLightMarks: [KeptLightMark]?
     /// Whether the run was told to keep such marks (`--keep-light-marks`; `nil` for manifests written before the option
     /// existed). `--apply-manifest` takes it from the manifest.
     public var keepsLightMarks: Bool?
@@ -551,6 +554,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         case coverHandling
         case autoPruneBlankPages
         case leftOutMarks
+        case keptLightMarks
         case keepsLightMarks
         case counterOpening
     }
@@ -592,6 +596,7 @@ public struct BookProcessingManifest: Sendable, Equatable, Codable {
         self.coverHandling = try container.decodeIfPresent(String.self, forKey: .coverHandling)
         self.autoPruneBlankPages = try container.decodeIfPresent(Bool.self, forKey: .autoPruneBlankPages)
         self.leftOutMarks = try container.decodeIfPresent([LeftOutMark].self, forKey: .leftOutMarks)
+        self.keptLightMarks = try container.decodeIfPresent([KeptLightMark].self, forKey: .keptLightMarks)
         self.keepsLightMarks = try container.decodeIfPresent(Bool.self, forKey: .keepsLightMarks)
         self.counterOpening = try container.decodeIfPresent(CounterOpeningReport.self, forKey: .counterOpening)
     }
@@ -644,7 +649,7 @@ public struct BookPipelineCoordinator: Sendable {
         public var scope: BookScope? = nil
         /// Whether the small shapes that fill in on a soft scan are opened again (`--open-counters`).
         public var openCounters: CounterOpeningMode = .auto
-        /// Whether light marks that recur at the head or the foot of the scans stay in the book (`--keep-light-marks`).
+        /// Whether light marks that recur at the foot of the scans stay in the book (`--keep-light-marks`).
         public var keepsLightMarks = false
         /// Maximum foreground ink density threshold (fraction in `[0, 1]`) to qualify as a blank page candidate (default: `0.020`, i.e. 2.0%).
         /// Such a page is only checked; what makes it blank is ``BlankEvidence``. A blank page with a bar of leaf edges on
@@ -1980,7 +1985,7 @@ public struct BookPipelineCoordinator: Sendable {
             }
         }
 
-        // 1b-ii. Light marks that recur at one place of the scans (a watermark at the foot) leave the book before anything
+        // 1b-ii. Light marks that recur at one place at the foot of the scans (a watermark) leave the book before anything
         // else measures its pages.
         var lightMarks = await leaveOutLightMarks(of: &scanResults, scanNumbers: scanNumbers, context: context, jobs: jobCount)
 
@@ -2812,6 +2817,12 @@ public struct BookPipelineCoordinator: Sendable {
         manifest.autoPruneBlankPages = configuration.autoPruneBlankPages
         manifest.marginaliaModel = marginaliaModel
         manifest.leftOutMarks = lightMarks.marks.isEmpty ? nil : lightMarks.marks
+        manifest.keptLightMarks = lightMarks.kept.isEmpty ? nil : lightMarks.kept.map { line in
+            var line = line
+            let page = pass1Pages.first { scanNumbers[$0.sourcePageIndex] == line.scans.first && $0.splitSide == line.firstSide }
+            if let page, let box = inPlanFrame([line.firstBox], of: page)?.first { line.firstBox = box }
+            return line
+        }
         manifest.keepsLightMarks = configuration.keepsLightMarks
         manifest.versoSourceFrame = bookLayout.versoSourceFrame
         manifest.rectoSourceFrame = bookLayout.rectoSourceFrame
