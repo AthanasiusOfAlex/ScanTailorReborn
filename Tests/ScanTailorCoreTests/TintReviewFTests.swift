@@ -53,6 +53,14 @@ struct TintReviewFTests {
         #expect(ink.subtracting(found.print).bitwiseAnd(c.printMask()).countBlackPixels() == 0)
     }
 
+    @Test("Two greys that touch are not drawn as one", arguments: [185, 150])
+    func partsTwoGreys(lower: Int) {
+        let c = TintInvariantTests.box(218) { c in c.tint(400, 1200, 2100, 500, lower); c.text("Upper", 480, 900, points: 11, 40); c.text("Lower", 480, 1450, points: 11, 40) }
+        let found = Self.search(c.scan()).found
+        #expect(found.layer.regions.count + found.doubtful.count > 0)
+        #expect(!found.layer.regions.contains { $0.box.height > 1000 }, "one grey for both")
+    }
+
     @Test("Dots do not close white lettering that the threshold shows", arguments: [100, 120])
     func keepsWhiteLetteringOpen(grey: Int) {
         let c = TintInvariantTests.box(grey) { $0.text("Seven points, white on grey; i.e. n. 3", 480, 900, points: 7, 245) }

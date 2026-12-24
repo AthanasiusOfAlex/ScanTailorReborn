@@ -557,6 +557,15 @@ extension TintDetector {
         guard configuration.lightness.contains(lightness), spread <= 2 * configuration.maximumSpread else { return nil }
         // Less even than a tint, but no picture: a wide area of this kind is not drawn, and is named.
         var isUneven = spread > configuration.maximumSpread
+        // A wide patch of a darker grey is no type: a second tint that touches this one, or a picture.
+        var holdsOtherGrey = false
+        if side >= 36 {
+            var darker = BinaryBitmap(width: w, height: h, initialBlack: false)
+            var n = 0
+            forEachPixel(of: inner) { x, y in n += 1; if let v = value(x, y), Int(v) < floor { darker[x, y] = true } }
+            holdsOtherGrey = 50 * BinaryMorphology.openBrick(darker, width: 13, height: 13, borderFillBlack: false).countBlackPixels() > n
+            if holdsOtherGrey { isUneven = true }
+        }
         if side >= 36 {
             let means = zip(sums, counts).filter { $0.1 >= 48 }.map { $0.0 / Double($0.1) }.sorted()
             if means.count >= 2 {
