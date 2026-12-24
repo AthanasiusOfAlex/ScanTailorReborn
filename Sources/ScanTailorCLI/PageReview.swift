@@ -82,7 +82,8 @@ extension ScanTailorCLI {
     ///
     /// The loss guard lists pages that may have lost print, in ``PageReviewFinding/lossKinds``:
     /// - `desk`: the desk mask removed at least 55 % of the scan;
-    /// - `blank`: the page is drawn blank (it has no box), but a print-sized cluster was found on it;
+    /// - `blank`: the page is drawn blank (it has no box), but a print-sized cluster was found on it, or 1 % or more of it
+    ///   is ink (``BlankEvidence/leafEdgeInkDensity``), whatever that ink was taken for;
     /// - `cut`: a hand-made content box cuts through connected pieces of ink (``HandMadeBoxInk``); on such a page
     ///   `outside` counts the connected pieces of print size wholly outside the box;
     /// - `outside`: a print-sized cluster left out of the box, and so not drawn (leaf edges beside the box do not count);
@@ -241,6 +242,9 @@ extension ScanTailorCLI {
                     suggestion = "\"\(scan)\": { \"contentBox\": { \"rect\": [\(rectText(box))] } }  "
                         + "(current box; correct it after looking at the page)"
                 }
+            } else if plan.sourceContentBox == nil, isInkedBlank(record), let ink = inkBox(plan) {
+                suggestion = "\"\(scan)\": { \"contentBox\": { \"rect\": [\(rectText(ink))] } }  "
+                    + "(the box of all the ink on the page; if there is print in it, cut the box down to the print)"
             } else if hasManualBox, let widened = record.handMadeBoxInk?.widenedBox {
                 suggestion = "\"\(scan)\": { \"contentBox\": { \"rect\": [\(rectText(widened))] } }  "
                     + "(the hand-made box widened to hold the pieces it cuts; check it against the page)"
@@ -300,6 +304,17 @@ extension ScanTailorCLI {
             ))
         }
         return findings
+    }
+
+    /// Whether a page is drawn blank although so much of it is ink that no page but one with only leaf edges is blank.
+    static func isInkedBlank(_ record: PageProcessingRecord) -> Bool {
+        record.layoutPlan.sourceContentBox == nil && (record.inkDensity ?? 0) >= BlankEvidence.leafEdgeInkDensity
+    }
+
+    /// The box of all the ink found on a page without a content box.
+    static func inkBox(_ plan: MarginHarmonizer.PageLayoutPlan) -> Rect2I? {
+        guard let boxes = plan.rejectedClusters?.map(\.box), let first = boxes.first else { return nil }
+        return boxes.dropFirst().reduce(first) { $0.union($1) }
     }
 
     /// What the loss guard found on one page.
@@ -547,7 +562,7 @@ extension ScanTailorCLI {
         let checkedBlank = record.blankEvidence != nil && !possiblyPrinted
         if let what = record.blankEvidence?.possiblePrint(dpi: manifest.processingDPI) {
             loss.kinds.append("blank")
-            loss.reasons.append("no line of print was found on the page, but \(what): possibly printed, so it is drawn as found")
+            loss.reasons.append("no line of print was found on the page, but \(what): possibly printed\(isInkedBlank(record) ? "" : ", so it is drawn as found")")
         }
         /// One of `n` pieces of ink, with its size and its place on the page. The largest of all is most often a shadow:
         /// the largest that can be type is named when there is one (`low`), so that the reader looks there.
@@ -598,8 +613,15 @@ extension ScanTailorCLI {
                     && !(checkedBlank && (streakShaped($0.box) || measuredStreak($0) || measuredSpeck($0)))
                     && !stamps.contains($0.box) && isPrintSized($0.box, core: c)
             }.map(\.box)
-            if !ink.isEmpty && !loss.kinds.contains("blank") {
-                loss.kinds.append("blank")
+            let isPossiblyPrinted = loss.kinds.contains("blank")
+            if isInkedBlank(record), let density = record.inkDensity {
+                if !isPossiblyPrinted { loss.kinds.append("blank") }
+                loss.reasons.append("the page is drawn blank although \(f(100 * density)) % of it is ink, "
+                    + (record.blankEvidence != nil ? "taken for the edges of the leaves under it" : "none of it taken for print")
+                    + "; look at the scan")
+            }
+            if !ink.isEmpty && !isPossiblyPrinted {
+                if !loss.kinds.contains("blank") { loss.kinds.append("blank") }
                 loss.reasons.append("the page is drawn blank, but \(count(ink.count, "print-sized piece")) of ink "
                     + "\(ink.count == 1 ? "was" : "were") found on it (largest \(size(largest(ink)))); print may be missing")
             }

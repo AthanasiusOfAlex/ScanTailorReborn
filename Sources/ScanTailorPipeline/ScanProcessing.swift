@@ -685,9 +685,6 @@ extension BookPipelineCoordinator {
         var ocrFailed: Bool
     }
 
-    /// From this ink density on, a page is blank only when it holds nothing but leaf edges.
-    static let leafEdgeInkDensity = 0.010
-
     /// Whether the page holds a bar of leaf edges and beside it nothing but a few specks.
     ///
     /// A bar of leaf edges is what the detector left out as a page-edge stack (`edgeStack`), or a cluster in the outer quarter of the page's width, at least three quarters of its height
@@ -831,7 +828,7 @@ extension BookPipelineCoordinator {
             // From 1 % of ink on, that much ink is something. Only the leaf edges of a blank page are known to reach
             // it, so what is on the page beside them decides: the evidence above takes the dots of a stippled drawing
             // for specks, strokes that run off the paper for edge noise, and a lone "1" for a streak.
-            if isBlank == true, inkDensity >= Self.leafEdgeInkDensity,
+            if isBlank == true, inkDensity >= BlankEvidence.leafEdgeInkDensity,
                !Self.holdsOnlyLeafEdges(cleaned, detection: detection, dpi: configuration.processingDPI) {
                 isBlank = false
             }

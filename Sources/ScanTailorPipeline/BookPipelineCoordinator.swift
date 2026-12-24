@@ -225,6 +225,9 @@ public struct PageProcessingRecord: Sendable, Equatable, Codable {
     /// What the blank check found on a page laid out blank, or on a page drawn as found because glyphs stand in a
     /// row on it (``BlankEvidence/possiblyPrinted``); `nil` otherwise and in older manifests.
     public var blankEvidence: BlankEvidence?
+    /// Share of the page that is ink, in `[0, 1]`, on a page without a content box, which is drawn blank (`nil` on other
+    /// pages and in older manifests).
+    public var inkDensity: Double?
     /// The ink that the hand-made content box of this page cuts or leaves out (`nil` on a page without one and in older
     /// manifests).
     public var handMadeBoxInk: HandMadeBoxInk?
@@ -1398,6 +1401,8 @@ public struct BookPipelineCoordinator: Sendable {
         var doubtfulTints: [Rect2I]? = nil
         /// A cover drawn in dots, in place of `cleanedBitmap` on the output page.
         var picture: BinaryBitmap? = nil
+        /// Share of the page that is ink, as the blank check measured it.
+        var inkDensity: Double = 0
     }
 
     /// Runs the complete 3-pass pipeline directly on an array of source `GrayscaleBuffer` scans
@@ -1990,6 +1995,10 @@ public struct BookPipelineCoordinator: Sendable {
                             possiblyPrinted = true
                             reason += "; possibly printed: \(what) on it"
                         }
+                        if slice.inkDensity >= BlankEvidence.leafEdgeInkDensity {
+                            reason += "; that ink was taken for the edges of the leaves under the page: look at the scan "
+                                + "(if it holds print, contentBox draws it; keep alone can leave the page blank)"
+                        }
                     }
                     prunedPages.append(
                         PrunedPageRecord(
@@ -2275,7 +2284,8 @@ public struct BookPipelineCoordinator: Sendable {
                     tint: resampledTints[k] ?? slice.tint,
                     undrawnTints: slice.undrawnTints,
                     doubtfulTints: slice.doubtfulTints,
-                    picture: slice.picture
+                    picture: slice.picture,
+                    inkDensity: slice.inkDensity
                 )
             )
         }
@@ -2854,6 +2864,7 @@ public struct BookPipelineCoordinator: Sendable {
                     openings: openings.pages[idx]
                 )
             )
+            records[records.count - 1].inkDensity = plan.sourceContentBox == nil ? p1.inkDensity : nil
             records[records.count - 1].tints = p1.tint?.regions
             records[records.count - 1].undrawnTintBoxes = inPlanFrame(p1.undrawnTints, of: p1)
             records[records.count - 1].doubtfulTintBoxes = inPlanFrame(p1.doubtfulTints, of: p1)

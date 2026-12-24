@@ -117,6 +117,10 @@ public struct BlankEvidence: Sendable, Equatable, Codable {
     /// A lone small glyph is at least this tall (inches): dust of 0.045 to 0.048 in occurs on blank pages.
     public static let smallGlyphMinimumInches = 0.05
 
+    /// From this ink density on, a page is blank only when it holds nothing but leaf edges, and it is named wherever it
+    /// is not drawn: print inside the strokes of the leaf edges cannot be told from them.
+    public static let leafEdgeInkDensity = 0.010
+
     /// The page holds a line of print.
     public var hasLine: Bool { longestLine >= Self.lineGlyphs }
     /// The page holds a picture.

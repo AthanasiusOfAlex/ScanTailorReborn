@@ -560,4 +560,116 @@ struct BlankCheckTests {
             }
         }
     }
+
+    /// Leaf edges: a bar of `strokes` upright lines 0.05 in apart, broken here and there, each piece longer than a figure
+    /// and none joined to its neighbour (ten of them: 1.8 % of the page). The folio "12" is printed at their head: the "1"
+    /// on one line, the "2" across the next, so that to the blank check they are parts of two streaks.
+    static func bar(strokes: Int = 10, folio: Bool) -> GrayscaleBuffer {
+        sheet { gray in
+            var seed: UInt64 = 7
+            for k in 0..<strokes {
+                var y = 100
+                while y < 1980 {
+                    seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                    let length = 220 + Int((seed >> 33) % 260)
+                    let end = 1980 - (y + length) < 150 ? 1980 : y + length
+                    fill(Rect2I(x: 1250 + 14 * k, y: y, width: 3, height: end - y), into: &gray)
+                    y = end + 6
+                }
+            }
+            if folio {
+                fill(Rect2I(x: 1291, y: 110, width: 5, height: 33), into: &gray)
+                for r in [Rect2I(x: 1300, y: 110, width: 17, height: 4), Rect2I(x: 1313, y: 110, width: 4, height: 18),
+                          Rect2I(x: 1300, y: 124, width: 17, height: 4), Rect2I(x: 1300, y: 124, width: 4, height: 19),
+                          Rect2I(x: 1300, y: 139, width: 17, height: 4)] { fill(r, into: &gray) }
+            }
+        }
+    }
+
+    static let onlyEdges = "of it is ink, taken for the edges of the leaves under it; look at the scan"
+
+    @Test("A page drawn blank although 1 % or more of it is ink is listed, with the entry that draws it", arguments: [false, true])
+    func inkTakenForLeafEdgesIsListed(folio: Bool) async throws {
+        let page = Self.bar(folio: folio)
+        #expect(Self.ink(page) > 0.014 && Self.ink(page) < 0.019)
+        let manifest = try await Self.layout(of: page)
+        try #require(manifest.pages.count == 5)
+        #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil, "the page is drawn blank")
+        #expect(manifest.pages[3].blankEvidence?.possiblyPrinted == false, "nothing else would name the page")
+        let finding = try #require(ScanTailorCLI.reviewFindings(manifest).first { $0.page == 4 })
+        #expect(finding.lossKinds == ["blank"])
+        #expect(finding.reasons.contains { $0.hasPrefix("the page is drawn blank although 1.") && $0.hasSuffix(Self.onlyEdges) }, "\(finding.reasons)")
+        // The manifest read back says the same; so does the table of `inspect`.
+        let read = try JSONDecoder().decode(BookProcessingManifest.self, from: JSONEncoder().encode(manifest))
+        #expect(ScanTailorCLI.reviewFindings(read).first { $0.page == 4 }?.reasons == finding.reasons)
+        #expect(ScanTailorCLI.formatPageTable(read).contains(Self.onlyEdges))
+
+        // The entry it gives draws the ink.
+        let suggestion = try #require(finding.suggestion)
+        let entry = suggestion.components(separatedBy: "  (")[0]
+        let adjustments = try PageAdjustments.parse(Data("{\"version\":1,\"pages\":{\(entry)}}".utf8))
+        let text = BookScopeTests.paper(width: 1500, height: 2100)
+        let again = try await Self.pipeline(prune: false, adjustments: adjustments)
+            .processGrayscalePages([text, text, text, page, text], writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: NoWordsOCR())
+            .manifest
+        let box = try #require(again.pages[3].layoutPlan.sourceContentBox)
+        #expect(box.minX <= 1252 && box.maxX >= 1377 && box.minY <= 110 && box.maxY >= 1970, "\(box)")
+        #expect(!ScanTailorCLI.reviewFindings(again).contains { $0.page == 4 && $0.reasons.contains { $0.contains("drawn blank") } })
+    }
+
+    @Test("Such a page at an end of the book is left out, and its line says that the ink was taken for leaf edges", arguments: [false, true])
+    func inkTakenForLeafEdgesAtTheEnd(ocr: Bool) async throws {
+        func leftOut(_ page: GrayscaleBuffer, first: Bool) async throws -> String {
+            let text = BookScopeTests.paper(width: 1500, height: 2100)
+            let manifest = try await Self.pipeline()
+                .processGrayscalePages(first ? [page, text, text, text] : [text, text, text, page], writer: NullWriter(),
+                                       accelerator: PortableComputeAccelerator(), ocrEngine: ocr ? NoWordsOCR() : nil)
+                .manifest
+            #expect(manifest.pages.count == 3)
+            return ScanTailorCLI.formatPagesLeftOut(manifest) ?? ""
+        }
+        for first in [false, true] {
+            let line = try await leftOut(Self.bar(folio: true), first: first)
+            #expect(line.contains("that ink was taken for the edges of the leaves under the page: look at the scan"), "\(line)")
+        }
+        // Under 1 % nothing is added.
+        let few = try await leftOut(Self.bar(strokes: 5, folio: false), first: false)
+        #expect(few.contains("% ink") && !few.contains("edges of the leaves"), "\(few)")
+    }
+
+    @Test("A page of as much ink that is possibly printed and yet has no box is not said to be drawn as found")
+    func possiblyPrintedAndBlank() async throws {
+        // Two of these strokes touch, and make a mark; the detector still leaves the whole bar out as a page-edge stack.
+        let manifest = try await Self.layout(of: Self.sheet { Self.leafEdges(into: &$0) })
+        try #require(manifest.pages.count == 5)
+        #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil && manifest.pages[3].blankEvidence?.possiblyPrinted == true)
+        let finding = try #require(ScanTailorCLI.reviewFindings(manifest).first { $0.page == 4 })
+        #expect(finding.lossKinds == ["blank"] && finding.suggestion != nil)
+        #expect(finding.reasons.contains { $0.hasSuffix(Self.onlyEdges) } && !finding.reasons.contains { $0.contains("drawn as found") }, "\(finding.reasons)")
+    }
+
+    @Test("A page without a content box of which 1 % is ink is listed whatever the reason; a manifest that does not say so is not")
+    func inkOnAPageWithoutABox() throws {
+        func findings(_ density: Double?) -> [ScanTailorCLI.PageReviewFinding] {
+            ScanTailorCLI.reviewFindings(PageReviewLossTests.book { pages in
+                pages[2] = PageReviewLossTests.page(2, rejected: [.init(box: Rect2I(x: 600, y: 700, width: 30, height: 12), reason: .speck)], box: nil)
+                pages[2].inkDensity = density
+            })
+        }
+        #expect(findings(nil).isEmpty && findings(0.0099).isEmpty)
+        let finding = try #require(findings(0.0123).first)
+        #expect(finding.page == 3 && finding.lossKinds == ["blank"])
+        #expect(finding.reasons == ["the page is drawn blank although 1.23 % of it is ink, none of it taken for print; look at the scan"])
+        #expect(finding.suggestion?.contains("[\"1.00in\", \"1.16in\", \"1.05in\", \"1.19in\"]") == true, "\(finding.suggestion ?? "")")
+    }
+
+    @Test("A page of leaf edges with less than 1 % ink is drawn blank and not listed, as before")
+    func fewLeafEdgesAreNotListed() async throws {
+        let page = Self.bar(strokes: 5, folio: false)
+        #expect(Self.ink(page) > 0.007 && Self.ink(page) < 0.0095)
+        let manifest = try await Self.layout(of: page)
+        try #require(manifest.pages.count == 5)
+        #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil)
+        #expect(!ScanTailorCLI.reviewFindings(manifest).contains { $0.page == 4 })
+    }
 }
