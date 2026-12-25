@@ -2236,33 +2236,31 @@ outputs identical to fix-s8d, 20 differ, each for a known reason except belmans 
 p12 (1 px), run again as `dev-s9-again` (result in the ledger). Opened by auto: cajetan, both vasquez,
 simpson.1968 (242 per 1000; p9 seen: better). donagan p2 is a false `filled` alarm (Hebrew line).
 
-**State at 20:05 (the ledger has every line):**
+**State at 10:21 on 25 December (the ledger has every line):**
 
-- Head `eed6dbd`, fast suite exit 0 on it. Merged since the ring `fix-s9a` (binary of `156c522`, 10 pt):
-  impl-book `0d23af4`..`fc16f63` (a page drawn again with `--apply-manifest` takes the book's decisions; page
-  size and position still from the run's pages); `94602d8` 11 pt and `fdfd204` (the arbiter's: sheet ceilings
-  grow by target/10, so that simpson.1968 is not held at 10.1 pt); impl-junk2 `f492515`, `f6bee15`, `c2bb5bc`
-  (line numbers in a stamp's columns kept; a page drawn blank at 1 % ink or more always listed; "dark mark");
-  impl-b2c `2a55bce`..`e5437cf` (review G's patch; a shape open to the paper does not become an eye: the 6 of
-  vasquez.1631 p2 reads 6 again, p12 is a blot; `filled` lists every page of an opened book; `solid` wider);
-  impl-mark3 `aac3e18`..`eed6dbd` (review H's faults: where other light ink runs into the mark, the mark stays
-  on that scan and a "Kept:" line names it; flush-right and centred text; a manifest older than the rule keeps
-  the mark; two more "Kept:" lines).
-- **Out:** impl-tint3 (worktree `agent-a6be0fbe97025ea9f`, on `c2bb5bc`): review F's patch and its leftovers,
-  covers keep their type (a page review found the full stop after "life and death" lost on the back cover of
-  singer.1994, cover-to-cover p16: a cover drawn as a picture in dots broke the rule that dots take no ink that
-  `off` draws), a summary line for drawn tints. review-j (watermark third turn, stamp and blank, the arbiter's
-  ceiling change) and review-k (letter opening after its third turn), both on `eed6dbd`, nothing committed.
-- **Then:** merge impl-tint3 (fast suite), judge the two reviews (must-fix faults to one implementer turn),
-  closing ring at 11 pt **with no agent building** (`adhoc/s9/rings.sh fix-s9b`), page reviews of vasquez.1614
-  and simpson.1968 and of the covers, the checks taught (see below), documents (drafts for everything but the
-  tints are written, uncommitted, in the main checkout: SKILL.md plugin copy, README.md, CHANGELOG.md; then
-  `scripts/sync-skill.sh` and an operator test), the close.
-- Page review pages-few (`adhoc/s9/pages-few/`): 23 pages, one new silent loss (the singer full stop above),
-  cajetan closed eyes 8 and 17 of 40 to 0, moved pages centred and listed, pellegrino p4 whole.
-- Open for the user at the close: whether `--open-counters auto` stays the default (it opens vasquez.1614,
-  vasquez.1631, cajetan, simpson.1968; on vasquez.1631 it gains little: 24 of 40 eyes open against 23), and
-  download stamps dropped whole.
+- Head `7a8eee8`, fast suite exit 0. Everything the second reviews found is merged: impl-book, 11 pt (`94602d8`,
+  `fdfd204`), impl-junk2, impl-b2c, impl-mark3, impl-tint3 (`031c92c`..`2af7f94`: review F's faults, covers keep
+  their type solid, summary lines for drawn tints), review K's patch `0a9beec` (`auto` opens only what ink
+  encloses, because a faint hairline let e come out as c and 4 as 1; `filled` lists only the worst pages of an
+  opened book), documents `1d5c2d4` and `7a8eee8` (skill mirrors synced; operator test still to come).
+- **Closing ring `fix-s9b`** (binary of `7a8eee8` in `adhoc/s9/bin/s9b/`, quiet machine, 32 min): every run exit
+  0; loss entries: `worse: []`, ring 2 fail 6 to 2, ring 3 fail 6 to 5 (what stays: 40, 120, 66, 114, 116 to 118;
+  stale 70, 107, 110, 112); detection 115 of 123, placement 50 of 52; qpdf clean 36 of 36; text layer 26 good,
+  4 bad as in v1.2.0. **Time x1.38 against v1.2.0** (wall 1059 to 1460 s over 36 runs): `pass1.fillings`, the
+  measure for the letter opening, runs on every page of every book (EN 10.9 to 14.4 s).
+- **Found in the ring: at 11 pt simpson.1968's layout changes in kind** (canvas width x1.27; the box of p13
+  takes in the leaf edges; p12 and p16 off centre; placement R8 and N2 fail). The scale alone does it: the same
+  binary with `--input-dpi 177` gives the `fix-s9a` layout, with 161 the `fix-s9b` one (`dev-s9-simp177`,
+  `dev-s9-simp161`). torrell.2015 fails detection C4 on three pages: text whole, the cleaned page's geometry
+  differs. **impl-scale is out on it** (worktree on `7a8eee8`).
+- **Out too:** review-j (watermark third turn, stamp, blank, ceiling; cut off overnight, resumed), page reviews
+  pages-1614 and pages-close on `fix-s9b`.
+- **Then:** merge impl-scale and what review-j requires (fast suite), ring again, simpson page review, teach the
+  checks, operator test of the skill, the close. **The user's word of 25 December: once the problems are
+  resolved, clean up the branches and unify everything under master** (`main`): fast-forward `main` to the
+  branch (70+ commits, `main` has nothing the branch lacks), bundle all branches into
+  `<lib>/runs/fix/adhoc/s9/` first, then remove the agent worktrees and branches and `feature/jbig2` (its work
+  is in `main` already, squashed). No push without asking.
 
 **Still to do:** merge what the second reviews and impl-book give (fast suite after each); `c0e9d65` with the
 ceilings; the closing ring (`adhoc/s9/rings.sh <run>`, binary copied to `adhoc/s9/bin/<name>/`, reference
