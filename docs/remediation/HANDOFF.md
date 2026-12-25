@@ -226,7 +226,7 @@ two hours. Weekly, all models: 9 % to 24 %; Fable: 7 % to 14 %. The arbiter's co
 | 6 | Fix 6 (desk mask, perspective), camera margins, blank pruning, scope and covers | **Done** (2026-12-17); see the session log. Closing run `fix-s6c`. Released in v1.1.3 |
 | 7 | Fix 7 (the skill text), the tool leads of 3.4, a small retest | **Done** (2026-12-23; release v1.1.4) |
 | 8 | Fix 8 (the text layer). Release checkpoint v1.2.0 | **Done** (2026-12-24); see the session log. Closing run `fix-s8d`. Release v1.2.0 |
-| 9 | Losses before the content box (B3, B4, B2, 2.6), junk (2.3), scale (R2) | **Done** (2026-12-25); see the session log. Closing run `fix-s9d`. Not released: on `main`, not pushed |
+| 9 | Losses before the content box (B3, B4, B2, 2.6), junk (2.3), scale (R2) | **Done** (2026-12-25); see the session log. Closing run `fix-s9d`. Not released: on `main`, pushed to `origin` on 2026-12-25, no tag |
 | 10 | Camera pages (2.5), memory (2.7), the rest of 2.8 | Open |
 | 11 | Closure: full rerun, audit, operator retest, closure table, release proposal | Open |
 
