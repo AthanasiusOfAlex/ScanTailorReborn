@@ -1494,7 +1494,8 @@ public struct ContentBoxDetector: Sendable {
     ///
     /// On a camera page (`strict`) only the level rule counts, and only within 1.0 in of the text block: a photo's
     /// margins hold desk residue and show-through, which stack as readily as numbers do. There a candidate of one
-    /// piece needs the partner at any distance from the block.
+    /// piece needs the partner at any distance from the block, and a mark with crumbs of under 2 % of its ink beside it
+    /// is of one piece.
     static func keepMarginalPrint(
         retained: [Cluster],
         rejected: [RejectedCluster],
@@ -1588,9 +1589,16 @@ public struct ContentBoxDetector: Sendable {
             let box = candidates[k].cluster.exactBounds
             return candidates[k].left ? block.minX - box.maxX : box.minX - block.maxX
         }
+        /// Whether a candidate is one mark: one piece, or on a camera page one with crumbs beside it, together under 2 %
+        /// of its ink. A full stop or the dot of an i is several times that.
+        func isOneMark(_ cluster: Cluster) -> Bool {
+            if (cluster.pieceCount ?? 0) <= 1 { return true }
+            guard strict, let largest = cluster.largestComponentPixels else { return false }
+            return (cluster.foregroundPixels - largest) * 50 < largest
+        }
         let level = candidates.indices.map { k -> Bool in
             guard levelWithLine[k] else { return false }
-            guard (candidates[k].cluster.pieceCount ?? 0) <= 1, strict || Double(gap(k)) > farReach else { return true }
+            guard isOneMark(candidates[k].cluster), strict || Double(gap(k)) > farReach else { return true }
             let box = candidates[k].cluster.exactBounds
             return candidates.indices.contains { j in
                 j != k && levelWithLine[j] && candidates[j].left == candidates[k].left
@@ -2262,6 +2270,9 @@ public struct ContentBoxDetector: Sendable {
         let closed = BinaryMorphology.closeBrick(bitmap, width: brickWidth, height: brickHeight)
         let blocks = ConnectedComponentAnalyzer.extractComponents(from: closed, connectivity: .eight)
         guard !blocks.isEmpty else { return nil }
+        // The ink of a block is that of the components its own mask holds. Its rectangle holds more where the block is a
+        // stroke round a corner of the page: there the ink of the text would count as the stroke's.
+        var masks: [Int: BinaryBitmap] = [:]
         var mass = [Int](repeating: 0, count: blocks.count)
         for component in fine {
             if let index = coarseIndex(holding: component, in: blocks, closed: closed, masks: &masks) { mass[index] += component.pixelCount }
@@ -2277,9 +2288,6 @@ public struct ContentBoxDetector: Sendable {
 
         // The join: blocks above or below the core, in its columns, that look like type.
         let reach = Int((90.0 * scale).rounded())
-        // The ink of a block is that of the components its own mask holds. Its rectangle holds more where the block is a
-        // stroke round a corner of the page: there the ink of the text would count as the stroke's.
-        var masks: [Int: BinaryBitmap] = [:]
         let maxGap = Int((2400.0 * scale).rounded())
         let placed = Set(blocks.indices.filter { index in
             let b = blocks[index].boundingBox

@@ -208,6 +208,28 @@ struct MarginaliaTests {
         for item in stack { #expect(!result.retainedClusters.contains { $0.exactBounds == item }) }
     }
 
+    /// simpson.1968 p10 at 161 dpi: a piece of a thumb index, one solid mark with a speck of 1 % of its ink beside it.
+    @Test("Camera page: a mark with a crumb beside it is one piece and stays out; a figure with its full stop is two and is kept")
+    func cameraMarkWithACrumbIsOnePiece() throws {
+        func page(second: Rect2I) -> (BinaryBitmap, Rect2I) {
+            var page = BinaryBitmap(width: 2400, height: 2800, initialBlack: false)
+            for i in 0..<30 { glyphs(&page, x: 400, y: 400 + 70 * i, width: 1200) }
+            // An open mark 40 x 50 px (no blot), 0.4 in right of the text and level with a line.
+            let y = 400 + 70 * 12, x = 1840
+            fill(&page, Rect2I(x: x, y: y, width: 40, height: 14))
+            fill(&page, Rect2I(x: x, y: y, width: 14, height: 50))
+            fill(&page, Rect2I(x: x, y: y + 36, width: 40, height: 14))
+            let piece = Rect2I(x: x + second.minX, y: y + second.minY, width: second.width, height: second.height)
+            fill(&page, piece)
+            return (page, Rect2I(x: x, y: y, width: 40, height: 50).union(piece))
+        }
+        let detector = ContentBoxDetector(configuration: .init(strictMargins: true))
+        let (withCrumb, mark) = page(second: Rect2I(x: 44, y: 20, width: 4, height: 6))
+        #expect(!detector.detect(in: withCrumb, dpi: 600).retainedClusters.contains { $0.exactBounds == mark })
+        let (withStop, figure) = page(second: Rect2I(x: 46, y: 40, width: 10, height: 10))
+        #expect(detector.detect(in: withStop, dpi: 600).retainedClusters.contains { $0.exactBounds == figure })
+    }
+
     /// simpson.1968 at 161 dpi: the lines of a photographed page end over 0.6 in, for the page still leans, and the
     /// commonest end, of two lines, lies inside the text. The last words of the lines beyond it are no side notes, and
     /// the page is as wide as the others.
