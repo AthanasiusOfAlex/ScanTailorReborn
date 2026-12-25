@@ -1412,14 +1412,25 @@ public struct ContentBoxDetector: Sendable {
     /// the leftmost start, or end within it of the rightmost end): its edge is the commonest end, by bins of
     /// 0.02 in (ties: the outer bin), so a marginal number fused with one line does not move it. With fewer than
     /// three wide lines it is `body`.
-    static func textBlockBox(retained: [Rect2I], body: Rect2I, scale: Double) -> Rect2I {
+    ///
+    /// On a camera page (`strict`) the commonest end is an edge only when at least a quarter of the lines of that column
+    /// end within a bin of it; else the edge is the outermost end. A photographed page that still leans has no edge
+    /// there: its ends spread over half an inch, and the two or three that happen to agree lie inside the text, so the
+    /// words beyond them would stand for side notes and the page for one narrower than the book's.
+    static func textBlockBox(retained: [Rect2I], body: Rect2I, scale: Double, strict: Bool = false) -> Rect2I {
         let minWide = max(0.8 * 600.0 * scale, 0.25 * Double(body.width))
         let wide = retained.filter { Double($0.width) >= minWide && $0.maxY > body.minY && $0.minY < body.maxY }
         guard wide.count >= 3, let lo = wide.map(\.minX).min(), let hi = wide.map(\.maxX).max() else { return body }
         let reach = 0.3 * Double(body.width)
         let bin = max(1, Int((12.0 * scale).rounded()))
-        let left = modeEdge(wide.map(\.minX).filter { Double($0) <= Double(lo) + reach }, low: true, bin: bin)
-        let right = modeEdge(wide.map(\.maxX).filter { Double($0) >= Double(hi) - reach }, low: false, bin: bin)
+        func edge(_ ends: [Int], outermost: Int, low: Bool) -> Int {
+            let commonest = modeEdge(ends, low: low, bin: bin)
+            guard strict else { return commonest }
+            let there = ends.filter { abs($0 - commonest) <= bin }.count
+            return there * 4 >= ends.count ? commonest : outermost
+        }
+        let left = edge(wide.map(\.minX).filter { Double($0) <= Double(lo) + reach }, outermost: lo, low: true)
+        let right = edge(wide.map(\.maxX).filter { Double($0) >= Double(hi) - reach }, outermost: hi, low: false)
         guard right > left else { return body }
         return Rect2I(minX: left, minY: body.minY, maxX: right, maxY: body.maxY)
     }
@@ -1496,7 +1507,7 @@ public struct ContentBoxDetector: Sendable {
         inSplitStrip: (Rect2I) -> Bool
     ) -> MarginalPrint {
         let inch = 600.0 * scale
-        let block = textBlockBox(retained: retained.map(\.exactBounds), body: body, scale: scale)
+        let block = textBlockBox(retained: retained.map(\.exactBounds), body: body, scale: scale, strict: strict)
         var byBox: [Rect2I: Cluster] = [:]
         for cluster in clusters where byBox[cluster.exactBounds] == nil { byBox[cluster.exactBounds] = cluster }
 

@@ -208,6 +208,24 @@ struct MarginaliaTests {
         for item in stack { #expect(!result.retainedClusters.contains { $0.exactBounds == item }) }
     }
 
+    /// simpson.1968 at 161 dpi: the lines of a photographed page end over 0.6 in, for the page still leans, and the
+    /// commonest end, of two lines, lies inside the text. The last words of the lines beyond it are no side notes, and
+    /// the page is as wide as the others.
+    @Test("Camera page: a commonest line end that few lines share is no edge; the text block ends at the outermost line")
+    func leaningTextHasNoEdgeInside() {
+        // Thirty lines that start together; each ends 12 px farther out than the one above, but the first six alike.
+        let leaning = (0..<30).map { Rect2I(x: 600, y: lineY($0), width: 1800 + 12 * max($0, 5), height: 40) }
+        let body = leaning.dropFirst().reduce(leaning[0]) { $0.union($1) }
+        let block = ContentBoxDetector.textBlockBox(retained: leaning, body: body, scale: 1, strict: true)
+        #expect(block.minX == 600 && block.maxX == body.maxX)
+        // A flatbed page keeps the commonest end, and so does a photographed one whose lines share it.
+        #expect(ContentBoxDetector.textBlockBox(retained: leaning, body: body, scale: 1).maxX == 600 + 1800 + 60)
+        let straight = (0..<30).map { Rect2I(x: 600, y: lineY($0), width: $0 % 3 == 0 ? 1980 : 1800 + 12 * ($0 % 10), height: 40) }
+            + [Rect2I(x: 600, y: lineY(30), width: 2200, height: 40)]
+        let straightBody = straight.dropFirst().reduce(straight[0]) { $0.union($1) }
+        #expect(ContentBoxDetector.textBlockBox(retained: straight, body: straightBody, scale: 1, strict: true).maxX == 2580)
+    }
+
     // MARK: - What the page rule records
 
     @Test("The text block and the marginal boxes are recorded; the candidates carry their cluster")
