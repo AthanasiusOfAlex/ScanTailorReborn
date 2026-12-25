@@ -6,7 +6,8 @@ import ScanTailorContracts
 /// where they meet: the outline has a V-shaped notch at the fold. Column gaps inside a page have no notch.
 /// The candidates are the text-free vertical gaps of the central band; the gap under the strongest notch is
 /// the gutter, cut at the notch vertex when that falls inside the gap and at the gap's middle otherwise. When
-/// the text runs right into the fold there is no gap, and a strong notch decides on its own.
+/// the text runs right into the fold there is no gap, and a strong notch decides on its own. A strong notch in the
+/// text with a gap near it is cut in that gap.
 ///
 /// Run it on the photo *before* desk masking, which paints the outline away. It returns `nil` when neither
 /// signal is clear, so the caller can fall back to ``PageSplitEstimator/estimateSplit(in:mode:configuration:)``;
@@ -251,6 +252,13 @@ public enum CameraGutterLocator {
         }
         func penalized(_ x: Int) -> Double { notch[x] - 1.5 * min(1.5, inkRatio[x]) }
         if let vertex = (lo...hi).max(by: { penalized($0) < penalized($1) }), penalized(vertex) >= configuration.minNotchOnlyScore {
+            // The notch is measured against the outline `k2` to either side, and shows the fold at the paper's edge
+            // only: where the fold leans it can stand over the ends of the lines. A text-free gap within that reach is
+            // where the pages part, however narrow it is; a cut in it goes through no word.
+            func distance(_ gap: Gap) -> Int { max(0, gap.lower - vertex, vertex - gap.upper) }
+            if let beside = gaps.filter({ distance($0) <= k2 }).min(by: { distance($0) < distance($1) }) {
+                return estimate(cut(in: beside), .gapAndNotch)
+            }
             return estimate(vertex, .notchOnly)
         }
         return nil

@@ -98,7 +98,7 @@ A flat copy keeps the crop to the paper outline and the camera split, which the 
 
 A strip `--gutter-trim-width` wide (default 24 px) is then cut out along the seam.
 
-- **Camera photos:** `estimateCameraSplit` cuts at the text-free gap under the notch in the traced paper outline. On Simpson 1968, 8 of 8 cuts land on the fold.
+- **Camera photos:** `estimateCameraSplit` cuts at the text-free gap under the notch in the traced paper outline. A strong notch that falls in the text takes the text-free gap nearest to it within the notch's own reach (a thirtieth of the width), however narrow: the fold leans, and the notch at the paper's edge can lie over the last words of the lines (Torrell 2015, scan 5). Only without such a gap does the notch place the cut alone. On Simpson 1968, 8 of 8 cuts land on the fold.
 - **Landscape veto:** in `automatic` mode, when at least 75 % of scans are portrait, a landscape scan is kept as one page (tables) and listed in `splitVetoedSourcePages`. The veto looks at scan shape only, before rectification.
 - **Consensus split** (`BookEnds.consensusSplitScans`): a whole scan whose size matches at least three split scans (within 75 % of its size group) is split too. An example is a title page scanned beside a blank half. Recorded in `dimensionConsensus.splitByConsensusSourcePages`.
 - **Overrides:** an adjustments-file `split` or `splitX` wins. `splitX` cuts along a straight vertical line.

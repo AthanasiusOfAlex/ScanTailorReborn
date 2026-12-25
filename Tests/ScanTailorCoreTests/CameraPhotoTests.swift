@@ -55,6 +55,29 @@ struct CameraPhotoTests {
         #expect(CameraGutterLocator.locate(in: Self.spreadPhoto(notch: false)) == nil)
     }
 
+    /// torrell.2015 scan 5: the fold leans, so the notch of the outline lies in the last words of the left page and the
+    /// text-free gap 2 % of the width beside it. The gap measured 10 of 1001 columns at one scale of the scan and 9 of
+    /// 1099 at another, either side of the 1 % asked of a lone gap, and the narrower one was cut through the words.
+    @Test("A notch that falls in the text is cut in the text-free gap beside it, however narrow", arguments: [11, 12, 13, 14, 16, 18])
+    func notchInTextTakesTheGapBesideIt(gap: Int) throws {
+        let w = 1100, h = 760, notch = 560, gapStart = 585
+        var px = ContiguousArray<UInt8>(repeating: 70, count: w * h)
+        func dip(_ x: Int, _ depth: Double) -> Int { Int(depth * max(0, 1 - Double(abs(x - notch)) / 60)) }
+        for x in 100..<1000 {
+            for y in (60 + dip(x, 40))..<(700 - dip(x, 30)) { px[y * w + x] = 205 }
+        }
+        for (x0, x1) in [(140, gapStart), (gapStart + gap, 960)] {
+            for line in stride(from: 130, to: 640, by: 12) {
+                for y in line..<(line + 6) {
+                    for x in x0..<x1 where (x - x0) % 9 < 7 { px[y * w + x] = 40 }
+                }
+            }
+        }
+        let photo = GrayscaleBuffer(width: w, height: h, dpi: 600, pixels: px)
+        let estimate = try #require(CameraGutterLocator.locate(in: photo))
+        #expect(estimate.centerX >= Double(gapStart) && estimate.centerX <= Double(gapStart + gap), "cut at \(estimate.centerX), \(estimate.evidence)")
+    }
+
     @Test("Desk, mug and keyboard are painted paper-toned; the page is untouched")
     func paperCropRemovesDesk() throws {
         let photo = Self.spreadPhoto(notch: true, clutter: true)
