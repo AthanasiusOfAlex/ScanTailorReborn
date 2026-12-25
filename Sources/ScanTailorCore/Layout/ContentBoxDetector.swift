@@ -2230,7 +2230,8 @@ public struct ContentBoxDetector: Sendable {
     /// The text block of a camera page: blocks of `bitmap` closed with a `brickWidth × brickHeight` brick.
     ///
     /// The ``StrictTextBlock/core`` is the heaviest block grown by those with at least 10 % of its ink that share at
-    /// least half their rows with the block so far (ink measured by the fine components centred in each).
+    /// least half their rows with the block so far (the ink of a block is that of the fine components its mask holds, not
+    /// of all that lie in its rectangle).
     ///
     /// The ``StrictTextBlock/body`` is the core grown by the head and foot paragraphs that a blank line or two
     /// keeps apart from it (finding C4: a heading, the first lines of a page, a closing section). A block joins
@@ -2252,11 +2253,7 @@ public struct ContentBoxDetector: Sendable {
         guard !blocks.isEmpty else { return nil }
         var mass = [Int](repeating: 0, count: blocks.count)
         for component in fine {
-            let center = Point2I(
-                x: component.boundingBox.minX + component.boundingBox.width / 2,
-                y: component.boundingBox.minY + component.boundingBox.height / 2
-            )
-            if let index = blocks.firstIndex(where: { $0.boundingBox.contains(center) }) { mass[index] += component.pixelCount }
+            if let index = coarseIndex(holding: component, in: blocks, closed: closed, masks: &masks) { mass[index] += component.pixelCount }
         }
         guard let peak = mass.max(), peak > 0, let first = mass.firstIndex(of: peak) else { return nil }
         // Grow from the heaviest block by further text columns, which share its rows.
@@ -2269,6 +2266,9 @@ public struct ContentBoxDetector: Sendable {
 
         // The join: blocks above or below the core, in its columns, that look like type.
         let reach = Int((90.0 * scale).rounded())
+        // The ink of a block is that of the components its own mask holds. Its rectangle holds more where the block is a
+        // stroke round a corner of the page: there the ink of the text would count as the stroke's.
+        var masks: [Int: BinaryBitmap] = [:]
         let maxGap = Int((2400.0 * scale).rounded())
         let placed = Set(blocks.indices.filter { index in
             let b = blocks[index].boundingBox
@@ -2279,7 +2279,6 @@ public struct ContentBoxDetector: Sendable {
         guard !placed.isEmpty else { return StrictTextBlock(core: core, body: core) }
         // The pieces of each placed block: the fine components its closed mask holds.
         var pieces = [Int: [ConnectedComponent]]()
-        var masks: [Int: BinaryBitmap] = [:]
         for component in fine where placed.contains(where: { blocks[$0].boundingBox.contains(component.seedPoint) }) {
             if let index = coarseIndex(holding: component, in: blocks, closed: closed, masks: &masks), placed.contains(index) {
                 pieces[index, default: []].append(component)

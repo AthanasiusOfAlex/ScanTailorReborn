@@ -82,6 +82,26 @@ struct StrictMarginJoinTests {
         #expect(!retained.contains { $0.intersection(grid) != nil })
     }
 
+    /// simpson.1968 p13 at 161 dpi: the paper's corner and the desk's edge at the head of the photo are one light stroke
+    /// whose rectangle covers the head of the text's first column. The ink of the text under that rectangle was counted
+    /// as the stroke's, 26 % of the heaviest block's where its own is 7 %, and the stroke became a column of the text.
+    @Test("A stroke round a corner of the page weighs its own ink, not that of the text under its rectangle")
+    func strokeWeighsItsOwnInk() throws {
+        var page = BinaryBitmap(width: 4000, height: 4600, initialBlack: false)
+        let body = (0..<40).map { glyphs(&page, x: 1400, y: 1000 + 70 * $0, width: 2000) }
+        // Down the left of the text and across above it: thicker than line art, less than half its rectangle over the text.
+        let corner = Rect2I(minX: 200, minY: 700, maxX: 2600, maxY: 2300)
+        fill(&page, Rect2I(minX: corner.minX, minY: corner.minY, maxX: corner.minX + 40, maxY: corner.maxY))
+        fill(&page, Rect2I(minX: corner.minX, minY: corner.minY, maxX: corner.maxX, maxY: corner.minY + 40))
+
+        let result = Self.strict.detect(in: page, dpi: 600)
+        let retained = result.retainedClusters.map(\.exactBounds)
+        for line in body { #expect(retained.contains { holds($0, line) }, "line \(line) is retained") }
+        #expect(!retained.contains(corner))
+        let box = try #require(result.contentBox)
+        #expect(box.minX == body[0].minX && box.minY == body[0].minY, "content box \(box)")
+    }
+
     // MARK: - The header test after marginal print
 
     @Test("A folio above a marginal column of dates is kept (torrell.2015 p1, folio 422)")
