@@ -617,6 +617,26 @@ struct BlankCheckTests {
         #expect(!ScanTailorCLI.reviewFindings(again).contains { $0.page == 4 && $0.reasons.contains { $0.contains("drawn blank") } })
     }
 
+    @Test("Leaf edges of 2 % ink and more, which the blank check subtracts, are listed with all their ink", arguments: [false, true])
+    func subtractedLeafEdgesAreListed(folio: Bool) async throws {
+        let page = Self.bar(strokes: 16, folio: folio)
+        let ink = Self.ink(page)
+        #expect(ink > 0.021 && ink < 0.03)
+        let manifest = try await Self.layout(of: page)
+        try #require(manifest.pages.count == 5)
+        #expect(manifest.pages[3].layoutPlan.sourceContentBox == nil, "the page is drawn blank")
+        #expect(abs((manifest.pages[3].inkDensity ?? 0) - ink) < 0.002)
+        let finding = try #require(ScanTailorCLI.reviewFindings(manifest).first { $0.page == 4 })
+        #expect(finding.reasons.contains { $0.hasPrefix("the page is drawn blank although 2.") && $0.hasSuffix(Self.onlyEdges) }, "\(finding.reasons)")
+
+        let text = BookScopeTests.paper(width: 1500, height: 2100)
+        let atTheEnd = try await Self.pipeline()
+            .processGrayscalePages([text, text, text, page], writer: NullWriter(), accelerator: PortableComputeAccelerator(), ocrEngine: nil).manifest
+        #expect(atTheEnd.pages.count == 3)
+        let line = ScanTailorCLI.formatPagesLeftOut(atTheEnd) ?? ""
+        #expect(line.contains("that ink was taken for the edges of the leaves") && !line.contains("0.00 % ink"), "\(line)")
+    }
+
     @Test("Such a page at an end of the book is left out, and its line says that the ink was taken for leaf edges", arguments: [false, true])
     func inkTakenForLeafEdgesAtTheEnd(ocr: Bool) async throws {
         func leftOut(_ page: GrayscaleBuffer, first: Bool) async throws -> String {

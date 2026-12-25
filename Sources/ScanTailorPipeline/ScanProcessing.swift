@@ -833,8 +833,10 @@ extension BookPipelineCoordinator {
                 isBlank = false
             }
         }
+        // Recorded is all the ink of the page, also what was subtracted above as the edges of the leaves: a page drawn blank
+        // is listed by it, and there may be print among those strokes.
         return PageMeasurement(
-            detection: detection, inkDensity: inkDensity, isBlank: isBlank, blankEvidence: blankEvidence, ocrFailed: ocrFailed
+            detection: detection, inkDensity: Double(cleaned.countBlackPixels()) / Double(max(1, totalPixels)), isBlank: isBlank, blankEvidence: blankEvidence, ocrFailed: ocrFailed
         )
     }
 

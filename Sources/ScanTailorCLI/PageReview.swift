@@ -535,7 +535,7 @@ extension ScanTailorCLI {
                     + (doubtful.contains { $0.isPart != false } ? ", and a run of the whole book may leave it out." : ".")
             }, erase: "If it is a mark,"),
             text(lines.filter { $0.reason == .inkRunsIn }, { scans, one in
-                "the light mark\(one ? "" : "s") at the foot of \(on(scans)). Other light ink runs into \(one ? "it" : "them") there (print, a note or a stain), and to erase the mark would cut that ink."
+                "the light mark\(one ? "" : "s") at the foot of \(on(scans)). Other ink runs into \(one ? "it" : "them") there (print, a note or a stain), and to erase the mark would cut that ink."
             }, erase: nil),
             text(lines.filter { $0.reason == .standsElsewhere }, { scans, one in
                 "the light mark\(one ? "" : "s") at the foot of \(on(scans)). \(one ? "It was" : "They were") left out of other scans, but \(scans.count == 1 ? "here" : "on these") "

@@ -111,6 +111,14 @@ enum RecurringLightMarks {
     /// the letters of the marks have up to 147 px and a fifth there.
     static let ownReach = 1
     static let strangeInk = (least: 80.0, most: 240.0)
+    /// Ink more than ``pictureEdge`` pixels from the ink of the mark's picture is not the mark's. The mark goes while a piece
+    /// of it has no more than `piece` pixels, and all of it no more than `all`: dust. On the samples there are at most 72
+    /// and 78, but for one speck of 133 on vasquez.1614 s7, where the mark stays; a "1" of 6 pt has 200, of which the letters
+    /// it lies on hide a part.
+    static let pictureEdge = 2.0
+    /// Where darker print runs through the mark, light pieces of it are its hairlines, and without them a "c" reads "r":
+    /// there no more than `ofDark` may go.
+    static let foreignInkLimit = (piece: 100.0, all: 120.0, ofDark: 30.0)
     /// How far from its predicted place a mark is looked for on the turned and flattened page.
     static let search = 24.0
 
@@ -373,6 +381,14 @@ enum RecurringLightMarks {
                 let footing = footing(of: picture, under: members.map { pages[$0] }, scale: scale)
                 if footing == .moves {
                     marks.append(mark)
+                    // Where the mark is found on a scan, though darker there or with something at its edge, no other line is
+                    // to be made of it.
+                    func isOfMark(_ c: Candidate) -> Bool {
+                        guard let at = find(mark, on: pages[c.page], dpi: dpi) ?? findElsewhere(mark, on: pages[c.page], dpi: dpi) else { return false }
+                        return box(of: mark, at: at, on: pages[c.page]).intersection(c.box) != nil
+                    }
+                    candidates.removeAll(where: isOfMark)
+                    light.removeAll(where: isOfMark)
                     continue
                 }
                 kept.append(Kept(reason: footing == .unknown ? .tooFewScans : .pageStandsStill, size: size, places: members.compactMap { k in
@@ -596,6 +612,26 @@ enum RecurringLightMarks {
         return metOnce(piece.height, piece.width) { piece[$1, $0] } && metOnce(piece.width, piece.height) { piece[$0, $1] }
     }
 
+    /// The ink that the scan of `page` shows at the place of `mark` beyond the mark's own picture, piece by piece, in the
+    /// pixels of the page. The mark is the same on every scan to the pixel, so this is print, a note or a stain, also
+    /// where it lies wholly between or on the letters. `counts` says whether the ink at a point of the page matters.
+    static func foreignInk(on page: Page, over mark: Mark, at centre: Point2D, scale: Double, counts: (Point2D) -> Bool) -> [(at: Point2D, pixels: Int)] {
+        let ink = mark.picture.ink, within = max(1, Int((fixedWithin * scale).rounded())), edge = max(1, Int((pictureEdge * scale).rounded()))
+        guard let at = page.foot.place(of: ink, near: mark.picture.origin(on: page), within: within),
+              let there = page.foot.cut(Rect2I(x: at.x, y: at.y, width: ink.width, height: ink.height)) else { return [] }
+        var wide = BinaryBitmap(width: ink.width + 2 * edge, height: ink.height + 2 * edge, initialBlack: false)
+        for dy in 0...(2 * edge) { for dx in 0...(2 * edge) { wide.blit(from: ink, at: Point2I(x: dx, y: dy), blendMode: .or) } }
+        var rest = there.subtracting(wide.cropped(to: Rect2I(x: edge, y: edge, width: ink.width, height: ink.height)))
+        // On a flattened page the mark lies a little off the place that turning alone gives.
+        let place = mark.centre(on: page), (u, v) = (centre.x - place.x, centre.y - place.y)
+        func onPage(_ x: Int, _ y: Int) -> Point2D { page.onPage(Double(at.x + x) + 0.5 + u, Double(at.y + y) + 0.5 + v) }
+        for y in 0..<rest.height { for x in 0..<rest.width where rest[x, y] && !counts(onPage(x, y)) { rest.setPixel(x: x, y: y, isBlack: false) } }
+        return ConnectedComponentAnalyzer.extractComponents(from: rest).map {
+            let box = $0.boundingBox
+            return (onPage((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2), $0.pixelCount)
+        }
+    }
+
     /// Erases `mark` at `centre` from `cleaned`: the ink within ``reach`` blocks of the mark's own ink that is light
     /// (``lightestInk``), or no darker than the mark is there. Darker ink stays, with the block of pixels around it that
     /// holds its soft edge.
@@ -626,7 +662,7 @@ enum RecurringLightMarks {
         // For each block of the page: whether its ink is the mark's by its grey, and whether it is darker.
         var isMark = [Bool](repeating: false, count: columns.count * rows.count)
         var isDark = isMark, isOwn = isMark
-        let all = [(mark: mark, centre: centre)] + others
+        let everyMark = [(mark: mark, centre: centre)] + others
         for row in rows {
             for column in columns {
                 let level = page.grey.level(column: column, row: row)
@@ -640,7 +676,7 @@ enum RecurringLightMarks {
                 let limit = own == EdgeInkGrey.noInk ? light : min(light, Int(own) - step)
                 isDark[k] = Int(level) < limit
                 isMark[k] = own != EdgeInkGrey.noInk && !isDark[k]
-                isOwn[k] = all.contains { $0.mark.hasInk(at: p, centre: $0.centre) }
+                isOwn[k] = everyMark.contains { $0.mark.hasInk(at: p, centre: $0.centre) }
             }
         }
         // Darker ink, and the blocks beside it that hold its soft edge.
@@ -679,6 +715,18 @@ enum RecurringLightMarks {
             guard out == piece.component.pixelCount, stranger == nil else { return false }
             stranger = piece
         }
+        // What lies between the letters of the mark, or on them, shows only against its picture.
+        let foreign = foreignInk(on: page, over: mark, at: centre, scale: Double(block) / 4) { p in
+            let c = Int(p.x.rounded(.down)) / block - columns.lowerBound, r = Int(p.y.rounded(.down)) / block - rows.lowerBound
+            guard c >= 0, r >= 0, c < columns.count, r < rows.count else { return false }
+            guard isMark[r * columns.count + c], !staysDark[r * columns.count + c] else { return false }
+            return !others.contains { $0.mark.hasInk(at: page.onScan(p.x, p.y), centre: $0.centre) }
+        }.filter { piece in
+            guard let clear = stranger?.component.boundingBox.offsetBy(dx: frame.minX, dy: frame.minY) else { return true }
+            return clear.intersection(Rect2I(x: Int(piece.at.x), y: Int(piece.at.y), width: 1, height: 1)) == nil
+        }.map { Double($0.pixels) }
+        let all = isDark.contains(true) ? foreignInkLimit.ofDark : foreignInkLimit.all
+        guard foreign.max() ?? 0 <= foreignInkLimit.piece * pixel, foreign.reduce(0, +) <= all * pixel else { return false }
         for r in 0..<rows.count {
             for c in 0..<columns.count where isMark[r * columns.count + c] && !staysDark[r * columns.count + c] {
                 cleaned.clear(Rect2I(x: (c + columns.lowerBound) * block, y: (r + rows.lowerBound) * block, width: block, height: block))

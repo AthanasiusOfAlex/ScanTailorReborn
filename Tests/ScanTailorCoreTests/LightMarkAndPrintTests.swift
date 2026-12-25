@@ -95,8 +95,54 @@ struct LightMarkAndPrintTests {
         #expect(run.manifest.leftOutMarks?.map(\.scans) == [[1, 2, 4, 6, 7, 9, 10]])
         #expect(run.manifest.keptLightMarks?.map(\.scans) == [[3, 5, 8]])
         let line: String = ScanTailorCLI.formatKeptLightMarks(run.manifest) ?? ""
-        #expect(line.hasPrefix("Kept: the light mark at the foot of scans 3, 5, 8. Other light ink runs into it there"), "\(line)")
+        #expect(line.hasPrefix("Kept: the light mark at the foot of scans 3, 5, 8. Other ink runs into it there"), "\(line)")
         #expect(ScanTailorCLI.formatReviewSummary(run.manifest)?.contains(line) == true)
+    }
+
+    @Test("A small light figure or letter that lies between the letters of the mark, or on them, stays whole", arguments: [0.4, 0.45, 0.5])
+    func smallPrintInTheMark(ink: Double) async throws {
+        // Page number and signature as they stand on the page, before it lies where it does on the glass.
+        let print: [Int: Sheet.Line] = [
+            2: .init(text: "1", x: 1295, top: 2478, pt: 9, ink: ink), 3: .init(text: "73", x: 1320, top: 2478, pt: 7.5, ink: ink),
+            5: .init(text: "B", x: 1380, top: 2478, pt: 9, ink: ink), 6: .init(text: "B", x: 1300, top: 2478, pt: 7.5, ink: ink),
+        ]
+        func pages(_ marked: Bool) -> [GrayscaleBuffer] {
+            (0..<10).map { Sheet.render(Sheet.body($0) + (marked ? [Sheet.mark()] : []) + (print[$0].map { [$0] } ?? []), shift: Sheet.shift($0)) }
+        }
+        let run = try await T.run(pages(true)), bare = try await T.run(pages(false), keeps: true)
+        let foot = Rect2I(x: 0, y: 2420, width: Sheet.width, height: 280)
+        for i in print.keys.sorted() {
+            let there = bare.output.cleanedBitmapsAtProcessingDPI[i].cropped(to: foot)
+            let kept = there.bitwiseAnd(run.output.cleanedBitmapsAtProcessingDPI[i].cropped(to: foot)).countBlackPixels()
+            #expect(there.countBlackPixels() > 50)
+            #expect(kept >= there.countBlackPixels() - 5, "page \(i + 1): \(kept) of \(there.countBlackPixels())")
+        }
+        #expect(run.manifest.keptLightMarks?.map(\.scans) == [[3, 4, 6, 7]])
+        #expect(run.manifest.leftOutMarks?.map(\.scans) == [[1, 2, 5, 8, 9, 10]])
+    }
+
+    @Test("A dark note in a type of fine hairlines through the mark keeps them: without them a c reads r")
+    func hairlinesThroughTheMark() async throws {
+        let note = Sheet.Line(text: "ordo causa fidei motus culpa lex deus", x: 900, top: 2470, pt: 7, ink: 0.3, font: "Didot")
+        func pages(_ marked: Bool) -> [GrayscaleBuffer] {
+            (0..<10).map { Sheet.render(Sheet.body($0) + (marked ? [Sheet.mark()] : []) + ($0 == 4 ? [note] : []), shift: Sheet.shift($0)) }
+        }
+        let run = try await T.run(pages(true)), bare = try await T.run(pages(false), keeps: true)
+        let foot = Rect2I(x: 0, y: 2420, width: Sheet.width, height: 280)
+        let there = bare.output.cleanedBitmapsAtProcessingDPI[4].cropped(to: foot)
+        let kept = there.bitwiseAnd(run.output.cleanedBitmapsAtProcessingDPI[4].cropped(to: foot)).countBlackPixels()
+        // (Beside the mark the hairlines come out a pixel thinner here and there.)
+        #expect(kept * 100 >= there.countBlackPixels() * 98, "\(kept) of \(there.countBlackPixels())")
+        #expect(run.manifest.keptLightMarks?.map(\.scans) == [[5]])
+        #expect(run.manifest.leftOutMarks?.map(\.scans) == [[1, 2, 3, 4, 6, 7, 8, 9, 10]])
+    }
+
+    @Test("Scans on which the mark is a little darker than on the others, and from which it is left out, are not said to keep it")
+    func darkerOnSomeScans() async throws {
+        let ink = [0.5, 0.41, 0.5, 0.41, 0.52, 0.41, 0.5, 0.41, 0.5, 0.52, 0.41, 0.5]
+        let run = try await T.run(ink.indices.map { Sheet.render(Sheet.body($0) + [Sheet.mark(ink[$0])], shift: Sheet.shift($0)) })
+        #expect(run.manifest.leftOutMarks?.map(\.scans) == [Array(1...12)])
+        #expect(run.manifest.keptLightMarks == nil)
     }
 
     @Test("A pencil line across the mark, as light as the mark, stays whole")
