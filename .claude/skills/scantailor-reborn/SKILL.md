@@ -37,7 +37,7 @@ Look at a few scans first, then ask what is not already clear. When nobody can b
 
 - **Languages of the text**: `--ocr-languages`, e.g. `grc+lat+eng`, `frk`. Without it the text is read as English. If nobody can say, name the languages you see on the pages. Ancient Greek (`grc`), Latin or Fraktur selects the dual OCR engine automatically.
 - **Flatbed scans or camera photos**: for flatbed scans add `--no-dewarp --no-perspective`; for photos, or when in doubt, leave the defaults.
-- **Output size**: the size of the printed page, if the user knows it (see "The scale line"). Default: the size the source declares; where that is too large for a book (photos wrapped as a PDF), it is judged from the type, with the body type at 11 pt.
+- **Output size**: the size of the printed page, if the user knows it (see "The scale line"). Default: the size the source declares; where that is too large for a book (photos wrapped as a PDF), it is judged from the type, with the body type at 10 pt.
 - **First scanned page**: a recto (default) or a verso (`--first-page-side verso`). Odd printed page numbers are rectos.
 - **Covers and blank ends**: by default (`--scope substantive`) the PDF holds the book's pages, from the first front-matter page to the last page with text. Covers, library cover sheets (JSTOR, Project MUSE, Google Books, Internet Archive) and blank pages at the ends are left out and listed. `--scope cover-to-cover` keeps every scan. `--cover-handling sheets` drops only the library sheets, `keep` drops none. A cover that is kept is drawn whole.
 - **Blank pages inside the book** are kept, so that rectos stay rectos. Take one out (`"drop": true`) only if the user wants it.
